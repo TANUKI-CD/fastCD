@@ -1,10 +1,12 @@
-"""Check that scalar, SIMD, single and batched products agree bit for bit.
+"""Check that scalar, SIMD, single, and batched products agree bit for bit.
 
-For every stored operand pair of an accuracy study, quasilinear products are
-computed four ways: single products and one batch per domain and dimension,
-each with the SIMD build and with the scalar build (FASTCD_DISABLE_SIMD=1).
-Real Cariow–Cariowa products through dimension 1024 are checked the same way.
-The three other outputs are compared with the SIMD single product.
+The script multiplies every operand pair stored by a stability.py run again
+with two builds of the measured library, the SIMD build and the scalar build
+(FASTCD_DISABLE_SIMD=1). Taking the SIMD build's single product as the
+reference, it requires the scalar build's single product and the products of
+both builds' batches, one batch per domain and dimension, to match it bit for
+bit. Quasilinear products are checked for every pair, and Cariow-Cariowa
+products for the real pairs through dimension 1024.
 """
 
 from __future__ import annotations

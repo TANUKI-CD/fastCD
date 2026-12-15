@@ -1,9 +1,11 @@
-"""Element arithmetic over C and finite fields against array arithmetic.
+"""Tests of Elements over C and finite fields, and of array storage.
 
 Element operations and ElementArray operations reach the kernels through
-different native entry points. These tests require the two to agree record
-for record, bit for bit, and pin the scalar, index, power, hash and storage
-rules that the Element entry points implement.
+different native entry points, so most tests here require the two to agree
+element for element, bit for bit, and pin the scalar, index, power, hash,
+and storage rules of the Element entry points. The rest check broadcast,
+strided, noncanonical, and shared array storage, over R as well, and that
+Element operations release their references.
 """
 
 from __future__ import annotations
@@ -53,7 +55,7 @@ def invertible(parent, rng):
 
 
 def raw(value):
-    """Return the exact bytes of an element, a record or a reduction."""
+    """Return the exact bytes of an element, an array, or a reduction."""
 
     if isinstance(value, complex):
         return np.asarray(value, dtype=np.complex128).tobytes()
@@ -437,7 +439,7 @@ def test_shared_storage_rules_hold_for_contiguous_batches(selectors):
         storage = (rng.integers(-4, 5, size=(6, 4)) + 1j).astype(np.complex128)
     X = A.asarray(storage)
     records_ = [A(v) for v in storage]
-    # Identical or disjoint records are valid inputs
+    # Identical or disjoint elements are valid inputs
     for left, right, expected in (
         (X, X, [x * x for x in records_]),
         (
@@ -460,7 +462,7 @@ def test_shared_storage_rules_hold_for_contiguous_batches(selectors):
         A.multiply(X, X, out=X)
     with pytest.raises(ValueError):
         A.multiply(X[:-1], X[:-1], out=X[1:])
-    # Records that overlap without coinciding are rejected
+    # Elements that overlap without coinciding are rejected
     flat = storage.reshape(-1)
     shifted = A.asarray(flat[2:18].reshape(4, 4))
     with pytest.raises(ValueError, match="overlapping"):

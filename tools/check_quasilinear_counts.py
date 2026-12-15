@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""Count arithmetic in the actual scalar QL template and generated leaves.
+"""Check the operation counts of the scalar quasilinear kernels.
 
-Requires a C++ compiler only for this development check. The library remains
-C11. Operator instrumentation distinguishes input-dependent products from
-fixed scalings; known-zero operations and sign changes are free, as in the
-paper. These are arithmetic counts, not machine-instruction counts.
+The script compiles src/quasilinear_impl.h and the generated leaves as C++,
+with a number type that counts its own operations, and at every dimension
+from 1 through 1024 it runs a full product and the kernel C_k, the
+alternating product with coefficients a + iota b. It asserts the counts that
+docs/mathematics.md gives for both, in its conventions: M counts products of
+two input-dependent values, A additions and subtractions, and E (reported as
+S) multiplications by fixed scalars other than 0 and +/-1, while sign changes
+and operations on known zeros are free. These are counts of arithmetic, not
+of machine instructions.
+
+The option --output also writes the JSON report to a file. The compiler is
+$CXX, or c++ by default.
 """
 
 from __future__ import annotations

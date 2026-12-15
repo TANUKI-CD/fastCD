@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
-"""Structured extension transforms and descendant packing in 16-bit lanes.
+"""Generate finite_medium_bar.c and finite_medium_mont.c, for p < 2^15.
 
-Barrett fused differences require 2*p*p<2^16. Montgomery fused differences
-require 2*p*p<2^15*2^16, giving p<2^15. Both include every conversion.
+The generated code multiplies over prime and extension fields with values in
+the 16-bit lanes of AVX-512 vectors. Extension-field coefficients are
+evaluated at points by finite differences, as in
+generate_finite_differences.py, and the recursion packs independent
+subproblems into lanes, as in generate_finite_prime_simd.py. The fused
+difference a*b - x*y of residues below p bounds the prime, with two reductions
+to choose from: the Barrett version adds p^2 to keep the value nonnegative and
+needs 2p^2 < 2^16, and the Montgomery version reduces a sum below 2p^2 with
+R = 2^16 and needs p < 2^15. The Montgomery version converts the inputs into
+its encoding and the results back within each call.
 """
 
 import re

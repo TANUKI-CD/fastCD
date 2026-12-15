@@ -33,7 +33,7 @@ _FieldArray: TypeAlias = (
 
 @final
 class Element(Generic[_D, _S, _P, _H]):
-    """An immutable Cayley--Dickson element or coefficient-field scalar."""
+    """An immutable Cayley-Dickson element or coefficient-field scalar."""
 
     def __new__(cls, _forbidden: NoReturn, /) -> NoReturn: ...
     def __hash__(self) -> int: ...

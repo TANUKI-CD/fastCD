@@ -1,10 +1,22 @@
 #!/usr/bin/env python3
-"""Independent, reproducible forward-error study (optional numpy + gmpy2).
+"""Measure the forward error of fastCD products against exact references.
 
-Every reference coefficient is an EXACT integer times a power of two, obtained
-from stored binary64 operands and the signed-XOR multiplication table. MPFR is
-used at >=256 bits for norms and metrics, and to independently re-evaluate
-selected products at 256 and 512 bits. No fastCD arithmetic is used by the oracle.
+For operand pairs drawn from fixed families of real and complex elements, the
+script loads two builds of the library as shared libraries and records the
+error of the quasilinear products of both, the baseline (--baseline) and the
+measured build (--modified), and of the measured build's direct and, for real
+operands through dimension 1024, Cariow-Cariowa products. In a stability study
+the two builds differ in how quasilinear products accumulate their sums,
+sequentially in the baseline and balanced in the measured build. The results
+are written as JSON, with the operand corpus beside them.
+
+Each reference is exact: the binary64 operands become integers times a power
+of two, and every coordinate k, the signed sum of x[i] y[i XOR k] over i, is
+evaluated in Python integers, with basis signs derived here from the doubling
+formula and checked against a rational evaluation of the formula. The error
+measures are evaluated in MPFR at --precision bits, at least 256, and
+selected products are evaluated again in MPFR at 256 and 512 bits to confirm
+the reference. The script requires NumPy and gmpy2.
 """
 
 from __future__ import annotations
@@ -44,11 +56,15 @@ COMPLEX_FAMILIES = REAL_FAMILIES[:-4] + ("isotropic", "near_isotropic")
 
 @cache
 def sign_table(n: int) -> np.ndarray:
-    """Derive basis signs from (a,b)(c,d)=(ac-d* b, da+b c*).
+    """Derive the basis signs of dimension n without calling fastCD.
 
-    Here * is the CD involution, fixing coefficient scalars. Index of each
-    basis product is XOR. The off-diagonal blocks reverse multiplication.
-    This routine neither imports nor calls fastCD's basis/sign functions.
+    Entry (i, j) is the sign s in e_i e_j = s e_(i XOR j). The table follows
+    from the doubling formula (a, b)(c, d) = (ac - conjugate(d) b,
+    da + b conjugate(c)), whose conjugation fixes coefficients, and the
+    half-size table: the reversed factors of da and conjugate(d) b transpose
+    it in the right-hand blocks, conjugate(c) and conjugate(d) negate the
+    columns j > 0 of the lower blocks, and the minus sign of
+    conjugate(d) b negates the lower right block.
     """
     if n < 1 or n & (n - 1):
         raise ValueError("dimension must be a positive power of two")
@@ -101,8 +117,9 @@ def exact_product(x: np.ndarray, y: np.ndarray) -> tuple[list[int], list[int], i
 def squared_errors(outputs: list[np.ndarray], reference: tuple[list[int], list[int], int]) -> list[int]:
     """Exact squared Euclidean errors of several outputs on one dyadic scale.
 
-    The returned integers share the denominator 2**(2E) for a common exponent E,
-    so they compare exactly even when the binary64 norms round to the same value.
+    The returned integers share the denominator 2**(2E) for a common exponent
+    E, so they compare exactly even when the binary64 norms round to the same
+    value.
     """
     zr, zi, er = reference
     encoded = [parts(values) for values in outputs]
@@ -193,10 +210,11 @@ def zero_divisor() -> tuple[np.ndarray, np.ndarray]:
 
 
 def euclidean_norm(values: np.ndarray) -> float:
-    """Correctly rounded Euclidean norm of the binary64 coefficients.
+    """Euclidean norm of the binary64 coefficients, with a reproducible sum.
 
-    The squares are summed with math.fsum, so the result is the same on every
-    platform and does not depend on the BLAS library NumPy uses.
+    The rounded squares are added with math.fsum, which rounds their sum once,
+    so the result is the same on every platform and does not depend on the
+    BLAS library NumPy uses.
     """
     parts = np.concatenate([values.real, values.imag]) if np.iscomplexobj(values) else values
     return math.sqrt(math.fsum((parts * parts).tolist()))
@@ -289,7 +307,7 @@ class Workspace(ct.Structure):
 
 
 class Library:
-    """Only public C APIs are used; the comparison never calls an oracle kernel."""
+    """A fastCD shared library, called only through its public C API."""
 
     def __init__(self, path: Path):
         self.path = path.resolve()
@@ -335,7 +353,7 @@ class Library:
         function.argtypes = [ct.c_void_p, ct.c_size_t, ct.c_void_p, ct.c_size_t, ct.c_void_p, ct.c_size_t,
                              ct.c_size_t, ct.c_size_t, ct.c_int, ct.POINTER(Workspace)]
         function.restype = ct.c_int
-        # Strides count doubles for real records and complex coefficients for complex records
+        # Strides count coefficients, which are doubles or complex values
         status = function(result.ctypes.data, n, xs.ctypes.data, n, ys.ctypes.data, n, count, n,
                           algorithm, ct.byref(workspace))
         if status:
@@ -377,8 +395,7 @@ def summarize(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         relative = [r["relative"] for r in data if r["relative"] is not None]
         improved = sum(r["improved"] for r in data)
         count = len(data)
-        # The Wilson interval is descriptive, since samples from deterministic
-        # families need not be exchangeable draws from a stochastic population
+        # A descriptive Wilson interval; the families give no sampling model
         center = (improved + 1.96 ** 2 / 2) / (count + 1.96 ** 2)
         radius = 1.96 / (count + 1.96 ** 2) * math.sqrt(improved * (count - improved) / count + 1.96 ** 2 / 4)
         summaries.append({"domain": domain, "dimension": n, "family": family, "algorithm": algorithm,
@@ -453,7 +470,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                   "direct": metric(modified.multiply(x, y, 1), reference, x, y, args.precision)}
                     if domain == "real" and n <= 1024:
                         algorithms["cariow_cariowa"] = metric(modified.multiply(x, y, 2), reference, x, y, args.precision)
-                    # Both builds share the direct source, so their direct outputs must match
+                    # Both builds share the direct code, so their outputs match
                     assert baseline.multiply(x, y, 1).tobytes() == modified.multiply(x, y, 1).tobytes(), f"direct baseline mismatch: {key}"
                     if scalar_modified:
                         assert scalar_modified.multiply(x, y, 3).tobytes() == modified.multiply(x, y, 3).tobytes(), f"scalar/SIMD mismatch: {key}"
@@ -470,7 +487,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                                 exact = as_mp(reference)
                                 candidate = mp_product(x, y, precision)
                                 difference = max(abs(a - b) for a, b in zip(exact, candidate, strict=True))
-                                assert difference == 0  # Controlled exponents fit exactly at 256 bits.
+                                # Controlled exponents fit exactly at 256 bits
+                                assert difference == 0
                                 observed = metric(modified.multiply(x, y, 3), reference, x, y, precision)
                             checks.append({"key": key, "precision_bits": precision, "maximum_reference_discrepancy": float(difference),
                                            "normalized_error": observed["normalized"]})
@@ -501,7 +519,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 "agreement": {"direct_baseline_modified_cases": len(rows), "direct_mismatches": 0,
                               "modified_scalar_simd_cases": len(rows) if scalar_modified else 0, "modified_scalar_simd_mismatches": 0 if scalar_modified else None},
                 "elapsed_seconds": time.perf_counter() - start,
-                "limitations": ["Dimension-dependent finite samples: groups below100 samples do not support reliable population-tail inference.",
+                "limitations": ["Dimension-dependent finite samples: groups below 100 samples do not support reliable population-tail inference.",
                                 "Controlled finite exponent ranges; no overflow, underflow or exceptional-value study.",
                                 "Finite samples describe only the measured corpus."],
                 "samples": rows, "summaries": summarize(rows)}

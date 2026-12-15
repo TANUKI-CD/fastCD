@@ -7,10 +7,15 @@
 #include <flint/nmod.h>
 #include <flint/nmod_poly.h>
 
-/* Benchmark-only FLINT coefficient adapters. The CD schedule is fastCD's own
- * quasilinear template, not an independently optimized or quadratic
- * implementation attributed to FLINT. FLINT supplies the field operations and
- * has no Cayley--Dickson multiplication routine. */
+/* Instances of fastCD's finite-field quasilinear schedule,
+ * src/finite/schedule_impl.h, on the field arithmetic of FLINT (Fast Library
+ * for Number Theory), an independent exact-arithmetic C library. FLINT has no
+ * Cayley-Dickson multiplication, so the cd workload of flint.c times this
+ * schedule, which is fastCD's own, against fastcd_ff_cd_mul. The macros below
+ * include it once with nmod arithmetic on ulong words for prime fields and
+ * once with fq_nmod arithmetic on fq_nmod_struct values for extension fields,
+ * and bench_flint_cd checks the buffers of a product and calls the instance
+ * for its field. */
 typedef struct {
     FastCDPlanFF plan;
     size_t workspace_coefficients;
@@ -74,11 +79,13 @@ static int bench_flint_overlap(const void* a, size_t an, const void* b, size_t b
     return an && bn && (x <= y ? y - x < an : x - y < bn);
 }
 
-/* The wrapper matches the complete-record buffer checks of the public native
- * entry. Element objects and their coefficient capacities are initialized
- * before timing, so it validates the contiguous descriptor and word spans, and
- * extension coefficient allocations belong to those disjoint objects. */
-// Multiply complete CD records through the quasilinear template with FLINT fields
+/* bench_flint_cd applies the checks of fastcd_ff_cd_mul, so that both
+ * backends pay for the same validation inside the timer. Each operand is
+ * checked as the span of its N coefficient objects. Over extension fields
+ * those objects own separately allocated coefficient arrays, which the spans
+ * do not cover, but every object gets its own array of 2d coefficients
+ * before timing, so the arrays of different objects never overlap. */
+// Multiply Cayley-Dickson elements by the schedule on FLINT's arithmetic
 static FastCDFFStatus bench_flint_cd(void* out, const void* x, const void* y,
         const FlintPlan* plan, void* scratch, size_t available) {
     if (!plan || !out || !x || !y) return FASTCD_FF_NULL_POINTER;

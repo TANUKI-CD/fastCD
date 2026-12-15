@@ -1,6 +1,10 @@
-/* Lagrange reconstruction for linear evaluation points. The numerators are
- * universal integers, and only their reduction, the factorial inverses and the
- * field's monic polynomial depend on the call. */
+/* Build the matrix that maps the values of a product of two elements of
+ * F_(p^d) at the points 0, 1, ..., 2d - 2 to the d coordinates of the
+ * product, by Lagrange interpolation followed by reduction modulo the field's
+ * monic polynomial. The points are distinct only when p >= 2d - 1. The
+ * coefficients of the Lagrange numerators are integers that do not depend on
+ * the field, tabulated in finite_maps.c, so only their reduction modulo p, the
+ * factorial inverses, and the polynomial reduction are computed here. */
 #include "finite_maps.h"
 
 // Invert a nonzero prime-field residue by Fermat's little theorem

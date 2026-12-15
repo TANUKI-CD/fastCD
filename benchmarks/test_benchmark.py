@@ -13,7 +13,7 @@ from unittest import mock
 
 try:
     from . import benchmark as driver
-except ImportError:  # Support unittest discovery from this directory.
+except ImportError:  # Support unittest discovery from this directory
     import benchmark as driver
 
 

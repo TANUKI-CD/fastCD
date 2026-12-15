@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Count the arithmetic of the fused sums in the actual kernel source.
+"""Count the arithmetic of the fused sums of products.
 
-The probe instantiates ``src/fused_sum_impl.h`` with a vector type whose
-operations count themselves and runs sums of 8, 16, 64 and 72 elements. The
-difference between 8 and 16 is what one more group of eight elements costs
-inside a block: the products and input additions per element, in vector
-operations. The difference between 64 and 72 starts a second block of 64,
-and exceeds the first difference by the additions that merge the partial
-sums of a block into the accumulated sums. The output additions, spent once
-per sum, cancel in both differences. The counts are compared with the
-recurrences stated in docs/mathematics.md.
+The probe compiles src/fused_sum_impl.h with an eight-lane vector type that
+counts each fused multiply-add as a product and each addition or subtraction
+as an addition. At every dimension through 1024, it runs direct and
+quasilinear sums (quasilinear from dimension 2) of 8, 16, 64, and 72
+elements.
 
-Requires a C compiler only for this development check.
+Differences between these runs isolate the costs that grow with the number of
+elements. From 8 to 16 elements, one more group of eight enters a block, so
+the difference counts the products and input additions per element, in vector
+operations. From 64 to 72 elements, a second block of 64 starts, so the
+difference also counts the additions that merge a block's partial sums into
+the accumulated sums, while its products must equal those of the first
+difference. The output additions, spent once per sum, cancel in both
+differences.
+
+The per-element counts are compared with the recurrences of
+docs/mathematics.md and the merge additions with expected_block(). The
+compiler is $CC, or cc by default.
 """
 
 from __future__ import annotations
@@ -146,7 +153,7 @@ def expected(n: int, quasilinear: bool) -> tuple[int, int]:
     if not quasilinear:
         return n * n, 0
     p, a = complex_kernel(n // 2)
-    # Splitting and real nonrecursive map: 12 products per coordinate pair
+    # Root: 4 products for coordinates 0 and n/2, 12 for each other pair
     return 6 * n - 8 + p, a
 
 
@@ -167,8 +174,8 @@ def expected_block(n: int, quasilinear: bool) -> int:
     """Additions per block of 64 elements beyond those of its groups."""
 
     if not quasilinear:
-        # Generated kernels keep two partial sums per output from dimension 4;
-        # the loop for other dimensions merges every product separately
+        # The generated kernels (dimensions 2 to 16) merge one or two partial
+        # sums per output, and the loop merges each of the n^2 sums separately
         return {1: 1, 2: 2, 4: 8, 8: 16, 16: 32}.get(n, n * n)
     h = n // 2
     if h == 1:

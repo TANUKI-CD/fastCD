@@ -2,20 +2,26 @@
 """Forward-error study of the fused sums of products and the covariance.
 
 For samples of real-coefficient elements, the script measures the error of
-the fused sums, of a batch of products followed by a sum, and of the matrix
-of cross moments contracted with the basis signs, against a reference that
-uses no fastCD arithmetic.
+several ways to compute a sum of products: the fused sums with automatic,
+direct, and quasilinear selection, a batch of products followed by a
+sequential or a pairwise sum, and the matrix of cross moments contracted with
+the basis signs. It measures in the same way the covariance computed by
+fastcd_covariance_f64 and by summing centered products or centered cross
+moments, with the means subtracted in NumPy. No reference uses fastCD
+arithmetic.
 
 The reference of a sum is built from error-free transformations. Every term
 ``x_p[i] y_p[j]`` is split into its rounded product and the exact rounding
 error (Dekker's product with Veltkamp splitting), and ``math.fsum`` adds the
-terms of one output coordinate with a single rounding. A second pass adds
-the same terms and the negated first result, which gives the remainder, so
-each reference coordinate is known to about 106 bits. The covariance divides
-by the count, so its reference is exact integer arithmetic: the operands
-become integers times a power of two, and the cross moments, the sums and
-their contraction are evaluated in Python integers. The same integer
-arithmetic checks the sum reference at start.
+terms of one output coordinate with a single rounding. A second pass adds the
+same terms and the negated first result, which gives the remainder, so each
+reference coordinate is known to about 106 bits. Before the study runs, this
+reference is checked against exact integer arithmetic on small cases.
+
+The covariance divides by the count, so its reference is exact rational
+arithmetic instead: the operands become integers times a power of two, the
+cross moments, the sums, and their contraction are evaluated in Python
+integers, and one exact scaling gives the result.
 
 Requires NumPy and a shared build of the library (``-DBUILD_SHARED_LIBS=ON``).
 """
@@ -259,7 +265,7 @@ def make_inputs(family: str, n: int, count: int,
     elif family == "far_offset":
         x, y = x + 1.0e9, y + 1.0e9
     elif family == "graded":
-        # Elements of alternating magnitude over exponents [-24, 24]
+        # Scale each pair by a random power of two from 2^-24 to 2^24
         scale = np.ldexp(1.0, rng.integers(-24, 25, count))
         x, y = x * scale[:, None], y * scale[:, None]
     elif family == "sparse":
@@ -508,7 +514,7 @@ def report(path: Path, document: dict[str, Any]) -> None:
                      f"{_cells(entry, COVARIANCE_METHODS)} |")
     lines += [
         "",
-        "The record and the plane layout returned identical bits in "
+        "The strided and the plane layouts returned identical bits in "
         + ("every sum." if summary["layouts_agree"] else "NOT every sum."),
         "",
     ]

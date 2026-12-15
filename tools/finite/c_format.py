@@ -1,8 +1,10 @@
-"""Emit readable C using the conventions of fastCD's original real kernels.
+"""Format the C emitted by the finite-field generators with clang-format.
 
-The formatter is a development dependency only. Pinning its version makes
-committed finite kernels reproducible; ordinary C and wheel builds use those
-committed files and do not invoke this tool.
+Only clang-format 18.1.8 is accepted, from the active environment or PATH,
+since another version can lay out the same source differently; pinning it
+makes the committed finite-field sources reproducible from their generators.
+The style is the repository's .clang-format. Builds of the library and the
+Python package compile the committed files and never run clang-format.
 """
 
 from __future__ import annotations

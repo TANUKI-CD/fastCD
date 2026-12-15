@@ -40,7 +40,7 @@ def interval(ratios: list[float]) -> list[float]:
 
 
 def paired(before: list[float], after: list[float]) -> dict[str, Any]:
-    """Median of the per-block ratios after/before, with its bootstrap interval."""
+    """Median per-block ratio after/before, with its bootstrap interval."""
     ratios = [b / a for a, b in zip(before, after, strict=True)]
     return {"ratio": statistics.median(ratios), "ratio_95ci": interval(ratios)}
 
@@ -57,7 +57,7 @@ def invoke(command: list[str]) -> dict[str, Any]:
 def corpus(path: Path, n: int, trials: int, domain: str, seed: int) -> str:
     """Write seeded uniform dyadic operands and return their SHA-256."""
     rng = random.Random(seed)
-    # The real runner reads x, y, z records and the complex runner reads x, y as pairs
+    # Real corpora hold x, y, and a spare block; complex ones hold x and y
     length = (3 if domain == "real" else 4) * n * trials
     values = [(rng.randrange(-1048576, 1048576) / 1048576) for _ in range(length)]
     payload = struct.pack(f"={length}d", *values)
@@ -86,8 +86,9 @@ def complex_task(
 ) -> tuple[dict[tuple[str, str], float], dict[str, Any]]:
     """Time complex direct and quasilinear products, single and batched.
 
-    The native runner rotates its four algorithm/mode tasks; each value is the
-    median over its inner observations, in ns per product.
+    One run of the domains runner with --blocks inner_blocks times its four
+    algorithm and mode tasks in rotating order, and each returned value is
+    the median of a task's inner_blocks observations, in ns per product.
     """
     result = invoke([
         str(directory / "fastcd_domains_benchmark"), "--corpus", str(path),
@@ -116,7 +117,7 @@ def library_file(directory: Path) -> Path:
 
 
 def build_record(directory: Path) -> dict[str, Any]:
-    """Identify the runners, the shared library and the recorded compiler inputs."""
+    """Hash the runners and the shared library, and keep the build record."""
     return {
         "directory": str(directory),
         "build_record": (directory / "fastcd-build-Release.txt").read_text(),

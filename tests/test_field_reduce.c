@@ -1,5 +1,6 @@
-/* Exercise the public inline reducer with the portable 32-bit-limb path,
- * even on compilers that also have a 128-bit integer extension. */
+/* Check the inline 64-bit reducer of finite.h on its portable 32-bit-limb
+ * path. The build compiles this test with -U__SIZEOF_INT128__ on GCC and
+ * Clang, so the path runs even where a 128-bit integer type exists. */
 #include "fastcd/finite.h"
 #include <inttypes.h>
 #include <stdio.h>

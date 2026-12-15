@@ -1,7 +1,8 @@
-"""Render the sequential/balanced timing table from stability_speed.py results.
+"""Render the timing table of sequential and balanced accumulation.
 
-The same table is written to the archive (--tables) and, with --document,
-into the delimited timing section of docs/stability.md.
+The table, computed from stability_speed.py results, is written to --tables
+and, with --document, also into the delimited timing section of
+docs/stability.md, and a CSV summary to --csv.
 """
 
 from __future__ import annotations

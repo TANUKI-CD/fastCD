@@ -1,4 +1,8 @@
-"""Generate projection with SIMD lanes across public output coordinates."""
+"""Emit the projection of channel results onto output coordinates.
+
+Each SIMD lane holds one output element, whose d coordinates are sums over
+the channels of its values times the output map.
+"""
 
 
 def code(lanes, bits, prefix, d, state, stride, size, output, ri, point_lanes=None):

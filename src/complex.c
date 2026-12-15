@@ -1,23 +1,18 @@
 /*
- * Standard Cayley--Dickson arithmetic with complex coefficients.
+ * The functions of <fastcd/complex.h>: Cayley-Dickson arithmetic with complex
+ * coefficients.
  *
- * The CD involution fixes each complex coefficient and negates only the
- * non-scalar CD coordinates. The quadratic form and pairing are therefore
- * bilinear, not Hermitian, and Q(x) = sum_i x_i^2 can vanish for x != 0.
- *
- * Direct multiplication uses the defining four-product recursion. Quasilinear
- * multiplication runs the complex alternating recursion of the real kernels,
- * including the 243-operation complex octonion leaf, and then adds the scalar
- * and imaginary terms of the full product.
- *
- * Public coefficients are interleaved {real, imag} pairs. The alternating
- * kernel uses separate planes, so packing, outputs and recursive scratch all
- * live in caller-provided workspace.
- *
- * The recursion identifies iota with the coefficient i, and every call makes
- * both recursive calls, because the one-call root needs real halves. The CD
- * basis units and iota are separate from coefficient conjugation, which is
- * never used as the CD involution.
+ * Quasilinear multiplication reuses the real template quasilinear_impl.h,
+ * included below over double with the prefix c128_. Its kernel
+ * c128_complex_cross computes the alternating product for coefficients
+ * a + iota b, held as two planes of doubles for the parts a and b, where iota
+ * is a scalar with iota^2 = -1. Identifying iota with the complex unit i
+ * therefore makes the kernel compute X cross Y for the imaginary parts X and
+ * Y of complex elements x and y. product() splits the interleaved
+ * coefficients into planes, calls the kernel once at full dimension, and
+ * adds the other terms of xy in complex arithmetic. The one-call root of the
+ * real product needs real halves, so it does not apply, and the kernel makes
+ * both recursive calls at every level.
  */
 #include "fastcd/complex.h"
 #include "finite_backend.h"
@@ -46,8 +41,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-// Keep coefficient arithmetic in two explicit doubles, matching public
-// storage without depending on a compiler-specific C complex-number ABI
+// Local name for the public complex coefficient type
 typedef FastCDComplexF64 C;
 
 /* ---------- Complex coefficient arithmetic ---------- */
@@ -76,14 +70,14 @@ static C mul(C a, C b) {
     return r;
 }
 
-// Test the exact zero used by division and reciprocal preflight
+// Test for the exact zero that division and the reciprocal reject
 static int zero(C a) {
     return a.real == 0.0 && a.imag == 0.0;
 }
 
-/* Scale by the larger component before forming the squared denominator,
- * since a.real^2 + a.imag^2 could overflow when the reciprocal is
- * representable. The caller rejects zero first. */
+/* Dividing through by the larger component avoids forming
+ * a.real^2 + a.imag^2, which can overflow when the reciprocal itself is
+ * representable. */
 // Invert one nonzero complex coefficient
 static C inverse(C a) {
     C r;
@@ -105,9 +99,10 @@ static int overlap(const void* a, size_t an, const void* b, size_t bn) {
     return an && bn && (x <= y ? y - x < an : x - y < bn);
 }
 
-/* Kept out of line so that small dots and leaf-only products keep a small
- * stack frame. */
-// Sum x_i y_i over a range with blocked balanced accumulation, without conjugation
+/* The balanced tree keeps a pair of partial sums for every bit of size_t, so
+ * this function is never inlined, and callers that sum one block or less do
+ * not reserve that storage. */
+// Sum x_i y_i over a range in blocks, with balanced accumulation
 static FASTCD_NOINLINE C dot_blocks(const C* x, const C* y, size_t begin, size_t n) {
     c128_BalancedTree2 tree;
     c128_Sum2 total = {0, 0};
@@ -129,7 +124,7 @@ static FASTCD_NOINLINE C dot_blocks(const C* x, const C* y, size_t begin, size_t
     return result;
 }
 
-// Sum x_i y_i over a range, folding a short range as one block without tree storage
+// Sum x_i y_i over a range, without the tree when the range is short
 static C dot_range(const C* x, const C* y, size_t begin, size_t n) {
     if (n - begin > FASTCD_SUM_BLOCK) return dot_blocks(x, y, begin, n);
     C result = {0, 0};
@@ -141,17 +136,18 @@ static C dot_range(const C* x, const C* y, size_t begin, size_t n) {
 
 /* ---------- Defining and quasilinear products ---------- */
 
-/* (a,b)(c,d) = (ac - conjugate(d)b, da + b conjugate(c)), in the same order
- * as the real direct kernel, with every conjugation fixing the complex
- * coefficients. */
-// Evaluate the defining recursion with complex coefficient arithmetic
+/* Conjugation in the doubling formula is the Cayley-Dickson conjugation, which
+ * negates coordinates 1 to N-1 and leaves each complex coefficient
+ * unconjugated. */
+// Multiply by the doubling formula in complex arithmetic
 static void direct(C* out, const C* x, const C* y, size_t n, C* work) {
     if (n <= 4) {
-        /* Through quaternions the cyclic orientation gives every basis sign.
-         * Each sum starts from x[0] y[k], with no initial zero, and XOR gives
-         * the unique partner j of each output k. Products with j = 0 are
-         * positive, equal nonzero units square to -1, and the other signs
-         * follow e1 e2 = e3 and its cyclic permutations. */
+        /* Through dimension 4, output k sums x_i y_j over the pairs with
+         * i XOR j = k. A term is positive when i or j is 0, negative when
+         * i = j, and otherwise positive exactly for the cyclic pairs (1,2),
+         * (2,3), and (3,1), from e1 e2 = e3, which is the test i % 3 + 1 == j.
+         * Each sum starts from its first product rather than from zero, which
+         * preserves the sign of a zero result. */
         for (size_t k = 0; k < n; k++) {
             C sum = mul(x[0], y[k]);
             for (size_t i = 1; i < n; i++) {
@@ -184,7 +180,7 @@ static void direct(C* out, const C* x, const C* y, size_t n, C* work) {
     for (size_t i = 0; i < h; i++) out[h + i] = add(out[h + i], product[i]);
 }
 
-// Evaluate a validated product, resolving AUTO by the rule shared with finite fields
+// Evaluate a validated product, resolving AUTO as over finite fields
 static void product(
         C* out, const C* x, const C* y, size_t n, FastCDAlgorithm alg, double* work) {
     if (alg == FASTCD_ALGORITHM_AUTO) alg = fastcd_domain_auto_algorithm(n);
@@ -192,8 +188,10 @@ static void product(
         direct(out, x, y, n, (C*)work);
         return;
     }
-    // Four packed input planes, two result planes, then the complex_cross
-    // scratch, with coordinate zero of each input ignored
+    /* The workspace holds x and y split into planes of real and imaginary
+     * parts, then two result planes and the scratch of c128_complex_cross.
+     * The kernel never reads coordinate 0 of its inputs, so it computes
+     * X cross Y from the planes of x and y directly. */
     double* xr = work;
     double* xi = xr + n;
     double* yr = xi + n;
@@ -207,11 +205,8 @@ static void product(
         yi[i] = y[i].imag;
     }
     c128_complex_cross(rr, ri, xr, xi, yr, yi, n, ri + n);
-    /* rr[0] and ri[0] hold the zero scalar of the alternating product, and the
-     * full product's scalar is assigned below. For x = alpha + X and
-     * y = beta + Y, add alpha Y + beta X and the scalar alpha beta - <X,Y> to
-     * the alternating product X cross Y. Both result planes are read before
-     * returning. */
+    /* With x = alpha + X and y = beta + Y, complete
+     * xy = (alpha beta - <X,Y>) + alpha Y + beta X + X cross Y. */
     C q = mul(x[0], y[0]);
     for (size_t i = 1; i < n; i++) {
         C cross = {rr[i], ri[i]};
@@ -233,10 +228,11 @@ FastCDStatus fastcd_workspace_size_c128(size_t n, FastCDOperation op, size_t* le
     if (op < FASTCD_OP_MULTIPLY || op > FASTCD_OP_RIGHT_OPERATOR_COMMUTATOR)
         return FASTCD_UNSUPPORTED_ALGORITHM;
     if (n > (SIZE_MAX / sizeof(double) - 64) / 14) return FASTCD_SIZE_OVERFLOW;
-    /* A product reserves six N-sized planes plus at most four N-sized
-     * recursion planes, and composites add two complex CD records. The extra
-     * 64 doubles cover small-leaf temporaries with a margin. Lengths count
-     * doubles, while each public coefficient occupies two. */
+    /* The quasilinear product uses six planes of N doubles and less than 4N
+     * doubles of recursion scratch, and the direct product less than 4N, so
+     * 10N doubles cover either. The composites also hold two intermediate
+     * elements, 4N more doubles. The 64 extra doubles are a margin that
+     * neither algorithm uses. */
     int composite = op == FASTCD_OP_ASSOCIATOR ||
             op == FASTCD_OP_LEFT_OPERATOR_COMMUTATOR ||
             op == FASTCD_OP_RIGHT_OPERATOR_COMMUTATOR;
@@ -252,7 +248,7 @@ static C dot(const C* x, const C* y, size_t n) {
     return dot_range(x, y, 0, n);
 }
 
-// Validate the entire call before writing output, then apply one record operation
+// Validate the whole call before writing, then apply one operation
 FastCDStatus fastcd_apply_c128(C* out, const C* x, const C* y, const C* z, size_t n,
         FastCDOperation op, size_t index, FastCDAlgorithm alg,
         const FastCDWorkspaceF64* w) {
@@ -278,21 +274,20 @@ FastCDStatus fastcd_apply_c128(C* out, const C* x, const C* y, const C* z, size_
     if (need && w->length < need) return FASTCD_INSUFFICIENT_WORKSPACE;
     if ((op == FASTCD_OP_BASIS_LEFT || op == FASTCD_OP_BASIS_RIGHT) && index >= n)
         return FASTCD_INVALID_BASIS_INDEX;
-    /* Reductions write one scalar, and scale and divide read one scalar from
-     * y. Other inputs and outputs occupy complete N-coefficient CD records. */
+    // Byte spans of the operands, in the shapes that arithmetic.h gives
     size_t bytes = n * sizeof(C),
            ob = (op == FASTCD_OP_INNER || op == FASTCD_OP_QUADRATIC_NORM) ? sizeof(C)
                                                                           : bytes;
     size_t yb = (op == FASTCD_OP_SCALE || op == FASTCD_OP_DIVIDE) ? sizeof(C) : bytes;
-    // Coordinatewise formulas, reciprocal and square allow exact aliases and
-    // save shared scalars before storing, while products need a disjoint output
+    /* These operations tolerate out == x: each output coefficient depends
+     * only on the same input coefficient and on scalars saved before the
+     * first store. */
     int alias = op == FASTCD_OP_ADD || op == FASTCD_OP_SUBTRACT ||
             op == FASTCD_OP_NEGATE || op == FASTCD_OP_SCALE || op == FASTCD_OP_DIVIDE ||
             op == FASTCD_OP_CONJUGATE || op == FASTCD_OP_IMAG_PART ||
             op == FASTCD_OP_RECIPROCAL || op == FASTCD_OP_SQUARE;
     double* work = need ? w->data : NULL;
-    // Only the active scratch prefix takes part in overlap checks, as in the
-    // real API, when callers supply a larger workspace
+    // The overlap checks cover only the workspace prefix this call uses
     if ((overlap(out, ob, x, bytes) && !(alias && out == x)) ||
             (binary && overlap(out, ob, y, yb) &&
                     !((op == FASTCD_OP_ADD || op == FASTCD_OP_SUBTRACT) && out == y)) ||
@@ -331,15 +326,14 @@ FastCDStatus fastcd_apply_c128(C* out, const C* x, const C* y, const C* z, size_
     } else if (op == FASTCD_OP_INNER || op == FASTCD_OP_QUADRATIC_NORM)
         out[0] = dot(x, op == FASTCD_OP_INNER ? y : x, n);
     else if (op == FASTCD_OP_RECIPROCAL) {
-        /* Q(x), not x != 0, decides whether this reciprocal exists. Computing Q
-         * and its inverse first also makes out == x safe. */
+        /* The reciprocal conjugate(x)/Q(x) is defined only for Q(x) != 0, and
+         * computing 1/Q(x) before the first store makes out == x safe. */
         q = dot(x, x, n);
         if (zero(q)) return FASTCD_ZERO_NORM;
         t = inverse(q);
         for (size_t i = 0; i < n; i++) out[i] = mul(i ? neg(x[i]) : x[i], t);
     } else if (op == FASTCD_OP_SQUARE || op == FASTCD_OP_ANTICOMMUTATOR) {
-        // Use the scalar-imaginary decomposition, saving alpha, beta and the
-        // pairing before any in-place store
+        // Save alpha, beta, and <X,Y> first, so that squares can run in place
         if (op == FASTCD_OP_SQUARE) y = x;
         alpha = x[0];
         beta = y[0];
@@ -351,7 +345,7 @@ FastCDStatus fastcd_apply_c128(C* out, const C* x, const C* y, const C* z, size_
         }
         out[0] = q;
     } else if (op == FASTCD_OP_IMAG_CROSS || op == FASTCD_OP_COMMUTATOR) {
-        // Remove the scalar and imaginary terms, since [x,y] = 2 X cross Y
+        // Keep X cross Y = [x,y]/2 by removing the scalar and alpha Y + beta X
         product(out, x, y, n, alg, work);
         C a = {0, 0};
         out[0] = a;
@@ -368,14 +362,12 @@ FastCDStatus fastcd_apply_c128(C* out, const C* x, const C* y, const C* z, size_
             out[b.index] = b.sign < 0 ? neg(x[i]) : x[i];
         }
     } else {
-        // Keep the first parenthesized result in b, build the second in out,
-        // and reuse a with the same product scratch for every intermediate
+        /* a holds the parenthesized product of each term, b keeps the first
+         * term, and out receives the second before out = b - out. The four
+         * products share the scratch after b. */
         C* a = (C*)work;
         C* b = a + n;
         double* scratch = (double*)(b + n);
-        // Associators keep (xy)z separate from x(yz), and the operator
-        // commutators keep their exact parentheses, because higher CD
-        // algebras do not allow these terms to be reassociated
         if (op == FASTCD_OP_ASSOCIATOR) {
             product(a, x, y, n, alg, scratch);
             product(b, a, z, n, alg, scratch);
@@ -397,13 +389,13 @@ FastCDStatus fastcd_apply_c128(C* out, const C* x, const C* y, const C* z, size_
     return FASTCD_SUCCESS;
 }
 
-// Multiply one complex CD record using the requested supported algorithm
+// Multiply two complex elements with the requested algorithm
 FastCDStatus fastcd_mul_with_algorithm_c128(C* out, const C* x, const C* y, size_t n,
         FastCDAlgorithm a, const FastCDWorkspaceF64* w) {
     return fastcd_apply_c128(out, x, y, NULL, n, FASTCD_OP_MULTIPLY, 0, a, w);
 }
 
-// Multiply one complex CD record using the default algorithm
+// Multiply two complex elements with AUTO
 FastCDStatus fastcd_mul_c128(
         C* out, const C* x, const C* y, size_t n, const FastCDWorkspaceF64* w) {
     return fastcd_mul_with_algorithm_c128(out, x, y, n, FASTCD_ALGORITHM_AUTO, w);
@@ -430,9 +422,8 @@ FastCDStatus fastcd_mul_batch_c128(C* out, size_t os, const C* x, size_t xs, con
     if (os < n || (xs && xs < n) || (ys && ys < n)) return FASTCD_INVALID_STRIDE;
     if (!out || !x || !y || !w || !w->data) return FASTCD_NULL_POINTER;
     if (w->length < need) return FASTCD_INSUFFICIENT_WORKSPACE;
-    /* Strides count complex coefficients, and a zero input stride broadcasts.
-     * Byte spans are computed only after the final record is known to fit
-     * size_t. */
+    /* Check that each span ends within SIZE_MAX bytes before computing its
+     * byte length, which would otherwise wrap. */
     size_t limit = SIZE_MAX / sizeof(C);
     if (n > limit || count - 1 > (limit - n) / os ||
             (xs && count - 1 > (limit - n) / xs) ||

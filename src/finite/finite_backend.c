@@ -1,22 +1,28 @@
 /*
- * Coefficient evaluation and reconstruction around the CD schedule.
+ * Choice and execution of the packed finite-field backends, and the general
+ * setup of their extension-field maps.
  *
- * Preprocessing and recursive arithmetic are separate stages, as in the real
- * quasilinear kernel: a polynomial CRT tensor turns each extension-field
- * product into independent prime-field products, and the packed backends run
- * the same bilinear CD schedule on those product channels. Linear, quadratic
- * and, when needed, cubic factors cover the convolution.
- *
- * The maps depend on the monic defining polynomial and are built inside each
- * complete call, never cached globally or specialized to an operand. Public
- * inputs and outputs stay canonical uint32 coefficients; Montgomery, byte,
- * short and shuffled encodings exist only in scratch.
+ * fastcd_ff_finite_select picks a backend and fastcd_ff_finite_execute runs
+ * it. For an extension field F_(p^d), a backend multiplies coefficients
+ * through a CRT tensor, named after the Chinese remainder theorem (CRT). Its
+ * input map turns a coefficient into values in F_p, the channels, taken from
+ * its residues modulo distinct irreducible polynomials of total degree at
+ * least 2d - 1. Its output map recovers a product from the products of the
+ * channels by the CRT and reduces it into the field basis. Because every
+ * schedule is bilinear, it runs on each channel independently with
+ * prime-field arithmetic, and the output map is applied once at the end.
+ * prepare_tensor builds both maps for any field, and fastcd_ff_prepare_small
+ * and fastcd_ff_prepare_linear, in the generated files, build faster special
+ * cases from the tables of finite_maps.c.
  */
 #include <string.h>
 #include "finite_backend.h"
 #include "field_internal.h"
 
 #if defined(FASTCD_FF_FINITE_SIMD)
+/* Sizes of the CRT tensor for d <= 12: at most 42 channels, for p = 3 and
+ * d = 12, from factors of total degree at most 24. The traps on these limits
+ * in prepare_tensor mark internal errors. */
 #define RANK_LIMIT 48
 #define POLY_LIMIT 25
 
@@ -51,7 +57,7 @@ static void poly_remainder(uint32_t* a, size_t length, const uint32_t* g, size_t
     }
 }
 
-// Report whether g has a root in F_p; for degree two or three none means irreducible
+// Report whether g has a root in F_p, which for degree 2 or 3 means reducible
 static int has_root(const uint32_t* g, size_t h, const FastCDField* f) {
     for (uint32_t a = 0; a < f->prime; a++) {
         uint32_t v = g[h];
@@ -75,7 +81,7 @@ static void inverse(uint32_t* out, const uint32_t* q, const uint32_t* g, size_t 
     for (size_t j = 0; j < h; j++) {
         size_t pivot = j;
         while (pivot < h && m[pivot][j] == 0) pivot++;
-        // Pivots exist because the factors are irreducible and pairwise distinct
+        // Pivots exist because the factors are distinct and irreducible
         if (pivot == h) __builtin_trap();
         for (size_t k = 0; k <= h; k++) {
             uint32_t v = m[j][k];
@@ -102,8 +108,8 @@ static void prepare_tensor(Tensor* t, const FastCDField* f) {
      * convolution before reduction by the field polynomial. */
     uint32_t factors[23][4] = {{0}};
     size_t degrees[23], nf = 0, total = 0, target = 2 * f->degree - 1;
-    /* Use distinct linear factors first. Small primes, with too few linear
-     * points, also need quadratic and cubic factors. */
+    /* Take the linear factors t - a first, and when p < 2d - 1 leaves too few
+     * of them, add irreducible quadratics and then cubics. */
     for (uint32_t a = 0; a < f->prime && total < target; a++) {
         degrees[nf] = 1;
         factors[nf][0] = a ? f->prime - a : 0;
@@ -181,8 +187,7 @@ static void prepare_tensor(Tensor* t, const FastCDField* f) {
                 basis[k] =
                         fastcd_ff_sub(basis[k], fastcd_ff_mul(carry, nodal[k], f), f);
         }
-        // Record the map from the field's polynomial basis to residues modulo
-        // this factor, which does not depend on operand values
+        // Map each power t^j of the field basis to its residue modulo g
         uint32_t rem[3][12] = {{0}};
         for (size_t j = 0; j < f->degree; j++) {
             memset(temp, 0, sizeof(temp));
@@ -190,9 +195,10 @@ static void prepare_tensor(Tensor* t, const FastCDField* f) {
             poly_remainder(temp, j + 1, g, h, f);
             for (size_t k = 0; k < h; k++) rem[k][j] = temp[k];
         }
-        /* Quadratic and cubic convolutions use three and six symmetric
-         * products, and the tables recover their monomial coefficients from
-         * diagonal products and products of sums before reduction modulo g. */
+        /* Modulo a quadratic or cubic factor, the residues are multiplied with
+         * three or six channels in the manner of Karatsuba: products of single
+         * coordinates and of pairwise sums, from which the tables recover the
+         * coefficients of the residue convolution before reduction modulo g. */
         size_t products = h == 1 ? 1 : h == 2 ? 3 : 6;
         static const int8_t cubic[6][5] = {{1, -1, -1, 0, 0}, {0, -1, 1, -1, 0},
                 {0, 0, -1, -1, 1}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, 1, 0}};
@@ -207,8 +213,8 @@ static void prepare_tensor(Tensor* t, const FastCDField* f) {
                 first = r == 5 ? 1 : 0;
                 second = r == 3 ? 1 : 2;
             }
-            // An evaluation row holds one residue coordinate or the sum of a pair,
-            // and the matching projection undoes that product basis
+            // An evaluation row holds one residue coordinate or the sum of a
+            // pair, and the matching projection undoes that product basis
             for (size_t j = 0; j < f->degree; j++)
                 t->input[t->rank][j] = first == second
                         ? rem[first][j]
@@ -226,8 +232,6 @@ static void prepare_tensor(Tensor* t, const FastCDField* f) {
             t->rank++;
         }
     }
-    // With d <= 12 the selected factors fit these fixed arrays, so exceeding
-    // them is an internal inconsistency, not a property of the field
     if (t->rank > RANK_LIMIT) __builtin_trap();
 }
 
@@ -271,13 +275,14 @@ static size_t checked_words(size_t n, size_t factor, size_t extra) {
 
 /* ---------- Representation and instruction dispatch ---------- */
 
-// Select a range-safe backend and report its scratch requirement in uint32 words
+// Select a backend and report its scratch requirement in uint32 words
 FastCDFFBackend fastcd_ff_finite_select(
         const FastCDPlanFF* p, int loop, size_t* words) {
-    /* The choice depends only on field parameters, dimension and CPU
-     * features, and the scratch counts include encoding and reconstruction, so
-     * one plan buffer serves every backend. Public calls select the CD
-     * component. */
+    /* The choice depends only on the plan and the CPU, so the call from
+     * fastcd_ff_plan_init, which sizes the plan's workspace, and the call from
+     * fastcd_ff_finite_execute agree. A nonzero loop asks for the scratch of
+     * the loop schedule, whose operands are two elements long, and every
+     * count covers the encoded operands as well as the schedule. */
     *words = 0;
 #if defined(FASTCD_FF_FINITE_SIMD)
     size_t n = p->dimension, d = p->field.degree, lanes = 0;
@@ -317,8 +322,8 @@ FastCDFFBackend fastcd_ff_finite_select(
                                  : FASTCD_FF_FINITE_MONT4;
         }
     } else if (prime < 8 && n >= 16) {
-        // Too few linear evaluation points: pack the channels of the small-prime
-        // CRT tensor, with ternary encodings when p = 3 and the CPU supports them
+        // Small characteristic: pack the channels of the small-prime CRT
+        // tensor, with ternary encodings when p = 3 and the CPU supports them
         size_t rank = tensor_rank(&p->field);
         if (prime == 3 && bytes && n >= 32) {
             if (rank <= 16 && n >= 128) {
@@ -348,8 +353,10 @@ FastCDFFBackend fastcd_ff_finite_select(
             return lanes == 16 ? FASTCD_FF_FINITE_SMALL16 : FASTCD_FF_FINITE_SMALL8;
         }
     } else if (prime >= 2 * d - 1 && n >= 16) {
-        /* Enough distinct linear points give the minimal 2*d-1 convolution
-         * channels. Grouping sets lane use and scratch layout. */
+        /* With p >= 2d - 1, evaluation at the 2d - 1 points 0, ..., 2d - 2
+         * gives the fewest channels. point_width chooses how many lanes each
+         * coordinate occupies, one per channel, and the channels are
+         * processed in groups of that many. */
         if (bytes && prime < 32768 && n >= 32) {
             size_t points = point_width(2 * d - 1, 32), levels = 0;
             for (size_t k = points; k < 32; k *= 2) levels++;
@@ -371,8 +378,8 @@ FastCDFFBackend fastcd_ff_finite_select(
                                  : FASTCD_FF_FINITE_EXT4;
         }
     } else if (prime < 256 && n >= 64) {
-        // Other small fields shuffle the general CRT channels in short lanes,
-        // while larger fields use the portable degree specialization
+        // The remaining fields, 11 <= p < 2d - 1, run the general CRT tensor
+        // of prepare_tensor in 16-bit Barrett lanes
         lanes = bytes ? 32 : avx ? 16 : sse ? 8 : 0;
         if (lanes) {
             *words = checked_words(n, (loop ? 13 : 5) * lanes / 2, 0);
@@ -410,7 +417,7 @@ static __attribute__((noinline)) void execute_extension(FastCDFFProduct product,
 }
 #endif
 
-// Execute a validated backend, returning zero only for the generic buffer fallback
+// Run the selected backend, returning zero when the caller must fall back
 int fastcd_ff_finite_execute(uint32_t* out, const uint32_t* x, const uint32_t* y,
         const FastCDPlanFF* p, uint32_t* work, FastCDFFSchedule schedule) {
     size_t need;
@@ -475,7 +482,7 @@ int fastcd_ff_finite_execute(uint32_t* out, const uint32_t* x, const uint32_t* y
 #else
     (void)backend;
 #endif
-    // The prime value schedule has no direct mode; direct falls back to the caller
+    // The prime value schedule has no direct mode, so direct falls back
     if (p->field.degree == 1 && schedule != FASTCD_FF_SCHEDULE_DIRECT) {
         fastcd_ff_finite_prime_scalar(out, x, y, p, work, loop);
         return 1;

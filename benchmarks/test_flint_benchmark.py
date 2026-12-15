@@ -1,4 +1,9 @@
-"""Protocol compatibility, paired verification and native FLINT integration."""
+"""Tests of the FLINT comparison in flint.py and of its protocol integration.
+
+FLINT (Fast Library for Number Theory) is an independent exact-arithmetic C
+library. The tests that run the native comparison are skipped unless its
+runner is built.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +14,7 @@ import sys
 from pathlib import Path
 from unittest import mock
 
-import benchmark as legacy
+import benchmark
 import domains
 import flint as driver
 import numpy as np
@@ -17,7 +22,7 @@ import protocols
 import pytest
 
 
-def test_legacy_default_still_selects_only_real_protocol(tmp_path):
+def test_default_selects_only_real_protocol(tmp_path):
     command = [
         "benchmark.py",
         "--runner",
@@ -27,18 +32,18 @@ def test_legacy_default_still_selects_only_real_protocol(tmp_path):
     ]
     for extra in ([], ["--protocol", "real"]):
         with mock.patch.object(sys, "argv", command + extra):
-            args = legacy.parse_arguments()
+            args = benchmark.parse_arguments()
             assert args.protocol == "real"
             assert args.trials == 10000 and args.blocks == 24
             assert args.modes == ("batch", "single")
             with (
                 mock.patch.object(
-                    legacy, "provenance", side_effect=RuntimeError("real path")
+                    benchmark, "provenance", side_effect=RuntimeError("real path")
                 ),
                 mock.patch.object(protocols, "run") as alternate,
             ):
                 with pytest.raises(RuntimeError, match="real path"):
-                    legacy.main()
+                    benchmark.main()
                 alternate.assert_not_called()
 
 
@@ -109,11 +114,11 @@ def test_all_missing_flint_fails_before_any_benchmark_is_launched(tmp_path):
         str(tmp_path / "result.json"),
     ]
     with mock.patch.object(sys, "argv", command):
-        args = legacy.parse_arguments()
+        args = benchmark.parse_arguments()
     with (
-        mock.patch.object(legacy, "provenance", return_value={}),
+        mock.patch.object(benchmark, "provenance", return_value={}),
         mock.patch.object(
-            legacy, "run_json", return_value={"schema": "fastcd-domains-1"}
+            benchmark, "run_json", return_value={"schema": "fastcd-domains-1"}
         ),
         mock.patch.object(protocols.subprocess, "run") as launched,
     ):
@@ -181,8 +186,8 @@ def test_native_comparison_checks_every_timed_buffer(tmp_path, runner, p, d, n):
             o["order"] for o in result["observations"] if o["backend"] == backend
         ]
         assert positions.count(0) == positions.count(1) == 2
-    # A shared NumPy corpus containing a noncanonical residue is rejected
-    # before either backend enters its arithmetic or produces observations
+    # A noncanonical residue in the corpus must stop the runner before either
+    # backend computes or any observation is printed
     with path.open("r+b") as output:
         np.asarray([p], dtype=np.uint32).tofile(output)
     failed = subprocess.run(command, capture_output=True, text=True)
@@ -196,7 +201,7 @@ def test_all_writes_separate_public_reports_and_matching_corpora(tmp_path, runne
     output = tmp_path / "all.json"
     command = [
         sys.executable,
-        str(Path(legacy.__file__)),
+        str(Path(benchmark.__file__)),
         "--protocol",
         "all",
         "--runner",
@@ -224,7 +229,7 @@ def test_all_writes_separate_public_reports_and_matching_corpora(tmp_path, runne
     assert [r["protocol"] for r in suite["reports"]] == ["real", "domains", "flint"]
     for record in suite["reports"]:
         assert (tmp_path / record["markdown"]).is_file()
-        assert legacy.sha256_file(tmp_path / record["json"]) == record["sha256"]
+        assert benchmark.sha256_file(tmp_path / record["json"]) == record["sha256"]
     real = json.loads((tmp_path / "all.real.json").read_text())
     assert real["schema"] == "fastcd-benchmark-results-2"
     assert real["protocol"]["modes"] == ["batch", "single"]

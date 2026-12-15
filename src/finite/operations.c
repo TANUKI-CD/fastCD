@@ -1,26 +1,17 @@
 /*
- * Checked coefficient and Cayley--Dickson operations over F_(p^d).
- *
- * A field scalar occupies d canonical residues, constant coefficient first, and
- * a CD record occupies N*d words. Addition acts on residues, products and
- * inverses reduce in the context's polynomial basis, and every returned
- * coefficient is canonical.
- *
- * Multiplication schedules and CPU dispatch live in other units. This layer
- * selects algorithms, validates byte spans and scratch, and implements the
- * structural formulas without heap allocation. Contexts are immutable values,
- * and no operation keeps caller storage.
- *
- * CD conjugation fixes F_(p^d), so the bilinear pairing and the quadratic norm
- * are sum_i x_i*y_i and sum_i x_i^2 in the coefficient field itself, not the
- * relative field norm to F_p.
+ * The finite-field functions of <fastcd/finite.h> that act on elements, and
+ * the field functions that field.c does not define: fastcd_field_init, which
+ * chooses a modulus when none is given, fastcd_field_neg, and
+ * fastcd_field_inv. The element functions validate every buffer before the
+ * first write, and then multiply through fastcd_ff_mul_unchecked in finite.c
+ * or evaluate the formula of a derived operation here.
  */
 #include "field_internal.h"
 #include "internal.h"
 #include "finite_backend.h"
 #include <string.h>
 
-// Validate an explicit presentation or choose a deterministic irreducible modulus
+// Validate an explicit modulus or choose a deterministic irreducible one
 FastCDFFStatus fastcd_field_init(
         FastCDField* out, uint32_t p, uint32_t d, const uint32_t* modulus) {
     if (!out) return FASTCD_FF_NULL_POINTER;
@@ -33,9 +24,10 @@ FastCDFFStatus fastcd_field_init(
     uint32_t coefficients[FASTCD_FF_MAX_DEGREE + 1] = {0};
     coefficients[d] = 1;
     /*
-     * A fixed seed spreads the first candidates without global random state,
-     * and after 4096 attempts an exhaustive base-p enumeration reaches every
-     * candidate. Only setup pays this cost.
+     * Try 4096 pseudorandom candidates from a seed fixed by p and d, so that
+     * the choice is deterministic and needs no global state, and then
+     * enumerate every monic polynomial in base p, which ends because an
+     * irreducible polynomial of every degree exists.
      */
     uint64_t state = UINT64_C(0x9e3779b97f4a7c15) ^ p ^ ((uint64_t)d << 32);
     for (size_t attempt = 0;; attempt++) {
@@ -54,13 +46,11 @@ FastCDFFStatus fastcd_field_init(
                 coefficients[i] = 0;
             }
         }
-        // A nontrivial irreducible polynomial has a nonzero constant term
+        // An irreducible polynomial of degree d > 1 has a nonzero constant term
         if (!coefficients[0]) continue;
         FastCDField candidate;
         status = fastcd_ff_field_init(&candidate, p, d, coefficients);
         if (status == FASTCD_FF_SUCCESS) {
-            // Publish only a fully validated context, so a failure never leaves
-            // a partially initialized field in the caller's storage
             *out = candidate;
             return status;
         }
@@ -80,7 +70,7 @@ FastCDFFStatus fastcd_field_inv(
     uint32_t nonzero = 0;
     for (size_t j = 0; j < f->degree; j++) nonzero |= x[j];
     if (!nonzero) return FASTCD_FF_ZERO_NORM;
-    // p^d-2 in little-endian 32-bit limbs, since the order may exceed uint64_t
+    // Form p^d in little-endian 32-bit limbs, since it may exceed uint64_t
     uint32_t exponent[13] = {1};
     size_t limbs = 1;
     for (size_t j = 0; j < f->degree; j++) {
@@ -99,8 +89,7 @@ FastCDFFStatus fastcd_field_inv(
         exponent[k] = (uint32_t)(old - borrow);
         borrow = old < borrow;
     }
-    // Products stay in stack temporaries, so out may equal x, and a zero input
-    // was rejected before the caller's output is touched
+    // The power is formed in stack temporaries, so out may equal x
     uint32_t result[12] = {1}, base[12] = {0};
     memcpy(base, x, f->degree * sizeof(uint32_t));
     for (size_t k = 0; k < limbs; k++) {
@@ -117,7 +106,7 @@ FastCDFFStatus fastcd_field_inv(
 
 /* ---------- Product selection and scratch ---------- */
 
-// Validate and evaluate a direct or quasilinear product on one complete record
+// Validate and evaluate one direct or quasilinear product
 FastCDFFStatus fastcd_mul_with_algorithm_ff(uint32_t* out, const uint32_t* x,
         const uint32_t* y, const FastCDPlanFF* p, FastCDAlgorithm algorithm,
         uint32_t* work, size_t available) {
@@ -144,7 +133,7 @@ FastCDFFStatus fastcd_mul_ff(uint32_t* out, const uint32_t* x, const uint32_t* y
             out, x, y, p, FASTCD_ALGORITHM_AUTO, work, length);
 }
 
-// Query scratch in uint32 words; composite formulas hold two extra CD records
+// Query scratch in uint32 words; composites hold two extra elements
 FastCDFFStatus fastcd_apply_workspace_size_ff(
         const FastCDPlanFF* p, FastCDOperation op, size_t* length) {
     if (!p || !length) return FASTCD_FF_NULL_POINTER;
@@ -181,7 +170,7 @@ static void dot(uint32_t* out, const uint32_t* x, const uint32_t* y, size_t n,
     }
 }
 
-// Validate one operation before any output write, then evaluate its exact formula
+// Validate one operation before any write, then evaluate its formula
 FastCDFFStatus fastcd_apply_ff(uint32_t* out, const uint32_t* x, const uint32_t* y,
         const uint32_t* z, const FastCDPlanFF* p, FastCDOperation op, size_t index,
         FastCDAlgorithm algorithm, uint32_t* work, size_t available) {
@@ -209,16 +198,16 @@ FastCDFFStatus fastcd_apply_ff(uint32_t* out, const uint32_t* x, const uint32_t*
     if (available < need) return FASTCD_FF_INSUFFICIENT_WORKSPACE;
     if ((op == FASTCD_OP_BASIS_LEFT || op == FASTCD_OP_BASIS_RIGHT) && index >= n)
         return FASTCD_FF_INVALID_BASIS_INDEX;
-    // Reductions write one field coefficient and scaling reads one on the right,
-    // while every other active operand spans a complete N*d-word record
+    // Byte spans of the operands, in the shapes that arithmetic.h gives
     size_t ob = (op == FASTCD_OP_INNER || op == FASTCD_OP_QUADRATIC_NORM)
             ? d * sizeof(uint32_t)
             : bytes;
     size_t yb = (op == FASTCD_OP_SCALE || op == FASTCD_OP_DIVIDE) ? d * sizeof(uint32_t)
                                                                   : bytes;
     /*
-     * Allow exact aliases only for formulas that save their shared scalars
-     * before storing. Partial aliases and writable plan or scratch aliases fail.
+     * These operations tolerate out == x: each output coefficient depends
+     * only on the same input coefficient and on scalars saved before the
+     * first store.
      */
     int alias = op == FASTCD_OP_ADD || op == FASTCD_OP_SUBTRACT ||
             op == FASTCD_OP_NEGATE || op == FASTCD_OP_SCALE || op == FASTCD_OP_DIVIDE ||
@@ -247,7 +236,7 @@ FastCDFFStatus fastcd_apply_ff(uint32_t* out, const uint32_t* x, const uint32_t*
                                          : fastcd_ff_sub(x[i], y[i], f);
     } else if (op == FASTCD_OP_NEGATE || op == FASTCD_OP_CONJUGATE ||
             op == FASTCD_OP_IMAG_PART) {
-        // Apply the CD involution to whole coefficients, not polynomial powers
+        // Work on whole coefficients; conjugation does not act inside F_(p^d)
         for (size_t i = 0; i < n; i++) {
             if (op == FASTCD_OP_IMAG_PART && i == 0)
                 memset(out, 0, d * 4);
@@ -266,13 +255,13 @@ FastCDFFStatus fastcd_apply_ff(uint32_t* out, const uint32_t* x, const uint32_t*
         for (size_t i = 0; i < n; i++)
             fastcd_ff_field_mul(out + i * d, x + i * d, t, f);
     } else if (op == FASTCD_OP_INNER || op == FASTCD_OP_QUADRATIC_NORM) {
-        // Stage the complete reduction, whose result lies in F_(p^d), not F_p
+        // The result is d words, one coefficient of F_(p^d), not one of F_p
         dot(q, x, op == FASTCD_OP_INNER ? y : x, n, f);
         memcpy(out, q, d * 4);
     } else if (op == FASTCD_OP_RECIPROCAL) {
         /*
-         * Nonzero isotropic CD elements have Q(x) = 0 and are rejected.
-         * Otherwise conjugate(x)/Q(x) is a two-sided canonical reciprocal.
+         * The reciprocal conjugate(x)/Q(x) is defined only for Q(x) != 0, and
+         * computing 1/Q(x) before the first store makes out == x safe.
          */
         dot(q, x, x, n, f);
         status = fastcd_field_inv(t, q, f);
@@ -282,8 +271,7 @@ FastCDFFStatus fastcd_apply_ff(uint32_t* out, const uint32_t* x, const uint32_t*
             if (i) fastcd_field_neg(out + i * d, out + i * d, f);
         }
     } else if (op == FASTCD_OP_SQUARE || op == FASTCD_OP_ANTICOMMUTATOR) {
-        // For x = alpha+X and y = beta+Y the symmetric part needs only <X,Y> and
-        // alpha*Y+beta*X, saved first so that squares can run in place
+        // Save alpha, beta, and <X,Y> first, so that squares can run in place
         if (op == FASTCD_OP_SQUARE) y = x;
         memcpy(alpha, x, d * 4);
         memcpy(beta, y, d * 4);
@@ -301,8 +289,8 @@ FastCDFFStatus fastcd_apply_ff(uint32_t* out, const uint32_t* x, const uint32_t*
         memcpy(out, t, d * 4);
     } else if (op == FASTCD_OP_IMAG_CROSS || op == FASTCD_OP_COMMUTATOR) {
         /*
-         * Subtract the scalar and imaginary terms from xy to leave X cross Y.
-         * The commutator doubles that alternating product in odd characteristic.
+         * Clearing the scalar of xy and subtracting alpha Y + beta X leaves
+         * X cross Y, and the commutator is twice that.
          */
         status = fastcd_mul_with_algorithm_ff(out, x, y, p, algorithm, work, available);
         if (status) return status;
@@ -316,7 +304,7 @@ FastCDFFStatus fastcd_apply_ff(uint32_t* out, const uint32_t* x, const uint32_t*
                 fastcd_ff_field_add(out + i * d, out + i * d, out + i * d, f);
         }
     } else if (op == FASTCD_OP_BASIS_LEFT || op == FASTCD_OP_BASIS_RIGHT) {
-        // Reuse the real basis convention's signed XOR permutation on CD indices
+        // A basis product is a signed permutation of whole coefficients
         for (size_t i = 0; i < n; i++) {
             FastCDBasisProduct b;
             fastcd_basis_product(&b, n, op == FASTCD_OP_BASIS_LEFT ? index : i,
@@ -328,8 +316,9 @@ FastCDFFStatus fastcd_apply_ff(uint32_t* out, const uint32_t* x, const uint32_t*
         }
     } else {
         /*
-         * a is reusable intermediate storage, and b holds the first fully
-         * parenthesized term. All four products share the remaining scratch.
+         * a holds the parenthesized product of each term, b keeps the first
+         * term, and out receives the second before out = b - out. The four
+         * products share the scratch after b.
          */
         uint32_t* a = work;
         uint32_t* b = a + words;
@@ -364,7 +353,7 @@ FastCDFFStatus fastcd_apply_ff(uint32_t* out, const uint32_t* x, const uint32_t*
 
 /* ---------- Strided batches ---------- */
 
-// Validate the batch once and keep dispatch and validation out of its product loop
+// Validate the batch once, then run its products without further checks
 FastCDFFStatus fastcd_mul_batch_ff(uint32_t* out, size_t os, const uint32_t* x,
         size_t xs, const uint32_t* y, size_t ys, size_t count, const FastCDPlanFF* p,
         FastCDAlgorithm algorithm, uint32_t* work, size_t length) {
@@ -380,8 +369,8 @@ FastCDFFStatus fastcd_mul_batch_ff(uint32_t* out, size_t os, const uint32_t* x,
     if (!out || !x || !y || !work) return FASTCD_FF_NULL_POINTER;
     if (length < p->workspace_words) return FASTCD_FF_INSUFFICIENT_WORKSPACE;
     /*
-     * Strides count uint32 words, and a zero input stride means broadcast.
-     * Check the final record's extent before multiplying any span by four.
+     * Check that each span ends within SIZE_MAX bytes before computing its
+     * byte length, which would otherwise wrap.
      */
     size_t limit = SIZE_MAX / sizeof(uint32_t);
     if (w > limit || (count - 1) > (limit - w) / os ||

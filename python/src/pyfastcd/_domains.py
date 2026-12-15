@@ -1,10 +1,11 @@
-"""Field-aware adapters for complex and finite-field parents.
+"""Python adapters for complex and finite-field parents.
 
-Real parents use the _core extension directly. Over C and finite fields,
-_core runs Element arithmetic whose operands share one parent, and scalings
-by builtin scalars, without calling Python. These adapters handle every
-other operand combination, all array arithmetic, and coercion; their
-coefficient loops execute in _domains_core.
+Algebra, FiniteField, ElementArray, and the Element slots that _core does
+not run natively call these functions to convert values into native
+coefficient storage, choose the parent of mixed operands, broadcast batch
+axes, and validate ``out``. The coefficient loops then run in
+_domains_core.apply, or in _core._apply_elements when every operand is an
+Element of one parent.
 """
 
 from __future__ import annotations
@@ -57,7 +58,7 @@ _DIVIDE = _OPS["divide"]
 _INNER = _OPS["inner"]
 _QUADRATIC_NORM = _OPS["quadratic_norm"]
 
-# Array methods that map one complete record to another of the same parent
+# Array methods that map each element to an element of the same parent
 _ARRAY_UNARY = {
     "__neg__": _OPS["negative"],
     "negative": _OPS["negative"],
@@ -123,19 +124,19 @@ _INT = frozenset((int,))
 
 
 def extended(parent: Any) -> bool:
-    """Return whether a parent explicitly selected a nonlegacy coefficient field."""
+    """Return whether a parent has complex or finite-field coefficients."""
 
     return bool(parent.char != 0 or parent.deg != 1)
 
 
 def field_parent(parent: Any) -> Any:
-    """Return the finite coefficient parent, or None for complex coefficients."""
+    """Return the coefficient FiniteField, or None for complex coefficients."""
 
     return parent.field
 
 
 def field_shape(parent: Any) -> tuple[int, ...]:
-    """Return storage axes of one coefficient, excluding the CD coordinate axis."""
+    """Return the storage axes of one coefficient, without the CD axis."""
 
     return parent.field.coefficient_shape if parent.char else ()
 
@@ -152,7 +153,7 @@ def algorithm_code(name: Any) -> int:
     if type(name) is str and name == "auto":
         return _AUTO
     # Reuse the real API's name parsing at dimension one, where every real
-    # algorithm is valid, so only Cariow--Cariowa needs a field-specific check
+    # algorithm is valid, so only Cariow-Cariowa needs a field-specific check
     code = _core._algorithm(name, 1)
     if name == "cariow_cariowa":
         raise ValueError("algorithm 'cariow_cariowa' is unavailable for this field")
@@ -160,7 +161,7 @@ def algorithm_code(name: Any) -> int:
 
 
 def scalar(value: Any, parent: Any) -> bool:
-    """Recognize coefficient scalars without treating full CD records as scalars."""
+    """Recognize coefficient scalars without mistaking a CD element for one."""
 
     if isinstance(value, Element):
         return value.algebra is parent.field
@@ -182,10 +183,12 @@ def scalar(value: Any, parent: Any) -> bool:
 
 
 def _compatible(a: Any, parent: Any) -> bool:
-    """Check native dtype, alignment and contiguous trailing record axes.
+    """Report whether an array's layout lets ``parent`` share it as storage.
 
-    Leading batch strides may be negative or zero; polynomial and CD axes
-    must remain complete. Residue canonicality is checked separately.
+    The array needs the parent's native dtype, alignment, and contiguous
+    trailing coefficient axes of the parent's shape, while its leading batch
+    axes may have negative or zero strides. Residues are checked by the
+    caller.
     """
 
     f = len(parent.coefficient_shape)
@@ -199,7 +202,7 @@ def _compatible(a: Any, parent: Any) -> bool:
     if f and a.shape[-f:] != parent.coefficient_shape:
         return False
     if a.flags.c_contiguous:
-        # C order makes the record axes contiguous and every stride a
+        # C order makes the coefficient axes contiguous and every stride a
         # multiple of the item size
         return True
     stride = a.itemsize
@@ -237,11 +240,15 @@ def _finite_values(parent: Any, values: Any) -> Any:
 def coefficients(
     parent: Any, values: Any, *, copy: bool | None, single: bool = False
 ) -> Any:
-    """Validate and construct storage under the requested copy policy.
+    """Convert ``values`` into coefficient storage of ``parent``.
 
-    Finite reduction precedes narrowing, so large Python integers reduce to
-    their exact residues. A shared mutable array must already be canonical;
-    the native boundary checks it again before every arithmetic call.
+    ``copy=None`` shares compatible storage, ``True`` always copies, and
+    ``False`` shares or raises ``ValueError``; storage is shared only if it
+    already holds canonical residues. With ``single``, the result is the
+    storage of one element, and a coefficient scalar is embedded in
+    coordinate zero. Finite-field integers are reduced modulo ``char``
+    before conversion to uint32, so large Python integers keep their exact
+    residues.
     """
 
     ElementArray = _array.ElementArray
@@ -249,7 +256,7 @@ def coefficients(
         raise TypeError("copy must be True, False, or None")
     if not single and type(values) is np.ndarray and values.dtype == parent.dtype:
         # Storage of the parent's own dtype needs no conversion, only the
-        # shape, layout and residue checks
+        # shape, layout, and residue checks
         f = len(parent.coefficient_shape)
         if values.ndim < f or (f and values.shape[-f:] != parent.coefficient_shape):
             raise ValueError(
@@ -364,7 +371,7 @@ def _integer_lists(values: Any, depth: int) -> bool:
 
 
 def element(parent: Any, value: Any = 0) -> Any:
-    """Copy one record into an immutable native Element."""
+    """Convert one value into an immutable native Element of ``parent``."""
 
     kind = type(value)
     if kind is Element:
@@ -376,8 +383,8 @@ def element(parent: Any, value: Any = 0) -> Any:
             a[0] = value.coefficients
             return _core._extended_element(parent, a)
     elif kind is np.ndarray:
-        # A record already in native storage needs no coercion; the native
-        # constructor copies it and reduces finite residues
+        # One element already in native storage needs no coercion, since the
+        # native constructor copies it and reduces finite residues
         if (
             value.dtype == parent.dtype
             and value.shape == parent.coefficient_shape
@@ -393,9 +400,8 @@ def element(parent: Any, value: Any = 0) -> Any:
         a.flat[0] = complex(value)
         return _core._extended_element(parent, a)
     elif kind is list or kind is tuple:
-        # A record written as numbers converts as in the general path, which
-        # is still needed for field scalars, which NumPy must not read as
-        # buffers, and for every other kind of content
+        # Lists of plain numbers in the element's shape convert directly, and
+        # anything else, such as nested field scalars, takes the general path
         shape = parent.coefficient_shape
         if not parent.char or (shape and _integer_lists(value, len(shape))):
             a = np.asarray(value)
@@ -419,7 +425,7 @@ def array(parent: Any, values: Any, *, copy: bool | None) -> Any:
 
 
 def _result(parent: Any, a: Any, batched: bool) -> Any:
-    """Choose a scalar or array wrapper without changing its coefficient parent."""
+    """Wrap storage as an ElementArray if batched, otherwise as an Element."""
 
     return _array.ElementArray._wrap(parent, a) if batched else element(parent, a)
 
@@ -427,11 +433,15 @@ def _result(parent: Any, a: Any, batched: bool) -> Any:
 def _operand(
     parent: Any, value: Any, *, coerce: bool = False, allow_scalars: bool = False
 ) -> Any:
-    """Accept a record, embedding coefficient scalars only when explicitly enabled.
+    """Return the storage of one operand of ``parent``, or None to decline it.
 
-    Raw packed records coerce only for constructors and explicit algebra
-    methods. Named structural methods require records, as on the real path.
-    Operators decline raw records so NumPy dispatch stays unambiguous.
+    Elements and arrays of ``parent`` are always accepted, and those of any
+    other parent raise ``ValueError``, except that ``allow_scalars`` embeds
+    the Elements and arrays of the coefficient field, like every other
+    coefficient scalar, in coordinate zero. Any other value converts as raw
+    coefficients only with ``coerce``, which the operand methods of a
+    parent and array item assignment set; operators and the other methods
+    of elements and arrays leave it unset.
     """
 
     ElementArray = _array.ElementArray
@@ -462,12 +472,13 @@ def _operand(
 def _broadcast(
     arrays: list[Any], shapes: list[tuple[int, ...]]
 ) -> tuple[list[Any], tuple[int, ...]]:
-    """Broadcast leading axes while preserving each operand's complete record.
+    """Broadcast the batch axes of operands, keeping their coefficient axes.
 
-    A scale operand and a full CD record have different trailing shapes;
-    including either feature axis in broadcast_shapes would mix coordinates.
-    The native bridge repeats an operand that has no batch axes, so operands
-    are expanded here only when two different batch shapes must be combined.
+    A scalar operand of scale or divide has the coefficient shape of the
+    field, not of the algebra, so only the leading batch axes can be
+    broadcast together. Since _domains_core.apply repeats an operand that
+    has no batch axes, operands are expanded here only when two different
+    batch shapes must be combined.
     """
 
     batches = [
@@ -498,20 +509,23 @@ def apply(
     allow_scalars: bool = False,
     defer: bool = False,
 ) -> Any:
-    """Prepare one native operation and restore its public result type.
+    """Run one named operation on operands of ``parent`` and wrap its result.
 
-    Broadcast only batch axes, validate out, and delegate coefficient loops
-    to the buffer bridge. Finite reductions change the result parent to F;
-    complex reductions return ordinary complex scalars or ndarrays. The
-    bridge validates all records before writing any part of the batch.
-    Only operator/ufunc dispatch sets defer=True; public named methods must
-    raise for unsupported operands rather than returning NotImplemented.
+    When ``out`` is None, the operation is not a scaling, and every operand
+    is an Element of ``parent``, the operation runs in
+    _core._apply_elements. Otherwise the operands are converted to
+    coefficient storage, their batch axes are broadcast, ``out`` is
+    validated, and _domains_core.apply runs the batch. A reduction returns
+    scalars of the coefficient field, which over C are a Python complex or
+    a complex128 ndarray. With ``defer``, which only operator and ufunc
+    dispatch set, an unsupported operand returns ``NotImplemented`` instead
+    of raising ``TypeError``.
     """
 
     code = algorithm_code(algorithm)
     scaling = op == "scale" or op == "divide"
     if out is None and not scaling:
-        # Elements of this parent need no coercion, broadcasting or buffers
+        # Elements of this parent need no coercion, broadcasting, or buffers
         for value in values:
             if type(value) is not Element or value.algebra is not parent:
                 break
@@ -612,7 +626,7 @@ def multiply(
     coerce: bool = True,
     defer: bool = False,
 ) -> Any:
-    """Select scalar scaling or a complete CD product, including field arrays."""
+    """Scale by a coefficient scalar or field array, or form the CD product."""
 
     code = algorithm_code(algorithm)
     if (
@@ -753,8 +767,11 @@ def element_binary(name: str, left: Any, right: Any) -> Any:
 def equal(parent: Any, left: Any, right: Any, *, invert: bool = False) -> Any:
     """Compare exact values without arithmetic coercion or modular reduction.
 
-    This preserves scalar equality and equal-hash contracts, including large
-    integers that floating-point NumPy promotion would otherwise round.
+    An element equals a scalar when it embeds exactly that value, which is
+    never rounded or reduced modulo ``char``, so equality stays consistent
+    with hashing. The result is a boolean ndarray when either operand is an
+    array and a bool otherwise, or ``NotImplemented`` for an unsupported
+    operand.
     """
 
     ElementArray = _array.ElementArray
@@ -795,9 +812,8 @@ def equal(parent: Any, left: Any, right: Any, *, invert: bool = False) -> Any:
                 np.all(a == coordinate, axis=tuple(range(-f, 0))) if f else a == value
             )
         else:
-            # Python's complex comparison keeps equality and hash semantics for
-            # large integers, Decimal and Fraction, which NumPy's numeric
-            # promotion would round before comparison
+            # Python's complex comparison is exact for large integers,
+            # Decimal, and Fraction, which NumPy promotion would round
             b = np.zeros(tail, dtype=object)
             b.flat[0] = (
                 other.item() if isinstance(other, (np.ndarray, np.generic)) else other
@@ -817,12 +833,12 @@ def equal(parent: Any, left: Any, right: Any, *, invert: bool = False) -> Any:
 
 
 def _power(value: Any, exponent: Any, modulus: Any = None) -> Any:
-    """Use reciprocal and repeated squaring with explicit nonassociative grouping."""
+    """Raise to an integer power in the product order of the Element power."""
 
     ElementArray = _array.ElementArray
     if modulus is not None:
         raise TypeError(
-            "modular exponentiation is not defined for Cayley--Dickson elements"
+            "modular exponentiation is not defined for Cayley-Dickson elements"
         )
     n = operator.index(exponent)
     if n < 0:
@@ -845,12 +861,13 @@ def _power(value: Any, exponent: Any, modulus: Any = None) -> Any:
 
 
 def element_dispatch(name: str, value: Any, extra: Any = None) -> Any:
-    """Handle the Element slots that _core leaves to Python.
+    """Run a named operation on one complex or finite-field Element.
 
-    Real elements never reach this function. Over C and finite fields, _core
-    answers arithmetic on same-parent operands and plain coefficient access
-    itself; representation, hashing, pickling, slices, powers, ufunc
-    dispatch and every operand it does not recognize arrive here.
+    The name comes from a slot that _core does not run natively or from a
+    unary ufunc, and ``extra`` is the argument of the slot: an index, an
+    ``(exponent, modulus)`` pair, one operand, or a tuple of operands. A
+    name without a case here is applied to ``value`` as a named operation
+    through :func:`apply`.
     """
 
     parent = value.algebra
@@ -953,7 +970,7 @@ def ufunc(value: Any, u: Any, method: str, *inputs: Any, **kwargs: Any) -> Any:
 
 
 def array_operator(name: str, value: Any, other: Any) -> Any:
-    """Run a binary ElementArray method, natively when no operand needs coercion."""
+    """Run a binary array method, natively when no operand needs coercion."""
 
     result = _array_binary(name, value._algebra, value._coefficients, other)
     if result is not _MISS:
@@ -962,17 +979,17 @@ def array_operator(name: str, value: Any, other: Any) -> Any:
 
 
 def array_dispatch(name: str, value: Any, *args: Any, **kwargs: Any) -> Any:
-    """Implement array methods for complex and finite-field parents.
+    """Implement ElementArray methods for complex and finite-field parents.
 
-    Only leading axes index or broadcast as batches; each coefficient record
-    remains intact, including an extension's polynomial coordinate axis.
+    Indexing and broadcasting act on the leading batch axes only, so each
+    element keeps all of its coefficients, including the polynomial axis of
+    an extension field.
     """
 
     parent = value._algebra
     a = value._coefficients
     if not kwargs:
-        # Operands that need no coercion go straight to the native bridge,
-        # which validates their storage on every call
+        # Operands that need no coercion go straight to _domains_core.apply
         if not args:
             code = _ARRAY_UNARY.get(name)
             if code is not None:
@@ -1067,7 +1084,7 @@ def array_dispatch(name: str, value: Any, *args: Any, **kwargs: Any) -> Any:
 
 
 def _array_reduce(parent: Any, code: int, a: Any, b: Any) -> Any:
-    """Reduce complete records to coefficients over the batch axes."""
+    """Reduce each element, or pair of elements, of a batch to a coefficient."""
 
     batch = a.shape[: a.ndim - len(parent.coefficient_shape)]
     destination = np.empty(batch + field_shape(parent), dtype=a.dtype)

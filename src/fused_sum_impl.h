@@ -1,25 +1,30 @@
 /*
- * Fused sums of products, shared by every kernel. The including translation
- * unit defines the eight-lane vector type FS_V, its operations and FS_NAME,
- * and this file instantiates the sum for that vector type. Lane l of a
- * vector holds element 8g + l of a group g of eight elements.
+ * The schedule of the fused sums, written once for every kernel. The
+ * including translation unit defines an eight-lane vector type FS_V and its
+ * operations, FS_NAME(name), which prefixes the names of the kernel's
+ * functions, and FS_PUBLIC, the name of the kernel, which this file then
+ * defines. The operations are FS_ZERO, FS_LOAD(p), FS_STORE(p, v),
+ * FS_SET1(s), FS_ADD, FS_SUB, FS_MUL, FS_FMA(a, b, c) = a b + c,
+ * FS_FNMA(a, b, c) = c - a b, and FS_LANES(v, d), which writes the eight
+ * lanes to d. A unit that defines FS_TRANSPOSE also provides
+ * FS_NAME(transpose)(o, r, stride, c), which loads coordinates c through
+ * c + 3 of the eight elements that start at r, stride apart, so that o[k]
+ * holds coordinate c + k of element l in lane l.
  *
- * Operations required: FS_ZERO, FS_LOAD(p), FS_STORE(p, v), FS_SET1(s),
- * FS_ADD, FS_SUB, FS_MUL, FS_FMA(a, b, c) = a b + c, FS_FNMA(a, b, c) =
- * c - a b, both with one rounding wherever the target can fuse them, and
- * FS_LANES(v, d), which writes the eight lanes to d. A unit that defines FS_TRANSPOSE also provides
- * FS_NAME(transpose).
- *
- * Schedule. An operand block holds the 2N coordinate rows of at most
- * FASTCD_FUSED_CHUNK elements. With D the distance between the real and the
- * imaginary plane of an operand (half its rows), the four planes of the
- * complex operands of every node of the quasilinear recursion lie at a base,
- * base + D, base + 2D and base + 3D. Each loop runs "coordinate outer,
- * element inner" with its partial sums in registers and adds them to the
- * accumulators in memory when the coordinate is finished. A node overwrites
- * the rows of (u, s) and (v, t) with the operands of its two children,
- * (u + iota s, v + iota t) and (u - iota s, v - iota t). The output additions
- * of the recursion are applied to the accumulators in FS_NAME(finish).
+ * A quasilinear sum accumulates every product of its schedule over the
+ * elements and applies its output additions only once, after the last
+ * element, in quasilinear_finish and finish_node, while a direct sum applies
+ * the basis signs as it accumulates. The elements are taken in chunks of at
+ * most FASTCD_FUSED_CHUNK, packed as the 2N rows of an operand block, the N
+ * rows of x followed by those of y, unless they are planes that need no
+ * padding, and lane l of each vector of a row holds element 8g + l of its
+ * group g of eight. Each loop keeps its partial sums in registers over the
+ * elements of a chunk and adds them to the accumulators in memory when it
+ * ends. From the children of the top node on, the recursion works in place
+ * in the block, where the real and imaginary planes of x and then those of y
+ * lie D apart: a node overwrites the rows of u and v with the operands
+ * (u + iota s, v + iota t) of its first child, and those of s and t with the
+ * operands (u - iota s, v - iota t) of its second.
  */
 
 #include <stdbool.h>
@@ -42,11 +47,15 @@
 /* ---------- Complex kernel ---------- */
 
 /*
- * The arithmetic of one node coordinate on loaded operands: u, s (x) and v, t
- * (y) with real and imaginary parts, and gamma, delta with their sums g_s,
- * d_s. The children go to the rows at wr and wq of a block whose planes are
- * WD apart, and the three real nonrecursive maps (real parts, imaginary
- * parts, sums) to the partial sums f, g, l.
+ * The arithmetic of one coordinate of a node on loaded vectors, where the
+ * suffixes r and i mark real and imaginary parts: ur, ui, sr, and si of x,
+ * vr, vi, tr, and ti of y, and g_r, g_i, d_r, and d_i of gamma and delta,
+ * with g_s = g_r + g_i and d_s = d_r + d_i. It writes the operands of the two
+ * children to the rows at wr and wq, whose planes are WD apart, and
+ * accumulates the three real evaluations of the nonrecursive map in partial
+ * sums whose names give the output (f, g, or l for lambda) and the
+ * evaluation (D for Delta, from the real parts, O for Omega, from the
+ * imaginary parts, or W, from the sums of parts).
  */
 #define FS_NODE_CORE(wr, wq, WD) \
     FS_STORE(wr, FS_SUB(ur, si)); FS_STORE(wr + WD, FS_ADD(ui, sr)); \
@@ -116,8 +125,9 @@ static FS_NOINLINE void FS_NAME(leaf4)(double* restrict acc, const double* xr,
 static void FS_NAME(subtree)(size_t K, double* b, size_t D, size_t pitch,
         size_t length, double* restrict acc);
 
-/* One node of dimension K >= 16 on an operand block, in place. acc holds the
- * accumulators of the node and, after them, those of its two subtrees. */
+/* Accumulate one node of the complex kernel, of dimension K >= 16, in place
+ * on an operand block, where acc holds the accumulators of the node followed
+ * by those of its two subtrees. */
 static FS_NOINLINE void FS_NAME(node)(size_t K, double* b, size_t D,
         size_t pitch, size_t length, double* restrict acc) {
     const size_t half = K / 2, E = half * pitch;
@@ -165,10 +175,11 @@ static void FS_NAME(subtree)(size_t K, double* b, size_t D, size_t pitch,
 /* ---------- Real root ---------- */
 
 /*
- * One root coordinate: rows u, s of x and v, t of y, with the scalars
- * al = x[0], ga = x[N/2], be = y[0], de = y[N/2]. a and b receive the output
- * coordinates i and N/2 + i without their recursive part, dd the pairing
- * <X, Y> and ll the scalar of the nonrecursive map.
+ * One root coordinate i on loaded rows u and s of x and v and t of y, with
+ * the scalars al = alpha = x[0], ga = gamma = x[N/2], be = beta = y[0], and
+ * de = delta = y[N/2]. a and b accumulate output coordinates i and N/2 + i
+ * without the terms of Z, dd the terms u v + s t of <X, Y>, and ll those of
+ * lambda.
  */
 #define FS_ROOT_STEP(u, s, v, t, a, b, dd, ll) \
     a = FS_FMA(al, v, a); a = FS_FMA(be, u, a); \
@@ -191,8 +202,9 @@ static void FS_NAME(subtree)(size_t K, double* b, size_t D, size_t pitch,
     const FS_V al = FS_LOAD(zx), ga = FS_LOAD(zx + D); \
     const FS_V be = FS_LOAD(zy), de = FS_LOAD(zy + D);
 
-/* The four products of the scalar coordinates and, when h > 1, the root
- * coordinate c. R holds the N root accumulators and h = N / 2. */
+/* With h = N / 2, accumulate the four products of the scalar coordinates 0
+ * and h of x and y and, when h > 1, root coordinate c, where R holds the N
+ * root accumulators. */
 static FS_NOINLINE void FS_NAME(root_first)(double* restrict R, const double* x,
         const double* y, size_t D, size_t pitch, size_t h, size_t c,
         size_t length) {
@@ -231,7 +243,7 @@ static FS_NOINLINE void FS_NAME(root_first)(double* restrict R, const double* x,
     }
 }
 
-// The root coordinates c and c + 1
+// Accumulate root coordinates c and c + 1
 static FS_NOINLINE void FS_NAME(root_pair)(double* restrict R, const double* x,
         const double* y, size_t D, size_t pitch, size_t h, size_t c,
         size_t length) {
@@ -262,11 +274,14 @@ static FS_NOINLINE void FS_NAME(root_pair)(double* restrict R, const double* x,
 }
 
 /*
- * The root and the top complex node in one pass, for N >= 32. Coordinate i of
- * the node reads the rows of the root coordinates i and h/2 + i, so one loop
- * accumulates both root coordinates and the node's nonrecursive map and
- * writes the node's children to dst, a block with rows dpitch apart. dst may
- * hold the operands themselves.
+ * For N >= 32, with h = N / 2, accumulate root coordinates i and h/2 + i for
+ * 0 < i < h/2 together with the top node of the complex kernel. Coordinate i
+ * of the node reads the rows of these two root coordinates, so one loop
+ * accumulates both and the node's nonrecursive map, and writes the operands
+ * of the node's children to dst, a block with rows dpitch apart. dst is not
+ * restrict because it is the block that holds x and y whenever they were
+ * packed or padded there, which is safe since each coordinate overwrites
+ * only the rows it has just read.
  */
 static FS_NOINLINE void FS_NAME(top)(double* restrict R, double* restrict acc,
         const double* x, const double* y, size_t D, size_t pitch, size_t h,
@@ -314,9 +329,10 @@ static FS_NOINLINE void FS_NAME(top)(double* restrict R, double* restrict acc,
     FS_ACCUMULATE(acc, lD); FS_ACCUMULATE(acc + 8, lO); FS_ACCUMULATE(acc + 16, lW);
 }
 
-/* Accumulate `length` elements of a quasilinear sum. x and y are 2 * (N / 2)
- * rows each, pitch apart. For N >= 32 the block receives the children of the
- * top node and is then consumed; x and y may be the two halves of the block. */
+/* Accumulate length elements of a quasilinear sum. x and y hold N rows each,
+ * pitch apart, whose halves are the real and imaginary planes of the root's
+ * call of the kernel. For N >= 32 the top node writes the operands of its
+ * children to block, where the subtrees consume them. */
 static void FS_NAME(quasilinear_chunk)(double* restrict acc, const double* x,
         const double* y, size_t pitch, size_t length, size_t N, double* block) {
     const size_t h = N / 2, D = h * pitch;
@@ -338,7 +354,7 @@ static void FS_NAME(quasilinear_chunk)(double* restrict acc, const double* x,
     for (size_t i = 2; i < h; i += 2) {
         FS_NAME(root_pair)(acc, x, y, D, pitch, h, i, length);
     }
-    // Z = C(u + iota s, v + iota t): the operand halves are its planes
+    // Z = C_(n-1)(u + iota s, v + iota t): the halves of x and y are its planes
     if (h == 4) FS_NAME(leaf4)(nodes, x, x + D, y, y + D, pitch, length);
     if (h == 8) FS_NAME(leaf8)(nodes, x, x + D, y, y + D, pitch, length);
 }
@@ -386,6 +402,7 @@ static void FS_NAME(direct_any)(double* restrict acc, const double* x,
     }
 }
 
+// Accumulate one chunk of a direct sum, unrolled through dimension 16
 static void FS_NAME(direct_chunk)(double* restrict acc, const double* x,
         const double* y, size_t pitch, size_t length, size_t N) {
     switch (N) {
@@ -416,7 +433,8 @@ static inline double FS_NAME(reduce)(FS_V v) {
     }
 
 /* Apply the output additions of the complex kernel of dimension K to its
- * accumulators. re and im receive K vectors each; scratch holds 32 K doubles. */
+ * accumulators, writing K vectors each to re and im and using at most
+ * 32 * K doubles of scratch. */
 static void FS_NAME(finish_node)(size_t K, const double* acc, double* re,
         double* im, double* scratch) {
     const FS_V zero = FS_ZERO;
@@ -484,7 +502,7 @@ static void FS_NAME(quasilinear_finish)(double* restrict out, const double* acc,
     out[0] = FS_NAME(reduce)(FS_LOAD(acc));
     out[h] = FS_NAME(reduce)(FS_LOAD(acc + 8 * h));
     for (size_t i = 1; i < h; i++) {
-        // X cross Y = (Re Z + f, lambda + g - Im Z)
+        // Add Re_C Z to coordinate i and subtract Im_C Z from coordinate h + i
         out[i] = FS_NAME(reduce)(FS_ADD(FS_LOAD(acc + 8 * i), FS_LOAD(zr + 8 * i)));
         out[h + i] = FS_NAME(reduce)(
                 FS_SUB(FS_LOAD(acc + 8 * (h + i)), FS_LOAD(zi + 8 * i)));
@@ -514,9 +532,9 @@ static inline double FS_NAME(map_scalar)(double v, const FastCDSumOperandMap* ma
 }
 
 /*
- * Write `count` <= FASTCD_FUSED_CHUNK records of dimension N as rows of a
- * block, completing the last group of eight with zero elements, and apply
- * the operand map to every coordinate.
+ * Write count <= FASTCD_FUSED_CHUNK elements of dimension N, stride apart, as
+ * N rows of an operand block, applying the operand map to every coordinate,
+ * and pad the rows with zeros to a multiple of eight elements.
  */
 static void FS_NAME(pack)(double* restrict rows, const double* a, size_t stride,
         size_t count, size_t N, const FastCDSumOperandMap* map) {
@@ -560,6 +578,7 @@ static void FS_NAME(chunk)(const FastCDSumJob* job, double* restrict acc,
     }
 }
 
+// Accumulate the chunks of a job, then write its sum to out
 void FS_PUBLIC(double* restrict out, const FastCDSumJob* job,
         double* restrict work) {
     const size_t N = job->dimension;
@@ -572,8 +591,7 @@ void FS_PUBLIC(double* restrict out, const FastCDSumJob* job,
 
     memset(acc, 0, 8 * vectors * sizeof(double));
     /* Both layouts cut the elements into the same chunks, so that they add
-     * the same partial sums in the same order. The position advances by the
-     * elements consumed, which cannot pass the count. */
+     * the same partial sums in the same order. */
     for (size_t p = 0; p < job->count;) {
         const size_t length = job->count - p < FASTCD_FUSED_CHUNK
             ? job->count - p : FASTCD_FUSED_CHUNK;

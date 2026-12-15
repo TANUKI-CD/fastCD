@@ -1,23 +1,17 @@
 /*
- * Single-product quasilinear kernels for builds with the two-lane SIMD type.
- * This file is included once from quasilinear.c, after the scalar and paired
- * instantiations of quasilinear_impl.h, and only when FASTCD_HAVE_PAIR is set.
- *
- * The top complex call evaluates its two half-dimensional recursive calls as
- * the two lanes of the paired kernel, and does its own O(K) work two
- * coordinates per instruction. Every output coordinate follows the arithmetic
- * schedule of the scalar recursion, with the blocked balanced sums receiving
- * terms in the same order, so single products, batches and non-SIMD builds
- * agree bitwise. The top call needs 6K doubles of pair storage plus the
- * scratch of the paired recursive calls, as fastcd_quasilinear_workspace
- * reports.
- *
- * Paper notation: dimension = 2^n for AltC_n, AltR_n and Mul_n. The real and
- * imag planes hold coefficients over C, and iota is the auxiliary complex
- * unit. SIMD lanes are separate calculations, not real and imaginary parts.
+ * The single-product form of the quasilinear recursion for builds with the
+ * two-lane SIMD type, included once from quasilinear.c after both
+ * instantiations of quasilinear_impl.h. Its top call of the kernel evaluates
+ * the two recursive calls, for Z_+ and Z_-, as the two lanes of one call of
+ * the paired kernel, and does its own O(K) work two coordinates per
+ * instruction. The lanes therefore hold two calls or two adjacent
+ * coordinates, never the real and imaginary parts of a coefficient, which
+ * stay in separate planes. Every output coordinate follows the operations of
+ * the scalar recursion, and each balanced sum receives its terms in the same
+ * order.
  */
 
-/* Two adjacent doubles of a scalar plane, read and written unaligned. */
+/* Two adjacent coordinates of a plane, read and written unaligned. */
 typedef double FastCDLanes __attribute__((vector_size(16), aligned(8), may_alias));
 
 typedef struct FastCDComplexLanes {
@@ -65,7 +59,7 @@ static inline FastCDComplexLanes ql_lanes_sub(FastCDComplexLanes x,
     return result;
 }
 
-// Recover the complex vector outputs of three real nonrecursive-map evaluations
+// Reconstruct a complex output in each lane (mirrors complex_recover)
 static inline FastCDComplexLanes ql_lanes_recover(FastCDPair p,
         FastCDPair q, FastCDPair w) {
     FastCDComplexLanes result = {p - q, (w - p) - q};
@@ -85,9 +79,9 @@ static inline FastCDPair* ql_aligned_pairs(double* workspace) {
 }
 
 /*
- * Lane 0 holds the input of the plus recursive call and lane 1 that of the
- * minus call, formed with the same operations as the two scalar transform
- * loops.
+ * Lane 0 receives the operand of the call for Z_+, u + iota s or
+ * v + iota t, and lane 1 that of the call for Z_-, formed with the same
+ * operations as the two transform loops of complex_cross_node.
  */
 // Pack the transformed planes of one operand for both recursive calls
 static void ql_simd_transform(FastCDPair* restrict t_real,
@@ -95,8 +89,7 @@ static void ql_simd_transform(FastCDPair* restrict t_real,
         size_t half) {
     size_t i;
 
-    // AltC_n: both u +/- iota s (or v +/- iota t) belong to V_{n-1}^C, so
-    // their CD scalar coordinates are zero in both lanes
+    // The child operands are imaginary, so coordinate 0 is zero in both lanes
     t_real[0] = (FastCDPair){0.0, 0.0};
     t_imag[0] = (FastCDPair){0.0, 0.0};
     // Form Re_C(u +/- iota s) = Re_C u -/+ Im_C s, two coordinates at a time
@@ -124,7 +117,7 @@ static void ql_simd_transform(FastCDPair* restrict t_real,
     }
 }
 
-// Compute one complex call with its two recursive calls in the SIMD lanes
+// Compute one call of the kernel, with its two recursive calls in the lanes
 static void ql_simd_complex_cross(double* restrict out_real,
         double* restrict out_imag, const double* x_real, const double* x_imag,
         const double* y_real, const double* y_imag, size_t dimension,
@@ -148,14 +141,14 @@ static void ql_simd_complex_cross(double* restrict out_real,
     FastCDComplexLanes gamma_lanes;
     FastCDComplexLanes delta_lanes;
 
-    // Small calls use the scalar leaves, including AltC_1 = 0
+    // Calls small enough for a leaf run the scalar kernel and its leaves
     if (dimension <= 8 || dimension <= FASTCD_QL_COMPLEX_LEAF) {
         fastcd_complex_cross(out_real, out_imag, x_real, x_imag, y_real,
                 y_imag, dimension, workspace);
         return;
     }
-    // Reserve four transformed input planes, the two result planes of the
-    // recursive calls and their scratch, each plane half pairs long
+    // Lay out the four transformed operand planes, the two result planes, and
+    // the scratch of the paired calls, each plane half pairs long
     half = dimension >> 1;
     pairs = ql_aligned_pairs(workspace);
     tx_real = pairs;
@@ -165,8 +158,8 @@ static void ql_simd_complex_cross(double* restrict out_real,
     child_real = pairs + 4 * half;
     child_imag = pairs + 5 * half;
     child_workspace = pairs + 6 * half;
-    // Write X = (u, gamma + s) and Y = (v, delta + t), and broadcast the
-    // complex scalars gamma and delta for two-coordinate recombination
+    // Broadcast gamma and delta, coordinate half of the planes, and the sums
+    // of their parts for the loop over pairs of coordinates
     gamma.real = x_real[half];
     gamma.imag = x_imag[half];
     delta.real = y_real[half];
@@ -178,18 +171,17 @@ static void ql_simd_complex_cross(double* restrict out_real,
     gamma_sum_lanes = (FastCDPair){gamma_sum, gamma_sum};
     delta_sum_lanes = (FastCDPair){delta_sum, delta_sum};
 
-    // Pack u +/- iota s and v +/- iota t, with plus in lane 0 and minus in lane 1
+    // Pack u +/- iota s and v +/- iota t, plus in lane 0 and minus in lane 1
     ql_simd_transform(tx_real, tx_imag, x_real, x_imag, half);
     ql_simd_transform(ty_real, ty_imag, y_real, y_imag, half);
-    // Evaluate Z_+ = AltC_{n-1}(u + iota s, v + iota t) and Z_- together,
-    // with the paired template continuing the recursion
+    // Evaluate Z_+ and Z_- as the two lanes of one call of the paired kernel
     fastcd_pair_complex_cross(child_real, child_imag, tx_real, tx_imag,
             ty_real, ty_imag, half, child_workspace);
 
     double* scalar_p = (double*)(void*)tx_real;
     double* scalar_q = (double*)(void*)tx_imag;
     double* scalar_w = (double*)(void*)ty_real;
-    // Assemble lambda, F and G, with the lanes holding coordinates i and i+1
+    // Assemble F and G, with the lanes holding coordinates i and i + 1
     for (i = 1; i + 1 < half; i += 2) {
         FastCDComplexLanes u = {ql_load2(x_real + i), ql_load2(x_imag + i)};
         FastCDComplexLanes v = {ql_load2(y_real + i), ql_load2(y_imag + i)};
@@ -202,7 +194,7 @@ static void ql_simd_complex_cross(double* restrict out_real,
             ql_low(child_imag[i], child_imag[i + 1])};
         FastCDComplexLanes minus = {ql_high(child_real[i], child_real[i + 1]),
             ql_high(child_imag[i], child_imag[i + 1])};
-        // Evaluate the whole nonrecursive map on the real, imaginary and summed inputs
+        // Evaluate B_k as a whole on the real parts, imaginary parts, and sums
         fastcd_pair_FastCDNonrecursive p = fastcd_pair_nonrecursive_bilinear(
                 u.real, v.real, s.real, t.real, gamma_lanes.real, delta_lanes.real);
         fastcd_pair_FastCDNonrecursive q = fastcd_pair_nonrecursive_bilinear(
@@ -215,19 +207,19 @@ static void ql_simd_complex_cross(double* restrict out_real,
         FastCDComplexLanes difference = ql_lanes_half(ql_lanes_sub(plus, minus));
         FastCDComplexLanes mixed = {-difference.imag, difference.real};
 
-        // Keep each reduction in scalar coordinate order, i then i+1
+        // Keep the terms of lambda from Delta, Omega, and W for one sum below
         ql_store2(scalar_p + i, p.scalar);
         ql_store2(scalar_q + i, q.scalar);
         ql_store2(scalar_w + i, w.scalar);
         first = ql_lanes_add(ql_lanes_half(ql_lanes_add(plus, minus)), first);
         second = ql_lanes_add(second, mixed);
-        // Store the non-scalar coordinates of (F,G) in the two output halves
+        // Store coordinates i and i + 1 of F and G
         ql_store2(out_real + i, first.real);
         ql_store2(out_imag + i, first.imag);
         ql_store2(out_real + half + i, second.real);
         ql_store2(out_imag + half + i, second.imag);
     }
-    // Finish any remaining coordinate with the same lambda, F and G formulas,
+    // Finish the last coordinate, half - 1, with the same operations,
     // reading Z_+ and Z_- from the two lanes
     for (; i < half; i++) {
         fastcd_FastCDComplex u = {x_real[i], x_imag[i]};
@@ -261,7 +253,7 @@ static void ql_simd_complex_cross(double* restrict out_real,
     }
     fastcd_Sum3 scalars = fastcd_sum3_arrays(
             scalar_p + 1, scalar_q + 1, scalar_w + 1, half - 1);
-    // Return (F,G), where F has scalar coordinate 0 and G has scalar coordinate lambda
+    // F has scalar coordinate 0 and G has scalar coordinate lambda
     out_real[0] = 0.0;
     out_imag[0] = 0.0;
     fastcd_FastCDComplex scalar = fastcd_complex_recover(
@@ -270,10 +262,10 @@ static void ql_simd_complex_cross(double* restrict out_real,
     out_imag[half] = scalar.imag;
 }
 
-// Compute the alternating product of one real product above the leaves
+// Compute the alternating product by the one-call root above the full leaf
 static void ql_simd_cross_recursive(double* restrict out, const double* x,
         const double* y, size_t dimension, double* restrict workspace) {
-    // AltR_n above the leaves, with X = (u, gamma + s) and Y = (v, delta + t)
+    // Write X = (u, gamma + s) and Y = (v, delta + t)
     size_t half = dimension >> 1;
     size_t i;
     double gamma = x[half];
@@ -282,14 +274,14 @@ static void ql_simd_cross_recursive(double* restrict out, const double* x,
     FastCDPair gamma_lanes = {gamma, gamma};
     FastCDPair delta_lanes = {delta, delta};
 
-    /* Z = AltC_{n-1}(u + iota s, v + iota t), whose ignored coordinate 0 keeps
-     * x[0], y[0], gamma and delta out of the complex inputs. Re_C Z goes to the
-     * lower output half and Im_C Z to the upper half. */
+    /* The one-call root, as in ql_cross_recursive: Z = C_(n-1)(u + iota s,
+     * v + iota t) takes the halves of x and y as its planes, and Re_C Z goes
+     * to the lower half of out and Im_C Z to the upper half. */
     ql_simd_complex_cross(out, out + half, x, x + half, y, y + half, half,
             workspace);
     fastcd_sum_init(&scalar);
-    // Compute lambda, F = Re_C Z + gamma t - delta s and the non-scalar part of
-    // G = delta u - gamma v - Im_C Z, two coordinates at a time
+    // Complete F and G and sum lambda as in ql_cross_recursive, with two
+    // adjacent coordinates in the lanes
     for (size_t base = 1; base < half; base += FASTCD_SUM_BLOCK) {
         size_t count = half - base < FASTCD_SUM_BLOCK ? half - base : FASTCD_SUM_BLOCK;
         size_t end = base + count;
@@ -305,7 +297,7 @@ static void ql_simd_cross_recursive(double* restrict out, const double* x,
             FastCDPair first = out_low + gamma_lanes * y_high;
             FastCDPair second = delta_lanes * x_low - gamma_lanes * y_low;
 
-            // Sum lambda = <s,v> - <t,u> in scalar coordinate order
+            // Sum lambda = <s, v> - <t, u> in coordinate order
             total = i == base ? pair[0] : total + pair[0];
             total = total + pair[1];
             // Complete and store the current coordinates of F and G
@@ -332,7 +324,7 @@ static void ql_simd_cross_recursive(double* restrict out, const double* x,
             scalar.used = (unsigned)count;
         }
     }
-    // Return (F,G), with lambda in the scalar coordinate of G
+    // F has scalar coordinate 0 and G has scalar coordinate lambda
     out[0] = 0.0;
     out[half] = fastcd_sum_finish(&scalar);
 }
@@ -340,8 +332,6 @@ static void ql_simd_cross_recursive(double* restrict out, const double* x,
 // Add the scalar and imaginary terms to a completed alternating product
 static void ql_simd_reconstruct(double* restrict out, const double* x,
         const double* y, size_t dimension) {
-    // Mul_n: alpha = RePart(x), beta = RePart(y), coordinates 1..N-1 hold
-    // X = ImPart(x) and Y = ImPart(y), and out already holds Z = AltR_n(X,Y)
     double alpha = x[0];
     double beta = y[0];
 
@@ -349,9 +339,9 @@ static void ql_simd_reconstruct(double* restrict out, const double* x,
     FastCDPair beta_lanes = {beta, beta};
     size_t i;
 
-    // Match the scalar blocked tree, feeding adjacent coordinates in order
+    // alpha beta - <X, Y>, with the balanced sum of the scalar recursion
     out[0] = alpha * beta - fastcd_imaginary_dot(x, y, dimension);
-    // Complete Z + alpha Y + beta X, with adjacent coordinates in the lanes
+    // Complete X cross Y + alpha Y + beta X, two coordinates at a time
     for (i = 1; i + 1 < dimension; i += 2) {
         FastCDPair term = alpha_lanes * ql_load2(y + i)
             + beta_lanes * ql_load2(x + i);

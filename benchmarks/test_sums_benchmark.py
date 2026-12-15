@@ -1,4 +1,4 @@
-"""Corpus-integrity, paired-statistics and runner checks for the sum benchmark."""
+"""Corpus-integrity, paired-statistics, and runner checks of sums.py."""
 
 from __future__ import annotations
 

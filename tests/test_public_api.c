@@ -1,12 +1,13 @@
+/*
+ * Link and run a short chain of public calls of fastcd.h. In shared-library
+ * builds this checks that the library exports the symbols those calls use.
+ */
+
 #include <stddef.h>
 #include <stdlib.h>
 
 #include "fastcd/fastcd.h"
 
-/*
- * Link and execute a small public-only call chain. In shared-library builds
- * this checks that the installed API symbols are exported.
- */
 // Execute a public-only construction and multiplication call chain
 int main(void) {
     double x[16];

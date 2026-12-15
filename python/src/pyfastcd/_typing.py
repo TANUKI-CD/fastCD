@@ -1,10 +1,10 @@
-"""Private type aliases shared by the Python and native interfaces.
+"""Private type aliases for real scalars, shared by _array.py and the stubs.
 
-The concrete scalar union intentionally avoids :class:`typing.SupportsFloat`:
-NumPy's complex scalar types satisfy that protocol even though fastCD rejects
-complex operands.  The ndarray arm expresses the supported real dtypes, but
-its zero-dimensional runtime requirement cannot be represented reliably by
-NumPy's factory return annotations.
+The union of concrete types avoids :class:`typing.SupportsFloat`, which
+NumPy's complex scalar types satisfy although real parents reject complex
+values. The ndarray arm admits the real dtypes and a zero-dimensional
+shape, but only the runtime enforces that shape, since NumPy's factory
+return annotations do not reliably carry array shapes.
 """
 
 from __future__ import annotations

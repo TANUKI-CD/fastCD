@@ -4,31 +4,27 @@
 #include "pair.h"
 
 /*
- * Quasilinear Cayley--Dickson multiplication.
+ * Quasilinear multiplication of real elements: single products, alternating
+ * products, and batches, and the scratch lengths they need. The algorithm is
+ * the one of docs/mathematics.md: a product is completed from the
+ * alternating product X cross Y of the imaginary parts, which the one-call
+ * root reduces to one call of the kernel C_(n-1), and each call of C_k above
+ * the leaves makes two calls of half the dimension, so a product takes
+ * O(N log N) operations and O(N) scratch.
  *
- * For x = alpha + X and y = beta + Y with imaginary X and Y, the product is
- * reconstructed from the alternating product X x Y and linear terms. The
- * alternating product comes from a recursion over complex-coefficient
- * alternating products of half the dimension. The one-call root makes one
- * call to C_(n-1), and above the base cases each call to C_k makes two
- * recursive calls of dimension K/2 plus O(K) work, giving O(N log N) real
- * arithmetic and O(N) scratch.
+ * Generated straight-line code ends the recursion: complete products and
+ * alternating products through FASTCD_QL_FULL_LEAF, and calls of the kernel
+ * through max(8, FASTCD_QL_COMPLEX_LEAF), where dimension 8 is the octonion
+ * leaf. When FASTCD_SUM_BLOCK has its default value of 8, the generated code
+ * performs the same operations as the recursion, so the two cutoffs change
+ * the speed but not the result.
  *
- * The dimension-4 complex base case is the fused nonrecursive map, and the
- * dimension-8 base case uses four sparse three-dimensional cross products.
- * Larger complex calls use the fused map and two recursive calls. Complex
- * calls through max(8, FASTCD_QL_COMPLEX_LEAF) and complete products through
- * FASTCD_QL_FULL_LEAF run generated straight-line code, and the dimension-8
- * base case applies even with an unrolling cutoff of 4. The default cutoffs
- * come from benchmarks, and docs/benchmark.md identifies the measured source
- * snapshots and arithmetic schedules.
- *
- * Where the two-lane SIMD type exists, a single product above the full leaf
- * runs quasilinear_simd.h, which evaluates the two recursive calls of the top
- * complex call as the two lanes of the paired kernel. The top call does its
- * own O(K) work two coordinates per instruction, with the same arithmetic per
- * coordinate, so the result is bitwise identical to the scalar recursion and
- * to batches.
+ * In builds with the two-lane SIMD type, a single product or alternating
+ * product above the full leaf runs quasilinear_simd.h, and batches of two or
+ * more products at dimensions 16 through FASTCD_PAIR_MAX_DIMENSION evaluate
+ * two products at a time, one per lane, through the paired instantiation of
+ * quasilinear_impl.h. Both perform the same operations in each lane as the
+ * scalar recursion, so neither changes the result.
  */
 
 #ifndef FASTCD_QL_COMPLEX_LEAF
@@ -78,7 +74,7 @@ void fastcd_quasilinear_mul(double* restrict out, const double* x,
     fastcd_ql_mul_recursive(out, x, y, dimension, workspace);
 }
 
-// Compute the alternating product with the quasilinear recursion, without validation
+// Compute one quasilinear alternating product without validation
 void fastcd_quasilinear_cross(double* restrict out, const double* x,
         const double* y, size_t dimension, double* restrict workspace) {
 #if FASTCD_HAVE_PAIR
@@ -154,7 +150,7 @@ static size_t simd_complex_workspace(size_t dimension) {
 }
 #endif
 
-// Return the scratch length used by the quasilinear product and alternating product
+// Return the scratch length of the quasilinear and alternating products
 size_t fastcd_quasilinear_workspace(size_t dimension) {
     if (dimension <= FASTCD_QL_FULL_LEAF) return 0;
 #if FASTCD_HAVE_PAIR

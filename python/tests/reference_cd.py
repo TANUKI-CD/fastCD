@@ -1,9 +1,9 @@
-r"""Independent Cayley--Dickson reference arithmetic for Python tests.
+r"""Independent Cayley-Dickson reference arithmetic for the Python tests.
 
-This module deliberately does not import :mod:`pyfastcd`.  It evaluates the
-defining doubling identity directly, so an error in the production basis-sign
-logic or in either optimized multiplication schedule cannot make the oracle
-agree with the implementation by construction.
+This module deliberately does not import :mod:`pyfastcd`. It evaluates the
+doubling formula directly, so an error in the basis-sign logic or in any
+optimized multiplication algorithm cannot make the oracle agree with the
+implementation by construction.
 
 The convention used by fastCD is
 
@@ -37,7 +37,7 @@ def _coefficients(value: ArrayLike) -> FloatArray:
 
 
 def conjugate(value: ArrayLike) -> FloatArray:
-    """Return the standard Cayley--Dickson conjugate of *value*."""
+    """Return the standard Cayley-Dickson conjugate of *value*."""
 
     result = _coefficients(value).copy()
     result[1:] *= -1.0
@@ -45,7 +45,7 @@ def conjugate(value: ArrayLike) -> FloatArray:
 
 
 def multiply(left: ArrayLike, right: ArrayLike) -> FloatArray:
-    """Multiply two equal-dimensional operands by defining recursion."""
+    """Multiply two equal-dimensional operands by the defining recursion."""
 
     x = _coefficients(left)
     y = _coefficients(right)
@@ -170,6 +170,6 @@ def left_associated_power(value: ArrayLike, exponent: int) -> FloatArray:
 
 
 def as_tuples(values: Sequence[ArrayLike]) -> tuple[tuple[float, ...], ...]:
-    """Return coefficient records as immutable tuples for test diagnostics."""
+    """Return the coefficients of each value as tuples for test diagnostics."""
 
     return tuple(tuple(float(x) for x in _coefficients(value)) for value in values)

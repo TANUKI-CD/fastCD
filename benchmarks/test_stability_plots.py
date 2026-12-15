@@ -1,4 +1,4 @@
-"""Scientific data filtering, throughput units and the requested chart contract."""
+"""Checks of stability_plots.py: plotted data, units, charts, and builds."""
 
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ def test_real_three_algorithm_figure_keeps_only_title_axes_and_key(metric, mode)
             for index, algorithm in enumerate(algorithms) for n in [2, 4, 8]]
     figure = plots.make_figure(rows, "real", metric, mode, algorithms)
     axes = figure.axes[0]
-    labels = ["Quasilinear", "Direct", "Cariow–Cariowa"]
+    labels = ["Quasilinear", "Direct", "Cariow-Cariowa"]
     assert len(figure.axes) == 1 and len(axes.lines) == 3
     assert [line.get_label() for line in axes.lines] == labels
     assert [text.get_text() for text in axes.get_legend().get_texts()] == labels

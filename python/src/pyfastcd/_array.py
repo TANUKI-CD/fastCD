@@ -1,4 +1,12 @@
-"""NumPy-backed batches of standard Cayley--Dickson elements."""
+"""ElementArray, and the real arithmetic on arrays of elements.
+
+An ElementArray holds a batch of Cayley-Dickson elements in one NumPy array.
+Its methods whose result depends on the coefficient field compute the real
+case here and hand arrays over C and finite fields to
+:mod:`pyfastcd._domains`. The module-level functions below, which recognize
+real scalars, convert real coefficient arrays, and run the native real
+kernels, serve :class:`Algebra` as well as ElementArray.
+"""
 
 from __future__ import annotations
 
@@ -65,8 +73,7 @@ def _dlpack_pair(value: Any, *, name: str) -> tuple[int, int] | None:
 def _is_real_scalar(value: Any) -> bool:
     """Return whether a value has unambiguous real-scalar semantics."""
 
-    # Decide the operand types of ordinary arithmetic before the protocol
-    # check below, which inspects the value attribute by attribute
+    # Exact-type checks first, since the protocol checks below are slower
     kind = type(value)
     if kind is float or kind is int:
         return True
@@ -79,9 +86,7 @@ def _is_real_scalar(value: Any) -> bool:
     if not isinstance(value, SupportsFloat):
         return False
 
-    # Some array containers also provide __float__, usually for their 0-D case,
-    # so their array dimensionality is honored before the scalar protocol and a
-    # dual-protocol coefficient vector cannot be mistaken for a real scalar
+    # Array containers can define __float__, but only 0-D ones are scalars
     if hasattr(value, "__dlpack__"):
         ndim = getattr(value, "ndim", None)
         if ndim is None:
@@ -227,40 +232,29 @@ def _array_from_values(
 
 
 class ElementArray:
-    """A NumPy-backed batch of Cayley--Dickson elements.
+    """A batch of Cayley-Dickson elements stored in one NumPy array.
 
-    Parameters
-    ----------
-    *args, **kwargs
-        Direct construction is intentionally unsupported.  Use
-        :meth:`Algebra.array` for an owned copy or :meth:`Algebra.asarray` for
-        copy-controlled conversion.
+    The elements share one parent, an :class:`Algebra` or, for an array of
+    field scalars, a :class:`FiniteField`. They are stored in an ndarray of
+    dtype ``algebra.dtype`` and shape ``batch_shape + coefficient_shape``,
+    whose leading batch axes index the elements and whose trailing axes hold
+    the coefficients of each element. An array is created by the parent's
+    ``array`` method, which copies, or its ``asarray`` method, which shares
+    storage where it can, and calling the class directly raises
+    ``TypeError``. An array is writable exactly when its storage is, and an
+    assignment through it is visible through every object that shares the
+    storage.
 
-    Raises
-    ------
-    TypeError
-        Always, when called directly.
-
-    Notes
-    -----
-    Storage has shape ``batch_shape + algebra.coefficient_shape`` and the
-    parent's native coefficient dtype. Default real calls use ``float64``.
-    The wrapper is generally mutable: writeability and ownership are
-    inherited from the backing ndarray.  Algebraic batch work executes in
-    compiled, matrix-free kernels, with one Python wrapper per whole array
-    rather than one object per record.
-
-    Operators accept :class:`Element`, :class:`ElementArray`, and coefficient
-    scalars. For the default real parent, these include Python integers and floats,
-    :class:`decimal.Decimal`, :class:`fractions.Fraction`, real NumPy scalars,
-    and real numeric zero-dimensional ndarrays. Complex parents also accept
-    complex scalars; finite parents accept integers and matching field scalars.
-    Finite arithmetic reduces integer operands but equality compares exactly.
-    Nonscalar raw coefficient
-    arrays must first be wrapped or passed to :meth:`Algebra.multiply`.
-    Leading batch axes broadcast by NumPy rules, while complete coefficient
-    axes never broadcast. Powers use ``**``; ordinary Python reserves ``^``
-    for bitwise XOR.
+    Operators and methods combine an array with elements and arrays of the
+    same parent, broadcasting the batch axes by NumPy rules but never the
+    coefficient axes. Operators also accept a coefficient-field scalar: a
+    real number over R, also a complex number over C, and over a finite
+    field an integer, a scalar of the field, or an ElementArray of such
+    scalars. ``+`` and ``-`` place it at coordinate zero, and ``*`` and
+    ``/`` apply it to every coordinate. A zero-dimensional ndarray with a
+    suitable dtype counts as a scalar, and other ndarrays must be wrapped
+    with ``asarray`` first. Powers are written ``x ** k``, since ``x ^ k``
+    is Python's bitwise XOR and raises ``TypeError``.
     """
 
     __slots__ = ("_algebra", "_coefficients")
@@ -301,24 +295,20 @@ class ElementArray:
         return self
 
     def __new__(cls, *args: Any, **kwargs: Any) -> ElementArray:
-        """Reject direct construction.
-
-        Use :meth:`Algebra.array` or :meth:`Algebra.asarray` so that the
-        coefficient dimension, dtype, and ownership contract are validated.
-        """
+        """Raise TypeError; arrays come from the parent's array or asarray."""
 
         del args, kwargs
         raise TypeError("ElementArray objects are created by Algebra.array/asarray")
 
     @property
     def algebra(self) -> Algebra:
-        """Algebra: Cached parent algebra for every batch record."""
+        """Algebra or FiniteField: The parent of every element in the array."""
 
         return self._algebra
 
     @property
     def dimension(self) -> int:
-        """int: Number of coefficients in every batch record."""
+        """int: The number of coefficients in each element."""
 
         return self.algebra.dimension
 
@@ -330,7 +320,7 @@ class ElementArray:
 
     @property
     def dtype(self) -> np.dtype[np.float64]:
-        """numpy.dtype: Parent's native coefficient dtype, ``float64`` by default."""
+        """numpy.dtype: The parent's coefficient dtype, float64 over R."""
 
         return self._coefficients.dtype
 
@@ -339,8 +329,8 @@ class ElementArray:
         """tuple[int, ...]: Complete coefficient-storage shape.
 
         This equals ``batch_shape + algebra.coefficient_shape``. For example,
-        100 real quaternions have shape ``(100, 4)``; over F_(p^d), d>1,
-        their storage has shape ``(100, 4, d)``.
+        100 real quaternions have shape ``(100, 4)``; over F_(p^d) with
+        d > 1, their storage has shape ``(100, 4, d)``.
         """
 
         return tuple(self._coefficients.shape)
@@ -356,24 +346,25 @@ class ElementArray:
 
     @property
     def coefficients(self) -> np.ndarray[Any, np.dtype[np.float64]]:
-        """numpy.ndarray: A metadata-insulating view of coefficient storage.
+        """numpy.ndarray: A view of the coefficient storage.
 
-        No coefficient data are copied.  Mutations are visible through this
-        wrapper and any source shared by :meth:`Algebra.asarray`, but changing
-        the returned ndarray's own metadata does not alter this wrapper's
-        internal ndarray object.  The view can be read-only when the source
-        storage was read-only or was an immutable Element.
+        No coefficients are copied, so writes through the view change this
+        array and any storage it shares through :meth:`Algebra.asarray`. The
+        view is a new ndarray object, so changing its shape or other metadata
+        does not affect this array. It is read-only when the storage is, as
+        for an array created by :meth:`Algebra.asarray` from an Element.
         """
 
         return self._coefficients.view()
 
     @property
     def real(self) -> np.ndarray[Any, np.dtype[np.float64]]:
-        """View of coordinate zero over ``batch_shape``.
+        """numpy.ndarray or ElementArray: Coordinate zero of every element.
 
-        Real/complex parents return an ndarray. Finite parents return an
-        ElementArray over the matching coefficient field, retaining its
-        polynomial axes. A field-scalar array is already its own real part.
+        The result is a view over ``batch_shape``: an ndarray over R and C,
+        and over a finite field an ElementArray whose parent is the
+        coefficient field, keeping the polynomial axis of an extension field.
+        For an array of field scalars it is a view of the whole array.
         """
 
         if self._algebra._ctx is not None:
@@ -404,28 +395,30 @@ class ElementArray:
     def __array__(
         self, dtype: Any | None = None, copy: bool | None = None
     ) -> np.ndarray[Any, Any]:
-        """Expose coefficient storage to NumPy.
+        """Expose the coefficient storage to NumPy.
 
         Parameters
         ----------
         dtype : data-type, optional
-            Requested NumPy dtype.  A different dtype requires conversion.
+            The requested dtype. A dtype other than ``self.dtype`` requires a
+            converted copy.
         copy : bool or None, optional
-            ``True`` returns independent storage.  ``False`` forbids a copy.
-            ``None`` permits returning a zero-copy view.
+            ``True`` always copies, ``False`` forbids a copy, and ``None``
+            copies only when a dtype conversion requires it.
 
         Returns
         -------
         numpy.ndarray
-            A metadata-insulating view when no conversion or copy is
-            requested; otherwise an ndarray copy.
+            A view of the storage when no conversion or copy is requested,
+            and otherwise a copy. Like :attr:`coefficients`, the view is a
+            new ndarray object that shares the data.
 
         Raises
         ------
         TypeError
             If ``copy`` is not ``True``, ``False``, or ``None``.
         ValueError
-            If conversion is requested together with ``copy=False``.
+            If ``dtype`` requires a conversion and ``copy`` is ``False``.
         """
 
         if copy is not None and not isinstance(copy, bool):
@@ -446,47 +439,53 @@ class ElementArray:
         dl_device: tuple[int, int] | None = None,
         copy: bool | None = None,
     ) -> Any:
-        """Export coefficient storage through the DLPack protocol.
+        """Export the coefficient storage through the DLPack protocol.
 
         Parameters
         ----------
-        stream : object, optional
-            Must be ``None`` because NumPy exports this host storage without
-            device-stream synchronization.
+        stream : None, optional
+            Must be ``None``, since the storage is host memory and needs no
+            stream synchronization.
         max_version : tuple[int, int], optional
-            Newest DLPack version understood by the consumer.
+            The newest DLPack version that the consumer supports.
         dl_device : tuple[int, int], optional
-            Requested destination device.  The current host device is
-            supported when NumPy can represent the backing array's
-            writeability without a forbidden copy.  CPU export is also
-            supported from CUDA- or ROCm-pinned host and CUDA-managed storage.
+            The device to export to: the device that
+            :meth:`__dlpack_device__` reports, or the CPU, ``(1, 0)``, when
+            the storage is CUDA- or ROCm-pinned host memory or CUDA-managed
+            memory.
         copy : bool, optional
-            ``False`` forbids copying, ``True`` requires independent storage,
-            and ``None`` permits a copy when sharing is impossible.
+            ``True`` always copies, ``False`` forbids a copy, and ``None``
+            copies only when the storage cannot be shared.
 
         Returns
         -------
         object
-            A DLPack capsule produced by the backing ndarray.
+            A DLPack capsule produced by the storage ndarray.
 
         Raises
         ------
         TypeError
-            If a version, device, or copy argument is malformed.
+            If ``max_version`` or ``dl_device`` is neither ``None`` nor a pair
+            of nonnegative integers, or ``copy`` is neither a ``bool`` nor
+            ``None``.
         ValueError
             If ``stream`` is not ``None``.
         BufferError
-            If the requested device or no-copy constraint cannot be
-            satisfied.
+            If export to ``dl_device`` is not supported, or a needed copy is
+            forbidden.
 
         Notes
         -----
-        Extended DLPack controls are delegated when the installed NumPy
-        supports them.  On NumPy versions with the legacy stream-only
-        producer, compatible device and version requests are validated here;
-        ``copy=True`` and permitted read-only copies are implemented before
-        export.  A legacy read-only pinned or managed import may be
-        re-exportable only as CPU storage when copying is permitted.
+        Read-only storage is shared only with a consumer whose
+        ``max_version`` is at least ``(1, 0)``, since older DLPack versions
+        cannot mark it read-only; for other consumers it is copied, or
+        ``BufferError`` is raised when ``copy=False``. Before NumPy 2.1,
+        whose ndarray export accepts only ``stream``, this method makes the
+        copy that ``copy=True``, read-only storage, or a CPU export of
+        pinned or managed storage needs before export. Such a copy is
+        ordinary CPU memory, so copying pinned or managed storage requires
+        ``dl_device=(1, 0)``, and a CPU export of such storage cannot be
+        made with ``copy=False``.
         """
 
         if stream is not None:
@@ -513,7 +512,7 @@ class ElementArray:
             and copy is False
         ):
             raise BufferError(
-                "legacy NumPy cannot guarantee no-copy pinned-host export"
+                "this NumPy version cannot guarantee no-copy pinned-host export"
             )
 
         coefficients = self._coefficients
@@ -539,7 +538,9 @@ class ElementArray:
             and current_device[0] in _DLPACK_CPU_CONVERTIBLE_DEVICE_TYPES
             and device != (1, 0)
         ):
-            raise BufferError("legacy NumPy cannot copy while preserving host device")
+            raise BufferError(
+                "this NumPy version cannot copy while preserving host device"
+            )
         if manual_copy_required:
             coefficients = coefficients.copy()
 
@@ -588,10 +589,8 @@ class ElementArray:
     def __deepcopy__(self, memo: dict[int, Any]) -> ElementArray:
         """Return an independent copy for :func:`copy.deepcopy`.
 
-        Parameters
-        ----------
-        memo : dict
-            Deep-copy memo populated with the newly created wrapper.
+        The copy is stored in ``memo``, so an array that appears several
+        times in a deep-copied container is copied once.
         """
 
         result = self.copy()
@@ -599,28 +598,29 @@ class ElementArray:
         return result
 
     def __reduce__(self) -> tuple[Any, tuple[Any, ...]]:
-        """Return owning reconstruction data for :mod:`pickle`.
+        """Return the data that :mod:`pickle` needs to rebuild this array.
 
-        Unpickling creates fresh coefficient storage and resolves the cached
-        parent Algebra.
+        Unpickling copies the coefficients into new storage and resolves the
+        parent to the cached Algebra or FiniteField.
         """
 
         return (_element_array_from_pickle, (self.algebra, self._coefficients))
 
     def to_numpy(self, *, copy: bool = True) -> np.ndarray[Any, Any]:
-        """Return coefficients as a NumPy array.
+        """Return the coefficients as an ndarray.
 
         Parameters
         ----------
         copy : bool, optional
-            If ``True``, return independent writable storage.  If ``False``,
-            return a metadata-insulating view that shares coefficient data.
+            If ``True``, return a writable, C-contiguous copy. If ``False``,
+            return a view that shares the coefficient data, like
+            :attr:`coefficients`.
 
         Returns
         -------
         numpy.ndarray
-            Coefficients of shape ``batch_shape + coefficient_shape``.  The
-            zero-copy result keeps the source strides and writeability.
+            Coefficients of shape ``batch_shape + coefficient_shape``. A view
+            keeps the strides and writeability of the storage.
 
         Raises
         ------
@@ -633,20 +633,20 @@ class ElementArray:
         return self._coefficients.copy() if copy else self._coefficients.view()
 
     def __getitem__(self, key: Any) -> Element | ElementArray:
-        """Index leading batch axes while retaining complete elements.
+        """Index the batch axes, keeping every element whole.
 
         Parameters
         ----------
         key : object
-            A NumPy-compatible index for batch axes. Complete trailing
-            coefficient axes, including extension polynomial axes, are appended.
+            A NumPy index for the batch axes. The coefficient axes, including
+            the polynomial axis of an extension field, are never indexed.
 
         Returns
         -------
         Element or ElementArray
-            Selecting one complete record returns an owned immutable Element.
-            A result retaining batch axes returns an ElementArray; ordinary
-            basic slicing shares storage and advanced indexing follows NumPy.
+            An Element copy when the key selects one element, and otherwise an
+            ElementArray, which shares storage for basic indexing and is a
+            copy for advanced indexing, as in NumPy.
         """
 
         if self._algebra._ctx is not None:
@@ -662,13 +662,12 @@ class ElementArray:
         return ElementArray._from_coefficients(self.algebra, result)
 
     def __len__(self) -> int:
-        """Return the extent of the first batch axis.
+        """Return the length of the first batch axis.
 
         Raises
         ------
         TypeError
-            If this wrapper contains one scalar record and has empty
-            ``batch_shape``.
+            If ``batch_shape`` is empty.
         """
 
         if not self.batch_shape:
@@ -681,14 +680,13 @@ class ElementArray:
         Yields
         ------
         Element or ElementArray
-            Owned Elements when one record remains, otherwise wrappers over
-            the corresponding leading-axis slices.
+            An Element copy of each element when there is one batch axis, and
+            otherwise an ElementArray view of each slice along the first axis.
 
         Raises
         ------
         TypeError
-            If this wrapper contains one scalar record and has empty
-            ``batch_shape``.
+            If ``batch_shape`` is empty.
         """
 
         if not self.batch_shape:
@@ -697,29 +695,26 @@ class ElementArray:
             yield self[index]
 
     def __setitem__(self, key: Any, value: Any) -> None:
-        """Assign complete elements through leading-axis indexing.
+        """Assign whole elements through the batch axes.
 
         Parameters
         ----------
         key : object
-            A NumPy-compatible index for the leading batch axes.
-        value : coefficient scalar, Element, ElementArray, or array-like
-            Values broadcast by NumPy into the selected records.  A coefficient
-            scalar is embedded in coordinate zero, with other coordinates
-            zero.
+            A NumPy index for the batch axes.
+        value : scalar, Element, ElementArray, or array-like
+            The values to store, broadcast by NumPy rules to the selected
+            elements. A coefficient-field scalar, or over a finite field an
+            ElementArray of field scalars, is stored as the element with that
+            scalar at coordinate zero and zeros elsewhere, and an array-like
+            holds whole elements, with trailing axes ``coefficient_shape``.
 
         Raises
         ------
         ValueError
-            If a fastCD value has another parent, shapes cannot broadcast, or
-            the backing array is read-only.
+            If ``value`` has another parent, does not broadcast to the
+            selection, or the storage is read-only.
         TypeError
-            If coefficients are unsupported.
-
-        Notes
-        -----
-        Assignment mutates the backing ndarray and any storage shared through
-        :meth:`Algebra.asarray`.
+            If ``value`` holds unsupported coefficients.
         """
 
         if self._algebra._ctx is not None:
@@ -743,12 +738,13 @@ class ElementArray:
         self._coefficients[destination_key] = converted
 
     def __bool__(self) -> bool:
-        """Reject ambiguous truth testing.
+        """Reject truth testing, which is ambiguous for an array.
 
         Raises
         ------
         ValueError
-            Always.  Inspect coordinates or use an explicit reduction.
+            Always. Reduce the Boolean array that ``==`` returns, or
+            :attr:`coefficients`, with ``all()`` or ``any()`` instead.
         """
 
         raise ValueError("the truth value of an ElementArray is ambiguous")
@@ -769,12 +765,11 @@ class ElementArray:
         )
 
     def __add__(self, other: Element | ElementArray | _RealScalar) -> ElementArray:
-        """Add elements or an embedded coefficient scalar.
+        """Add elements, or a coefficient-field scalar at coordinate zero.
 
-        Element and ElementArray operands broadcast over leading axes.  A coefficient
-        scalar changes coordinate zero only; nonscalar raw ndarrays are
-        unsupported.  A zero-dimensional ndarray must have a scalar dtype
-        accepted by the parent.
+        Elements and arrays of the same parent broadcast over the batch axes.
+        A zero-dimensional ndarray counts as a scalar when the parent accepts
+        its dtype, and other ndarrays are not accepted.
         """
 
         if self._algebra._ctx is not None:
@@ -791,7 +786,7 @@ class ElementArray:
         )
 
     def __radd__(self, other: Element | _RealScalar) -> ElementArray:
-        """Add this array to an element or embedded coefficient scalar."""
+        """Add this array to an element or a coefficient-field scalar."""
 
         if self._algebra._ctx is not None:
             return cast("ElementArray", _domain_array_operator("__radd__", self, other))
@@ -802,12 +797,11 @@ class ElementArray:
         )
 
     def __sub__(self, other: Element | ElementArray | _RealScalar) -> ElementArray:
-        """Subtract elements or an embedded coefficient scalar.
+        """Subtract elements, or a coefficient-field scalar at coordinate zero.
 
-        Element and ElementArray operands broadcast over leading axes.  A coefficient
-        scalar changes coordinate zero only; nonscalar raw ndarrays are
-        unsupported.  A zero-dimensional ndarray must have a scalar dtype
-        accepted by the parent.
+        Elements and arrays of the same parent broadcast over the batch axes.
+        A zero-dimensional ndarray counts as a scalar when the parent accepts
+        its dtype, and other ndarrays are not accepted.
         """
 
         if self._algebra._ctx is not None:
@@ -824,7 +818,7 @@ class ElementArray:
         )
 
     def __rsub__(self, other: Element | _RealScalar) -> ElementArray:
-        """Subtract this array from an element or embedded coefficient scalar."""
+        """Subtract this array from an element or a coefficient-field scalar."""
 
         if self._algebra._ctx is not None:
             return cast("ElementArray", _domain_array_operator("__rsub__", self, other))
@@ -835,10 +829,13 @@ class ElementArray:
         )
 
     def __mul__(self, other: Element | ElementArray | _RealScalar) -> ElementArray:
-        """Return the pairwise Cayley--Dickson product or real scaling.
+        """Return the Cayley-Dickson products ``self * other``, or scale.
 
-        Leading axes broadcast.  Raw coefficient arrays are not accepted by
-        operators; wrap them first or use :meth:`Algebra.multiply`.
+        Elements and arrays of the same parent broadcast over the batch axes,
+        and each product has the element of ``self`` on the left. A
+        coefficient-field scalar, or over a finite field an ElementArray of
+        field scalars, scales every coordinate. Other ndarrays are not
+        accepted; wrap them first or use :meth:`Algebra.multiply`.
         """
 
         if self._algebra._ctx is not None:
@@ -866,11 +863,7 @@ class ElementArray:
         )
 
     def __rmul__(self, other: Element | _RealScalar) -> ElementArray:
-        """Left-multiply pairwise or scale by a coefficient scalar.
-
-        Operand order is preserved because multiplication is generally
-        noncommutative.
-        """
+        """Return ``other * self``, or scale by a coefficient-field scalar."""
 
         if self._algebra._ctx is not None:
             return cast("ElementArray", _domain_array_operator("__rmul__", self, other))
@@ -883,12 +876,13 @@ class ElementArray:
         )
 
     def __truediv__(self, other: _RealScalar) -> ElementArray:
-        """Divide every coefficient by a nonzero coefficient scalar.
+        """Divide every coordinate by a nonzero coefficient-field scalar.
 
         Parameters
         ----------
-        other : coefficient scalar
-            Coordinate divisor.
+        other : scalar or ElementArray
+            A coefficient-field scalar, or over a finite field also an
+            ElementArray of field scalars, broadcast over the batch axes.
 
         Returns
         -------
@@ -898,15 +892,10 @@ class ElementArray:
         Raises
         ------
         TypeError
-            If ``other`` is not a coefficient scalar.
+            If ``other`` is neither. Division by an element is not defined;
+            multiply by its :meth:`reciprocal` instead.
         ZeroDivisionError
-            If the coefficient divisor is zero.
-
-        Notes
-        -----
-        Division by a complete CD record is not defined. A matching finite
-        field scalar or field-scalar array may be a coefficient divisor. Use
-        :meth:`reciprocal` explicitly for a CD reciprocal when intended.
+            If a divisor is zero.
         """
 
         if self._algebra._ctx is not None:
@@ -924,35 +913,30 @@ class ElementArray:
         )
 
     def __pow__(self, exponent: SupportsIndex, modulus: None = None) -> ElementArray:
-        """Raise each record to the same integer power.
+        """Raise every element to the same integer power.
 
         Parameters
         ----------
         exponent : int
-            Python integer-like exponent.  Negative powers first apply the
-            canonical reciprocal independently to each record.
-        modulus : object, optional
-            Must be omitted; modular exponentiation is undefined.
+            An integer, or an object with ``__index__``. A negative exponent
+            raises the :meth:`reciprocal` of each element to ``-exponent``.
+        modulus : None, optional
+            Must be omitted; modular exponentiation is not defined.
 
         Returns
         -------
         ElementArray
-            Powers in newly allocated storage.  Exponent zero returns the
-            multiplicative identity for every record.
+            Powers in newly allocated storage. Exponent zero gives the
+            multiplicative identity for every element, and exponent two gives
+            :meth:`square`, which may round differently from ``self * self``.
 
         Raises
         ------
         TypeError
-            If ``exponent`` is not integer-like or ``modulus`` is supplied.
+            If ``exponent`` is not an integer or ``modulus`` is given.
         ZeroDivisionError
-            If a negative power encounters zero quadratic norm, including
-            nonzero isotropic records over complex or finite coefficients.
-
-        Notes
-        -----
-        Exponentiation by squaring uses the written multiplication order;
-        ``exponent == 2`` selects the specialized linear-time square kernel.
-        Use ``x ** k``: Python's ``x ^ k`` is bitwise XOR and is unsupported.
+            If the exponent is negative and :meth:`reciprocal` raises it for
+            some element.
         """
 
         if self._algebra._ctx is not None:
@@ -989,7 +973,7 @@ class ElementArray:
         return result
 
     def __abs__(self) -> np.ndarray[Any, np.dtype[np.float64]]:
-        """Return real Euclidean norms; complex/finite parents raise TypeError."""
+        """Return the Euclidean norms, as :meth:`norm` does."""
 
         return self.norm()
 
@@ -1004,10 +988,19 @@ class ElementArray:
     def __eq__(self, other: object) -> bool: ...
 
     def __eq__(self, other: Any) -> Any:
-        """Return exact whole-element equality over broadcast batch axes.
+        """Compare whole elements exactly over the broadcast batch axes.
 
-        The result is a Boolean ndarray of the broadcast batch shape.  A coefficient
-        scalar compares as an element with zero imaginary coordinates.
+        Return a Boolean ndarray of the broadcast batch shape. Elements of
+        the same parent are equal where every coefficient is equal, and a
+        field scalar equals the element that has it at coordinate zero in an
+        algebra over that field; elements of any other parent are unequal
+        everywhere. A coefficient-field scalar operand compares as the
+        element with that scalar at coordinate zero, and exactly: a real
+        scalar is not rounded to float64, and over a finite field an integer
+        is not reduced modulo ``char``. Incompatible batch shapes raise
+        ``ValueError``. Any other operand returns ``NotImplemented``, so an
+        ordinary object compares unequal and a nonscalar ndarray makes NumPy
+        raise ``TypeError``.
         """
 
         if self._algebra._ctx is not None:
@@ -1034,18 +1027,19 @@ class ElementArray:
         return _coordinate_equal(self, other, invert=True)
 
     def conjugate(self) -> ElementArray:
-        """Return standard conjugates for all batch records.
+        """Return the conjugate of every element.
 
         Returns
         -------
         ElementArray
-            Newly allocated records with coordinate zero preserved and every
-            imaginary coordinate negated.
+            New elements with coordinate zero kept and every other coordinate
+            negated.
 
         Notes
         -----
-        The CD involution fixes coefficient scalars, including complex values.
-        It does not apply coefficient complex conjugation or finite-field Frobenius.
+        Only the signs of coordinates change, so complex coefficients are
+        not conjugated and the Frobenius map of a finite field is not
+        applied.
         """
 
         if self._algebra._ctx is not None:
@@ -1054,13 +1048,13 @@ class ElementArray:
         return _unary(self.algebra, self, _core._UNARY_CONJUGATE)
 
     def imag_part(self) -> ElementArray:
-        """Return imaginary parts for all batch records.
+        """Return the imaginary part of every element.
 
         Returns
         -------
         ElementArray
-            Newly allocated records with coordinate zero replaced by zero and
-            all remaining coordinates preserved.
+            New elements with coordinate zero set to zero and the other
+            coordinates kept.
         """
 
         if self._algebra._ctx is not None:
@@ -1069,25 +1063,26 @@ class ElementArray:
         return _unary(self.algebra, self, _core._UNARY_IMAG_PART)
 
     def normalized(self) -> ElementArray:
-        """Normalize every batch element independently.
+        """Divide every element by its Euclidean norm.
 
         Returns
         -------
         ElementArray
-            Newly allocated records divided by their Euclidean norms.
+            The elements ``x / norm(x)`` in newly allocated storage.
 
         Raises
         ------
         TypeError
-            If coefficients are complex or finite; normalization requires R.
+            If the coefficients are not real.
         ZeroDivisionError
-            If any visited record has all coefficients exactly zero.  No
-            near-zero tolerance is applied.
+            If an element has every coefficient exactly zero; no tolerance is
+            applied to small elements.
 
         Notes
         -----
-        Scaled norm accumulation reduces avoidable finite overflow and
-        underflow.  NaN and infinity follow the native IEEE-754 path.
+        The norm uses scaled accumulation, which avoids needless overflow and
+        underflow. An element with a NaN or infinite coefficient does not
+        raise, and its result contains NaN.
         """
 
         if self._algebra._ctx is not None:
@@ -1096,23 +1091,26 @@ class ElementArray:
         return _unary(self.algebra, self, _core._UNARY_NORMALIZE)
 
     def reciprocal(self) -> ElementArray:
-        """Return the canonical reciprocal of each batch record.
+        """Return the reciprocal of every element.
 
         Returns
         -------
         ElementArray
-            Newly allocated values ``conjugate(x) / norm_squared(x)``.
+            New elements ``conjugate(x) / Q(x)``, where ``Q(x)`` is
+            :meth:`quadratic_norm`.
 
         Raises
         ------
         ZeroDivisionError
-            If any record has zero quadratic norm, including nonzero isotropic
-            complex/finite records. No near-zero tolerance is applied.
+            Over R, if an element is zero, and over C and finite fields, if
+            the computed ``Q(x)`` of an element is zero, which happens for
+            some nonzero elements.
 
         Notes
         -----
-        In higher nonassociative algebras this canonical two-sided reciprocal
-        is not a solver for a general left- or right-multiplication equation.
+        Over R the division is scaled, which avoids needless overflow and
+        underflow, so an element such as ``A.scalar(1e-200)``, whose computed
+        ``Q(x)`` underflows to zero, still has a reciprocal.
         """
 
         if self._algebra._ctx is not None:
@@ -1121,18 +1119,19 @@ class ElementArray:
         return _unary(self.algebra, self, _core._UNARY_RECIPROCAL)
 
     def square(self) -> ElementArray:
-        """Square every record with the specialized linear-time kernel.
+        """Square every element with the linear-time square kernel.
 
         Returns
         -------
         ElementArray
-            Newly allocated elementwise squares.
+            Newly allocated squares.
 
         Notes
         -----
-        For ``x = alpha + u``, the kernel evaluates
-        ``x**2 = (alpha**2 - inner(u, u)) + 2*alpha*u``.  This schedule may
-        round differently from general pairwise multiplication.
+        For ``x = alpha + u``, with scalar part ``alpha`` and imaginary part
+        ``u``, the kernel evaluates
+        ``x**2 = (alpha**2 - inner(u, u)) + 2*alpha*u``, which may round
+        differently from ``x * x``.
         """
 
         if self._algebra._ctx is not None:
@@ -1141,31 +1140,36 @@ class ElementArray:
         return _unary(self.algebra, self, _core._UNARY_SQUARE)
 
     def inner(self, other: Any) -> np.ndarray[Any, np.dtype[np.float64]]:
-        """Return pairwise coefficient-bilinear products ``sum_i x_i*y_i``.
+        """Return the coefficient pairing of corresponding elements.
+
+        The pairing of ``x`` and ``y`` is ``sum_i x_i*y_i``: the Euclidean
+        inner product over R, and bilinear, without conjugation, over C.
 
         Parameters
         ----------
         other : Element or ElementArray
-            Same-parent operand.  Leading batch axes are broadcast.
+            An operand of the same parent, broadcast over the batch axes.
 
         Returns
         -------
         numpy.ndarray or ElementArray
-            Real/complex ndarrays over the broadcast batch shape, or a
-            finite-field ElementArray over the matching coefficient parent.
+            One value per pair of elements over the broadcast batch shape: a
+            float64 ndarray over R, a complex128 ndarray over C, and over a
+            finite field an ElementArray whose parent is the coefficient
+            field.
 
         Raises
         ------
         TypeError
             If ``other`` is not an Element or ElementArray.
         ValueError
-            If its parent or leading batch shape is incompatible.
+            If ``other`` has another parent or an incompatible batch shape, or
+            corresponding elements partially overlap in memory.
 
         Notes
         -----
-        The real path uses sequential double arithmetic, without compensation.
-        Complex coefficients are not conjugated; finite accumulation is exact
-        in the coefficient field. Wrap raw inputs with ``algebra.asarray``.
+        Over R the sum is accumulated in order, without compensation or
+        scaling, and over a finite field it is exact.
         """
 
         if self._algebra._ctx is not None:
@@ -1177,20 +1181,10 @@ class ElementArray:
         return _scalar_binary(self.algebra, self, other, _core._SCALAR_INNER)
 
     def norm_squared(self) -> np.ndarray[Any, np.dtype[np.float64]]:
-        """Return the quadratic form of every record over the batch shape.
+        """Return the same values as :meth:`quadratic_norm`.
 
-        Returns
-        -------
-        numpy.ndarray or ElementArray
-            One ``sum_i x_i**2`` in the coefficient field per record:
-            float64 over R, complex128 over C, or a finite-field ElementArray.
-
-        Notes
-        -----
-        This is the same form as ``quadratic_norm()``. Over R it uses scaled
-        accumulation to reduce avoidable overflow and underflow, with
-        IEEE-754 NaN/infinity behavior. Complex and finite
-        forms can vanish on nonzero records and are not Hermitian norms.
+        Over C this is the bilinear ``sum_i x_i**2``, not the Hermitian
+        ``sum_i abs(x_i)**2`` that the name might suggest.
         """
 
         if self._algebra._ctx is not None:
@@ -1202,23 +1196,39 @@ class ElementArray:
         return _scalar_unary(self.algebra, self, _core._SCALAR_NORM_SQUARED)
 
     def quadratic_norm(self) -> Any:
-        """Return the quadratic form ``sum_i x_i**2`` in the coefficient field."""
+        """Return the quadratic form ``Q(x) = sum_i x_i**2`` of every element.
+
+        Returns
+        -------
+        numpy.ndarray or ElementArray
+            One value of ``Q(x)`` per element over the batch shape: a float64
+            ndarray over R, a complex128 ndarray over C, and over a finite
+            field an ElementArray whose parent is the coefficient field.
+
+        Notes
+        -----
+        Over R the sum uses scaled accumulation, which avoids needless
+        overflow and underflow. Over C and finite fields the form can vanish
+        on nonzero elements.
+        """
 
         return self.norm_squared()
 
     def norm(self) -> np.ndarray[Any, np.dtype[np.float64]]:
-        """Return Euclidean norms over the batch shape.
+        """Return the Euclidean norm of every element.
 
         Returns
         -------
         numpy.ndarray
-            One native ``float64`` norm per batch record; this is also the
-            value returned by ``abs(self)``.
+            One float64 norm per element over the batch shape, computed with
+            scaled accumulation, which avoids needless overflow and
+            underflow. ``abs(self)`` returns the same array.
 
         Raises
         ------
         TypeError
-            For complex or finite parents; use ``quadratic_norm()`` there.
+            If the coefficients are not real; use :meth:`quadratic_norm`
+            instead.
         """
 
         if self._algebra._ctx is not None:
@@ -1230,31 +1240,33 @@ class ElementArray:
         return _scalar_unary(self.algebra, self, _core._SCALAR_NORM)
 
     def imag_cross(self, other: Any) -> ElementArray:
-        """Return pairwise alternating products of the imaginary parts.
+        """Return the alternating products of the imaginary parts.
 
         Parameters
         ----------
         other : Element or ElementArray
-            Same-parent operand.  Leading batch axes are broadcast.
+            An operand of the same parent, broadcast over the batch axes.
 
         Returns
         -------
         ElementArray
-            New records equal to ``(X*Y - Y*X)/2``, where ``X`` and ``Y``
-            are the imaginary parts.  Coordinate zero is zero.
+            New elements ``(X*Y - Y*X)/2``, where ``X`` and ``Y`` are the
+            imaginary parts of corresponding elements of ``self`` and
+            ``other``. Coordinate zero is zero.
 
         Raises
         ------
         TypeError
             If ``other`` is not an Element or ElementArray.
         ValueError
-            If its parent or leading batch shape is incompatible.
+            If ``other`` has another parent or an incompatible batch shape, or
+            corresponding elements partially overlap in memory.
 
         Notes
         -----
-        Scalar coordinates are ignored.  At dimension four this matches the
-        ordinary three-dimensional vector cross product under fastCD's basis
-        orientation; higher-dimensional vector identities need not hold.
+        At dimension four this is the three-dimensional vector cross product
+        in the basis ``e_1, e_2, e_3``. At higher dimensions it need not
+        satisfy the identities of that cross product.
         """
 
         if self._algebra._ctx is not None:
@@ -1265,29 +1277,31 @@ class ElementArray:
         return _binary(self.algebra, self, other, _core._BINARY_IMAG_CROSS)
 
     def commutator(self, other: Any) -> ElementArray:
-        """Return pairwise algebra commutators.
+        """Return the commutators ``self*other - other*self``.
 
         Parameters
         ----------
         other : Element or ElementArray
-            Same-parent operand.  Leading batch axes are broadcast.
+            An operand of the same parent, broadcast over the batch axes.
 
         Returns
         -------
         ElementArray
-            New records ``self*other - other*self``.
+            New elements ``x*y - y*x`` for corresponding elements ``x`` of
+            ``self`` and ``y`` of ``other``.
 
         Raises
         ------
         TypeError
             If ``other`` is not an Element or ElementArray.
         ValueError
-            If its parent or leading batch shape is incompatible.
+            If ``other`` has another parent or an incompatible batch shape, or
+            corresponding elements partially overlap in memory.
 
         Notes
         -----
-        The optimized matrix-free alternating-product kernel does not form
-        and subtract two independent complete products.
+        The commutator is computed as twice :meth:`imag_cross`, not from two
+        products, so it may round differently from ``x*y - y*x``.
         """
 
         if self._algebra._ctx is not None:
@@ -1298,29 +1312,32 @@ class ElementArray:
         return _binary(self.algebra, self, other, _core._BINARY_COMMUTATOR)
 
     def anticommutator(self, other: Any) -> ElementArray:
-        """Return pairwise algebra anticommutators.
+        """Return the anticommutators ``self*other + other*self``.
 
         Parameters
         ----------
         other : Element or ElementArray
-            Same-parent operand.  Leading batch axes are broadcast.
+            An operand of the same parent, broadcast over the batch axes.
 
         Returns
         -------
         ElementArray
-            New records ``self*other + other*self``.
+            New elements ``x*y + y*x`` for corresponding elements ``x`` of
+            ``self`` and ``y`` of ``other``.
 
         Raises
         ------
         TypeError
             If ``other`` is not an Element or ElementArray.
         ValueError
-            If its parent or leading batch shape is incompatible.
+            If ``other`` has another parent or an incompatible batch shape, or
+            corresponding elements partially overlap in memory.
 
         Notes
         -----
-        The native kernel uses a linear-time scalar--imaginary identity rather
-        than forming two complete products.
+        The anticommutator is computed with O(N) operations from the scalar
+        and imaginary parts, not from two products, so it may round
+        differently from ``x*y + y*x``.
         """
 
         if self._algebra._ctx is not None:
@@ -1331,29 +1348,26 @@ class ElementArray:
         return _binary(self.algebra, self, other, _core._BINARY_ANTICOMMUTATOR)
 
     def associator(self, y: Any, z: Any) -> ElementArray:
-        """Return pairwise Cayley--Dickson associators.
+        """Return the associators ``(self*y)*z - self*(y*z)``.
 
         Parameters
         ----------
         y, z : Element or ElementArray
-            Same-parent operands.  All leading batch axes are broadcast.
+            Operands of the same parent; all batch axes broadcast together.
 
         Returns
         -------
         ElementArray
-            New records ``(self*y)*z - self*(y*z)``.
+            New elements ``(x*y)*z - x*(y*z)`` for corresponding elements of
+            ``self``, ``y``, and ``z``.
 
         Raises
         ------
         TypeError
-            If either operand is not an Element or ElementArray.
+            If ``y`` or ``z`` is not an Element or ElementArray.
         ValueError
-            If a parent or leading batch shape is incompatible.
-
-        Notes
-        -----
-        The displayed parenthesization is part of the numerical contract once
-        multiplication is nonassociative.  Wrap raw arrays before calling.
+            If an operand has another parent or an incompatible batch shape,
+            or corresponding elements partially overlap in memory.
         """
 
         if self._algebra._ctx is not None:
@@ -1366,21 +1380,19 @@ class ElementArray:
     def __array_ufunc__(
         self, ufunc: Any, method: str, *inputs: Any, **kwargs: Any
     ) -> Any:
-        """Dispatch the intentional NumPy ufunc subset algebraically.
+        """Apply a supported NumPy ufunc with its algebraic meaning.
 
-        Supported ``__call__`` ufuncs are ``add``, ``subtract``, ``true_divide``,
-        ``power``, ``negative``, ``positive``, ``multiply``, ``square``,
-        ``conjugate``, ``absolute``, ``equal``, and ``not_equal``.
-        Multiplication remains Cayley--Dickson multiplication,
-        never coordinatewise multiplication.  Only ``multiply`` accepts
-        ``out=``; it uses :meth:`Algebra.multiply`'s exact-shape,
-        C-contiguous, nonoverlapping output contract.
-
-        Unsupported ufuncs, nonscalar raw ndarray operands, methods such as
-        ``reduce``, and extra keyword options return ``NotImplemented`` and
-        normally cause NumPy to raise ``TypeError``.  Compatible zero-dimensional
-        ndarrays are coefficient scalars. CD conjugation fixes coefficients;
-        ``absolute`` raises TypeError for complex/finite parents, as does abs().
+        The supported ufuncs, called directly, are ``add``, ``subtract``,
+        ``multiply``, ``true_divide``, ``power``, ``negative``, ``positive``,
+        ``square``, ``conjugate``, ``absolute``, ``equal``, and
+        ``not_equal``. Each does what the matching operator or method does,
+        so ``multiply`` is the Cayley-Dickson product, never a coordinatewise
+        product. Only ``multiply`` accepts ``out=``, which follows the rules
+        of :meth:`Algebra.multiply`; with an ndarray ``out`` it returns that
+        ndarray. Any other ufunc, ufunc method such as ``reduce``, keyword
+        option, or operand, such as a nonscalar ndarray, returns
+        ``NotImplemented``, so NumPy raises ``TypeError`` unless another
+        operand handles the call.
         """
 
         if self._algebra._ctx is not None:
@@ -1392,7 +1404,7 @@ class ElementArray:
 
 
 def _element_product(array: ElementArray, left: Any, right: Any) -> ElementArray:
-    """Multiply every record of a real array by one Element of its algebra."""
+    """Multiply every element of a real array by one Element of its algebra."""
 
     shape = array._coefficients.shape
     coefficients = np.empty(shape, dtype=np.float64)
@@ -1404,7 +1416,7 @@ def _element_product(array: ElementArray, left: Any, right: Any) -> ElementArray
 
 
 def _element_array_from_pickle(algebra: Algebra, coefficients: Any) -> ElementArray:
-    """Reconstruct an owning element array during unpickling."""
+    """Rebuild a pickled ElementArray in new storage."""
 
     return algebra.array(coefficients)
 
@@ -1434,11 +1446,12 @@ def _general_operand(algebra: Algebra, value: Any) -> np.ndarray[Any, Any]:
 def _broadcast_coefficients(
     algebra: Algebra, *operands: np.ndarray[Any, Any]
 ) -> tuple[tuple[int, ...], list[np.ndarray[Any, Any]]]:
-    """Broadcast batch axes while preserving the complete coefficient axis.
+    """Broadcast the batch axes of real coefficient arrays.
 
-    The native kernels and NumPy repeat an operand that holds one record, so
-    operands are expanded here only when two different batch shapes must be
-    combined.
+    The last axis of each operand holds the coefficients of one element and
+    never broadcasts. The native kernels and NumPy repeat an operand with no
+    batch axes, so operands are expanded only when two different batch
+    shapes meet.
     """
 
     batch_shape: tuple[int, ...] = ()
@@ -1461,10 +1474,14 @@ def _element_output(
     out: Any | None,
     inputs: tuple[np.ndarray[Any, Any], ...],
 ) -> tuple[np.ndarray[Any, Any], ElementArray]:
-    """Allocate or validate storage for an element-valued result.
+    """Allocate the output of an element-valued operation, or check ``out``.
 
-    Inputs are read-only and may share storage with each other; the native
-    layer rejects only record pairs that partially overlap.
+    ``out``, an ElementArray of ``algebra`` or an ndarray, must have exactly
+    ``full_shape``, native float64 dtype, and writable, aligned, C-contiguous
+    storage that shares no memory with ``inputs``. The inputs themselves may
+    share memory, since the native kernels only read them and reject
+    partially overlapping elements. Return the storage to write and the
+    ElementArray to return.
     """
 
     if out is None:
@@ -1515,9 +1532,9 @@ def _binary(
 ) -> ElementArray:
     """Apply one native binary operation over broadcast coefficient batches.
 
-    ``algorithm`` is a validated multiplication algorithm code from
-    ``_core._algorithm``; it selects the explicit-algorithm multiplication
-    kernel and is meaningful only for ``_core._BINARY_MULTIPLY``.
+    A non-None ``algorithm``, a code from ``_core._algorithm``, replaces
+    ``operation`` with multiplication by that algorithm, so it is passed only
+    with ``_core._BINARY_MULTIPLY``.
     """
 
     operand = _general_operand if allow_array_like else _strict_operand
@@ -1564,10 +1581,13 @@ def _multiply(
     allow_array_like: bool = False,
     algorithm: int | None = None,
 ) -> Any:
-    """Dispatch real scaling or pairwise Cayley--Dickson multiplication.
+    """Scale by a real scalar, or multiply Cayley-Dickson elements.
 
-    ``algorithm`` is a validated code from ``_core._algorithm``; ``None``
-    keeps automatic selection.  Real scaling ignores it.
+    A real scalar on either side scales the other operand, and
+    ``algorithm``, as in :func:`_binary`, applies only to a product, with
+    ``None`` for the automatic choice. Without ``allow_array_like``,
+    operands other than Element, ElementArray, and real scalars give
+    ``NotImplemented``.
     """
 
     if _is_real_scalar(left):
@@ -1650,8 +1670,7 @@ def _coordinate_equal(array: ElementArray, other: Any, *, invert: bool) -> Any:
         if scalar is NotImplemented:
             return NotImplemented
         real = array._coefficients[..., 0]
-        # NumPy's numeric promotion can round large integers or narrow floats,
-        # so object comparison uses Python's exact numeric comparisons
+        # NumPy promotion can round non-float scalars, so compare Python objects
         values = real if isinstance(scalar, float) else real.astype(object)
         comparison = values == scalar
         if array.dimension > 1:

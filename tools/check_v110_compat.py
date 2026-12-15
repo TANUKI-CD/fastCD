@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Compare real public-call results against an installed v1.1.0 baseline.
+"""Compare pyfastcd's real-coefficient results with those of v1.1.0.
 
-Build/install the old tag into a separate --target directory first. The
-check runs both packages in isolated subprocesses using the same interpreter,
-covering constructors, buffers, algorithms, scalar protocols, arrays,
-structural operations, exceptions and pickle reconstruction. It covers the
-calls that v1.1.0 accepts; the domain tests exercise the field selectors.
+--baseline-path and --current-path name directories that each contain an
+installed pyfastcd, the first at v1.1.0; installing the old tag with
+pip install --target gives such a directory. The script runs the same probe
+on each in a fresh subprocess of this interpreter, with the directory as
+PYTHONPATH. At every level from 0 through 10, the probe collects the results
+of the constructors, element and array arithmetic, the derived operations,
+every algorithm, the buffer protocol, hashing, the exceptions of invalid
+constructors, and pickling, using only calls that v1.1.0 accepts.
 
 The comparison follows the compatibility rules of docs/python-api.md. Types,
-parents, dtypes, shapes, strides, writeability, exceptions, hashes and pickles
-must match exactly. Binary64 values may differ by rounding, and the algorithm
-that "auto" selects may differ; both kinds of difference are counted and
-reported without failing the check.
+algebras, dtypes, shapes, strides, writeability, exceptions, hashes, and
+pickles must match exactly. The two permitted differences are counted and
+reported without failing the check: binary64 values that differ by rounding,
+within ROUNDING_TOLERANCE, and a different algorithm chosen by "auto".
 """
 
 from __future__ import annotations
@@ -175,9 +178,9 @@ def probe(path: Path) -> list[object]:
 def binary64_values(result: object) -> tuple[list[object], tuple[float, ...]] | None:
     """Split a binary64 probe result into its exact part and its values.
 
-    Elements, element arrays and ndarrays end with their coefficient bytes in
-    hexadecimal, and a float is tagged ``"float"``. Any other result returns
-    None and is compared exactly.
+    Elements, element arrays, and ndarrays end with their coefficient bytes in
+    hexadecimal, and a float is tagged ``"float"``. Any other result, or one
+    whose dtype is not binary64, gives None.
     """
 
     if not isinstance(result, list) or not result:
@@ -194,8 +197,10 @@ def binary64_values(result: object) -> tuple[list[object], tuple[float, ...]] | 
 def rounding_difference(before: object, after: object) -> float | None:
     """Return the scaled difference of two binary64 results with equal layout.
 
-    The result is None when the two results are not binary64 values of the
-    same kind, parent, shape and layout.
+    The difference is the largest gap between corresponding values divided by
+    one plus the largest magnitude in either result, the scale of
+    ROUNDING_TOLERANCE. It is None unless both results are binary64 values with
+    equal exact parts and equally many values, as split by binary64_values().
     """
 
     old, new = binary64_values(before), binary64_values(after)

@@ -1,3 +1,12 @@
+/*
+ * The real-coefficient interface declared in fastcd.h. Each public function
+ * checks its arguments against the calling contract of fastcd.h before
+ * writing anything, resolves FASTCD_ALGORITHM_AUTO from the tables below, and
+ * calls the unchecked kernels of fastcd_internal.h; operations without a
+ * kernel of their own, such as the norms, the square, and the basis
+ * permutations, are computed here.
+ */
+
 #include <limits.h>
 #include <math.h>
 #include <stdint.h>
@@ -212,13 +221,12 @@ static bool valid_algorithm(FastCDAlgorithm algorithm) {
 }
 
 /*
- * Algorithms selected by FASTCD_ALGORITHM_AUTO for dimension 2^level. The last
- * entry of each table applies to every larger dimension. Single products and
- * batches of two or more products have separate tables, because batches run
- * the two-product SIMD kernels where the build and dimension allow it, and
- * those kernels change the ranking below dimension 32. Both tables come from
- * benchmarks/benchmark.py in batch and single modes and are the only place to
- * edit when a new benchmark run reorders them.
+ * Algorithms selected by FASTCD_ALGORITHM_AUTO for dimension 2^level, the last
+ * entry of each table applying to every larger dimension. Batches of two or
+ * more products have their own table because, in builds with the two-lane
+ * SIMD kernels, they rank the algorithms differently below dimension 32. Both
+ * tables come from benchmarks/benchmark.py, in single and batch modes, and are
+ * what to edit when a new run reorders the algorithms.
  */
 static const FastCDAlgorithm auto_single_by_level[] = {
     FASTCD_ALGORITHM_QUASILINEAR,   /* 1 */
@@ -259,8 +267,7 @@ static FastCDAlgorithm default_algorithm_unchecked(size_t dimension) {
 
 // Return the algorithm that AUTO selects for a batch at a valid dimension
 static FastCDAlgorithm default_batch_algorithm_unchecked(size_t dimension) {
-    // The batch table describes the paired SIMD kernels; without pairing,
-    // batches run the scalar kernels and follow the single-product table
+    // Outside the pairing range of this build, batches use the single table
     if (!FASTCD_HAVE_PAIR || dimension > FASTCD_PAIR_MAX_DIMENSION) {
         return default_algorithm_unchecked(dimension);
     }
@@ -374,9 +381,9 @@ const char* fastcd_status_string(FastCDStatus status) {
         case FASTCD_SUCCESS:
             return "Success";
         case FASTCD_INVALID_DIMENSION:
-            return "Invalid Cayley--Dickson dimension";
+            return "Invalid Cayley-Dickson dimension";
         case FASTCD_INVALID_LEVEL:
-            return "Invalid Cayley--Dickson level";
+            return "Invalid Cayley-Dickson level";
         case FASTCD_INVALID_BASIS_INDEX:
             return "Invalid standard-basis index";
         case FASTCD_INSUFFICIENT_WORKSPACE:
@@ -423,7 +430,7 @@ bool fastcd_valid_dimension(size_t dimension) {
     return dimension != 0 && (dimension & (dimension - 1)) == 0;
 }
 
-// Compute dimension as two to a checked Cayley--Dickson level
+// Compute dimension as two to a checked Cayley-Dickson level
 FastCDStatus fastcd_dimension(size_t level, size_t* dimension) {
     if (dimension == NULL) return FASTCD_NULL_POINTER;
     if (level >= sizeof(size_t) * CHAR_BIT) return FASTCD_INVALID_LEVEL;
@@ -521,12 +528,11 @@ FastCDStatus fastcd_mul_workspace_size(size_t dimension, size_t* length) {
             FASTCD_ALGORITHM_AUTO, length);
 }
 
-/* The fused sums run the direct algorithm through dimension 8 and the
- * quasilinear algorithm above. At dimension 16 the direct sum is faster
- * with the AVX-512 kernel, level with the AVX2 kernel and nearly twice as
- * slow with the portable kernel, so one rule for every kernel uses the
- * quasilinear sum there. The plane tasks of benchmarks/sums.py are the
- * measurement to repeat before editing this rule. */
+/* The cutoff is the same for every fused-sum kernel. At dimension 16 the
+ * direct sum is faster only with the AVX-512 kernel, level with the AVX2
+ * kernel, and nearly twice as slow with the portable kernel, so the
+ * quasilinear sum serves all three there (docs/benchmark.md). The plane tasks
+ * of benchmarks/sums.py are the measurement to repeat before changing it. */
 // Return the algorithm that AUTO selects for a fused sum at a valid dimension
 static FastCDAlgorithm default_sum_algorithm_unchecked(size_t dimension) {
     return dimension <= 8 ? FASTCD_ALGORITHM_DIRECT
@@ -564,7 +570,7 @@ static FastCDStatus sum_workspace_query(size_t dimension, size_t extra,
     FastCDStatus status = validate_element_extent(dimension, &bytes);
 
     if (status != FASTCD_SUCCESS) return status;
-    // The accumulators number fewer than 4 N log2(N) vectors of eight doubles
+    // The kernel scratch stays under 4096 N doubles, so it then fits size_t
     if (dimension > SIZE_MAX / 4096) return FASTCD_SIZE_OVERFLOW;
     if (!checked_size_add(fastcd_fused_sum_workspace(dimension), extra, &result)) {
         return FASTCD_SIZE_OVERFLOW;
@@ -581,9 +587,11 @@ FastCDStatus fastcd_mul_sum_workspace_size(size_t dimension, size_t* length) {
     return sum_workspace_query(dimension, 0, length);
 }
 
-/* The covariance keeps eight partial sums, two parts and a scale for each
- * mean, and the signs of the conjugate. The partial sums reuse 2N doubles
- * of the sum workspace before the fused sum begins. */
+/* Beyond the fused-sum workspace, the covariance keeps the two parts of each
+ * mean, the conjugate's signs, and each sample's scale factors in 7N doubles,
+ * and the eight partial sums of the means in 8N. The partial sums are dead
+ * before the sum begins, so their first 2N doubles may overlap the end of the
+ * sum workspace, and the covariance adds 13N doubles in all. */
 // Return the workspace length required by fastcd_covariance_f64
 FastCDStatus fastcd_covariance_workspace_size(size_t dimension,
         size_t* length) {
@@ -885,7 +893,7 @@ FastCDStatus fastcd_reciprocal_f64(double* out, const double* x,
     return FASTCD_SUCCESS;
 }
 
-/* ---------- Cayley--Dickson multiplication ---------- */
+/* ---------- Cayley-Dickson multiplication ---------- */
 
 // Validate a multiplication call against an already computed workspace size
 static FastCDStatus validate_mul_args(double* out, const double* x,
@@ -964,7 +972,7 @@ FastCDStatus fastcd_square_f64(double* out, const double* x,
     return FASTCD_SUCCESS;
 }
 
-// Compute a strided batch span in double elements
+// Compute a strided batch span in doubles
 static FastCDStatus batch_span(size_t dimension, size_t stride, size_t count,
         size_t* span) {
     size_t offset;
@@ -980,7 +988,7 @@ static FastCDStatus batch_span(size_t dimension, size_t stride, size_t count,
     return FASTCD_SUCCESS;
 }
 
-// Return whether any pair of same-index batch input records partially overlaps
+// Return whether any same-index pair of batch inputs partially overlaps
 static bool batch_records_conflict(const double* x, size_t x_stride,
         const double* y, size_t y_stride, size_t count, size_t element_bytes) {
     for (size_t i = 0; i < count; i++) {
@@ -1045,9 +1053,9 @@ FastCDStatus fastcd_mul_batch_with_algorithm_f64(double* out,
     if (status != FASTCD_SUCCESS) return status;
     status = double_array_bytes(dimension, &element_bytes);
     if (status != FASTCD_SUCCESS) return status;
-    /* Read-only inputs may share storage, as when one input broadcasts a
-     * record or both are windows of one array. Only same-index records that
-     * partially overlap are rejected. */
+    /* The output span must be disjoint from both input spans, while
+     * overlapping input spans are checked element by element against the batch
+     * rule of fastcd.h. */
     if (ranges_overlap(out, out_bytes, x, x_bytes)
             || ranges_overlap(out, out_bytes, y, y_bytes)
             || (ranges_overlap(x, x_bytes, y, y_bytes)
@@ -1079,7 +1087,7 @@ static bool map_overlaps(const double* map, size_t element_bytes,
     return map != NULL && ranges_overlap(map, element_bytes, range, range_bytes);
 }
 
-// Validate a fused sum of records and evaluate it
+// Validate a fused sum of strided elements and evaluate it
 static FastCDStatus mul_sum_records(double* out, const double* x,
         size_t x_stride, const double* y, size_t y_stride, size_t count,
         size_t dimension, const FastCDSumOperandMap* x_map,
@@ -1143,7 +1151,7 @@ static FastCDStatus mul_sum_records(double* out, const double* x,
     return FASTCD_SUCCESS;
 }
 
-// Sum the products of records with an explicitly selected algorithm
+// Sum the products of elements with an explicitly selected algorithm
 FastCDStatus fastcd_mul_sum_with_algorithm_f64(double* out, const double* x,
         size_t x_stride, const double* y, size_t y_stride, size_t count,
         size_t dimension, const FastCDSumMapF64* map, FastCDAlgorithm algorithm,
@@ -1156,7 +1164,7 @@ FastCDStatus fastcd_mul_sum_with_algorithm_f64(double* out, const double* x,
     if (status != FASTCD_SUCCESS) return status;
     if (map != NULL && count != 0 && out != NULL && workspace != NULL
             && workspace->data != NULL) {
-        // The caller's arrays must be disjoint from everything that is written
+        // The map arrays must be disjoint from everything that is written
         const double* const maps[4] = {map->x_shift, map->x_scale, map->y_shift,
             map->y_scale};
         size_t element_bytes;
@@ -1182,7 +1190,7 @@ FastCDStatus fastcd_mul_sum_with_algorithm_f64(double* out, const double* x,
             &x_map, &y_map, algorithm, workspace, required);
 }
 
-// Sum the products of count pairs of records
+// Sum the products of count pairs of elements
 FastCDStatus fastcd_mul_sum_f64(double* out, const double* x, size_t x_stride,
         const double* y, size_t y_stride, size_t count, size_t dimension,
         const FastCDSumMapF64* map, const FastCDWorkspaceF64* workspace) {
@@ -1252,16 +1260,23 @@ FastCDStatus fastcd_mul_sum_planes_f64(double* out, const double* x,
             dimension, FASTCD_ALGORITHM_AUTO, workspace);
 }
 
-/* Largest binary exponent a sample may have before the covariance scales
- * it. Within this range no difference, product or sum of the covariance can
- * leave the range of finite doubles for any count and dimension in use. */
+/* Bound on the binary exponent of a sample's largest varying magnitude:
+ * samples whose exponent lies within +/- this bound are not scaled. Within it
+ * no difference, product, or sum of the covariance can leave the range of
+ * finite doubles for any count and dimension that size_t can express. */
 #define FASTCD_COVARIANCE_EXPONENT 256
 
 /*
- * Choose the power of two by which the covariance scales the varying
- * coordinates of a sample, and write the exponent it must restore.
- * Samples of ordinary magnitude are not scaled.
+ * A sample is scaled only when the largest magnitude among its varying
+ * coordinates has a binary exponent outside +/- FASTCD_COVARIANCE_EXPONENT.
+ * The factors then bring that magnitude toward 1, a constant coordinate
+ * larger than every varying one gets factor 0, which keeps its centered value
+ * zero without overflow, and *exponent receives the exponent by which the
+ * result is scaled back. For a stride of zero, a sample without varying
+ * coordinates, an infinite magnitude, or an exponent within the bound, the
+ * function returns NULL with *exponent 0.
  */
+// Choose the power-of-two factors that scale a sample's coordinates
 static const double* sample_prescale(const double* x, size_t stride, size_t count,
         size_t dimension, double* factors, int* exponent) {
     double first = 0.0;
@@ -1277,7 +1292,7 @@ static const double* sample_prescale(const double* x, size_t stride, size_t coun
         if (magnitude > first) first = magnitude;
     }
     if (isinf(first)) return NULL;
-    // A constant cannot exceed the largest magnitude of the first record
+    // Constants are at most first, so stop comparing once largest reaches it
     for (; p < count && largest < first; p++) {
         const double* record = x + p * stride;
         for (size_t i = 0; i < dimension; i++) {
@@ -1300,7 +1315,7 @@ static const double* sample_prescale(const double* x, size_t stride, size_t coun
     if (e <= FASTCD_COVARIANCE_EXPONENT && e >= -FASTCD_COVARIANCE_EXPONENT) {
         return NULL;
     }
-    // 2^1022 is the largest factor that is a double; smaller samples keep it
+    // Samples below 2^-1023 all get the factor 2^1022
     if (e < -1022) e = -1022;
     *exponent = e;
     // 2^-1024 is subnormal but exact, and ldexp reaches it in two steps
@@ -1313,13 +1328,14 @@ static const double* sample_prescale(const double* x, size_t stride, size_t coun
 }
 
 /*
- * Write the mean of each coordinate of a strided sample in two parts: the
- * first record as the reference, and the mean of the differences from it as
- * the offset. The mean is reference + offset, and the two are kept apart
- * because their sum need not be representable. The differences are added in
- * eight interleaved partial sums, as the kernels add elements. Every
- * coordinate is scaled as in the kernel's operand map.
+ * The mean of each coordinate is kept in two parts, the first element as the
+ * reference and the mean of the differences from it as the offset, because
+ * their sum need not be representable. The differences are added in eight
+ * interleaved partial sums, combined pairwise at the end, and every
+ * coordinate is first multiplied by the sample's factor, as the operand map
+ * of the fused sum will do.
  */
+// Write the reference and offset of the mean of each coordinate of a sample
 static void sample_center(double* restrict reference, double* restrict offset,
         const double* x, size_t stride, size_t count, size_t dimension,
         const double* pre, double* restrict partial) {
@@ -1344,7 +1360,7 @@ static void sample_center(double* restrict reference, double* restrict offset,
     }
 }
 
-// Set out to the covariance of two strided samples of count records
+// Set out to the covariance of two strided samples of count elements
 FastCDStatus fastcd_covariance_f64(double* out, const double* x,
         size_t x_stride, const double* y, size_t y_stride, size_t count,
         size_t dimension, size_t ddof, const FastCDWorkspaceF64* workspace) {
@@ -1400,7 +1416,7 @@ FastCDStatus fastcd_covariance_f64(double* out, const double* x,
                 x, x_bytes, y, y_bytes, NULL, 0);
         if (status != FASTCD_SUCCESS) return status;
     }
-    // The partial sums end where the references, offsets, signs and scales begin
+    // Partial sums end where the means, signs, and scale factors begin
     sum_required = required - 13 * dimension;
     extra = workspace->data + required - 7 * dimension;
     partial = extra - 8 * dimension;

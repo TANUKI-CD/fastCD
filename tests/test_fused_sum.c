@@ -1,7 +1,10 @@
-/* Fused sums of products and the covariance. Operands that are small
- * multiples of 1/8 make every product, partial sum and halving exact, so the
- * sums are compared for equality with the summed products of the reference
- * recursion, for every kernel, layout and algorithm. */
+/* Tests of the fused sums of products and the covariance. The reference sum
+ * adds the products of reference_cd_mul_signed_f64 in long double, and the
+ * sums must match it exactly on operands that make all arithmetic exact and
+ * within a rounding bound on general operands. The kernels compiled into the
+ * test are also compared with one another bit for bit, and the covariance is
+ * compared with a long double evaluation of its definition and with exact
+ * results at extremes. */
 #include <float.h>
 #include <math.h>
 #include <stdint.h>
@@ -26,7 +29,7 @@ static double dyadic(uint64_t* state) {
     return (double)((int)(*state >> 58) - 32) * 0.125;
 }
 
-// Draw a double in (-1, 1) with a full mantissa
+// Draw a double in [-1, 1) with a full mantissa
 static double uniform(uint64_t* state) {
     *state = *state * UINT64_C(6364136223846793005) + 1;
     return (double)(int64_t)(*state >> 11) / 4503599627370496.0 - 1.0;
@@ -42,7 +45,7 @@ static double* make(size_t length) {
     return p;
 }
 
-// Sum the reference products of count records, in long double
+// Sum the reference products of count elements, in long double
 static void reference_sum(double* out, const double* x, size_t x_stride,
         const double* y, size_t y_stride, size_t count, size_t n) {
     long double* total = calloc(n, sizeof(long double));
@@ -82,7 +85,7 @@ static int guards_intact(const Guarded* g) {
     return 1;
 }
 
-// Transpose count records with the given stride into planes pitch apart
+// Transpose count elements with the given stride into planes pitch apart
 static void to_planes(double* planes, size_t pitch, const double* records,
         size_t stride, size_t count, size_t n) {
     for (size_t p = 0; p < count; p++)
@@ -92,8 +95,9 @@ static void to_planes(double* planes, size_t pitch, const double* records,
 static const FastCDAlgorithm sum_algorithms[3] = {FASTCD_ALGORITHM_AUTO,
     FASTCD_ALGORITHM_DIRECT, FASTCD_ALGORITHM_QUASILINEAR};
 
-/* Exact operands: every algorithm, both layouts and every kernel must return
- * exactly the summed reference products. */
+/* Small multiples of 1/8 make every product, partial sum, and halving exact,
+ * so every algorithm must return exactly the reference sum in both layouts,
+ * with varied strides, pitches, and workspace offsets. */
 static int exact_cases(void) {
     static const size_t counts[] = {0, 1, 2, 7, 8, 9, 63, 64, 65, 129, 200};
     uint64_t state = 2026;
@@ -139,10 +143,12 @@ static int exact_cases(void) {
 typedef void (*Kernel)(double* restrict, const FastCDSumJob*, double* restrict);
 
 /*
- * The kernel source instantiated with a vector whose multiply-add rounds the
- * product and the sum separately. This is the arithmetic of the portable
- * kernel on targets without a fused multiply-add instruction; the test's
- * own portable kernel uses fma() wherever the x86 kernels are built.
+ * Plain instantiates the kernel source with a vector of eight doubles whose
+ * multiply-add rounds the product and the sum separately, the arithmetic of
+ * the library's portable kernel on targets without a fused multiply-add
+ * instruction. The test needs it because its own copy of the portable kernel
+ * is compiled with FASTCD_SUM_FORCE_FMA wherever the x86 kernels are built,
+ * and so uses fma().
  */
 typedef struct { double lane[8]; } Plain;
 static Plain plain_zero(void) { Plain r; memset(&r, 0, sizeof r); return r; }
@@ -177,11 +183,13 @@ static void plain_sum(double* restrict out, const FastCDSumJob* job,
 #define FS_LANES(v, d) plain_store(d, v)
 #include "fused_sum_impl.h"
 
-/* Inexact operands: the result is within a rounding bound of the reference.
- * The kernels with a fused multiply-add return the same bits in both
- * layouts, the public functions return the bits of the fused or of the
- * separately rounded model, whichever the library runs here, and that
- * second model is itself within the bound. */
+/* Inexact operands, compared with a rounding bound of 64 DBL_EPSILON
+ * sum_p ||x_p|| ||y_p||. Every kernel compiled into the test that the
+ * processor supports must return the bits of the portable kernel in both
+ * layouts, and that result must lie within the bound of the reference. Plain
+ * must lie within the bound too and agree across layouts, and the public
+ * functions must return, in both layouts, the bits of one of the two models,
+ * whichever the library runs. */
 static int rounded_cases(void) {
     Kernel kernels[3] = {fastcd_fused_sum_portable, NULL, NULL};
     int available = 1;
@@ -281,8 +289,11 @@ static int rounded_cases(void) {
     return 1;
 }
 
-/* Maps and broadcasting: a mapped sum equals the sum of records mapped
- * beforehand, bit for bit, and a zero stride repeats one record. */
+/* A map subtracts a shift from each coordinate of an operand and then
+ * multiplies it by a scale, and a mapped sum must equal, bit for bit, the sum
+ * of elements mapped beforehand, with some of the shifts and scales omitted.
+ * A zero stride must repeat one element, and both operands may be the same
+ * array. */
 static int map_cases(void) {
     uint64_t state = 5;
 
@@ -409,9 +420,12 @@ static int covariance_cases(void) {
     return 1;
 }
 
-/* Covariances whose means or magnitudes defeat a direct evaluation: a
- * translation by an exactly representable amount, and samples near the
- * limits of the exponent range. Each result is exact. */
+/* Covariances whose means or magnitudes defeat a direct evaluation: samples
+ * translated by up to 2^53, samples near the limits of the exponent range,
+ * scaled quaternion samples, small differences beside a large or constant
+ * coordinate, a one-ulp difference, and a sample of one element. Every result
+ * is checked exactly, except that a variance whose squares underflow may be 0
+ * or 2^-1074. */
 static int covariance_extremes(void) {
     double data[4096];
     double out[4];
@@ -454,7 +468,7 @@ static int covariance_extremes(void) {
         CHECK(out[0] == 0x1p-89);
     }
     {
-        // Quaternion samples at 2^600: imaginary coordinates and the conjugate
+        // Quaternions scaled by 2^600 and 2^-300 scale the covariance by 2^300
         double x[8] = {1, 2, 3, 4, -1, -2, -3, -4}, y[8] = {4, 3, 2, 1, -4, -3, -2, -1};
         double want[4];
         CHECK(fastcd_covariance_f64(want, x, 4, y, 4, 2, 4, 0, &w) == FASTCD_SUCCESS);
@@ -476,7 +490,7 @@ static int covariance_extremes(void) {
         CHECK(out[0] == 0.0 && out[1] == 0x1p-51);
     }
     {
-        // Scaling the tiny differences up must not overflow a constant coordinate
+        // Scaling up tiny differences must not overflow a constant coordinate
         double x[66 * 5] = {0}, y[66 * 5] = {0};
         for (size_t p = 0; p < 66; p++) {
             const double sign = p % 2 == 0 ? 1.0 : -1.0;
@@ -493,7 +507,7 @@ static int covariance_extremes(void) {
         for (size_t i = 0; i < 4; i++) CHECK(out[i] == 0.0);
     }
     {
-        // A difference of one ulp in the last record still counts
+        // A difference of one ulp in the last element still counts
         const double a = 0x1.0000000000001p600, t = 0x1p-600;
         const double x[8] = {a, t, a, -t, a, t, 0x1p600, -t};
         const double y[8] = {0, 0, 0, 0, 0x1p-548, 0, -0x1p-548, 0};
@@ -501,7 +515,7 @@ static int covariance_extremes(void) {
         CHECK(out[0] == 0.25 && out[1] == 0.0);
     }
     {
-        // A single record has zero population covariance
+        // A single element has zero population covariance
         const double x[2] = {3.0, 5.0};
         CHECK(fastcd_covariance_f64(out, x, 2, x, 2, 1, 2, 0, &w) == FASTCD_SUCCESS);
         CHECK(out[0] == 0.0 && out[1] == 0.0);
@@ -509,7 +523,7 @@ static int covariance_extremes(void) {
     return 1;
 }
 
-// Check the argument validation of the sums
+// Check the argument validation of the sums and the covariance
 static int contract_cases(void) {
     double x[64], y[64], out[8], small[4];
     double* data = make(4096);
@@ -577,6 +591,7 @@ static int contract_cases(void) {
     return 1;
 }
 
+// Run the fused-sum and covariance tests
 int main(void) {
     if (!exact_cases() || !rounded_cases() || !map_cases() || !covariance_cases()
             || !covariance_extremes() || !contract_cases()) {

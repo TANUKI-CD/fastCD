@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """Check the stability studies and the tables shown in docs/stability.md.
 
-For every benchmark-results/stability-*/ directory with a SHA256SUMS file:
+For every benchmark-results/stability-*/ directory with a SHA256SUMS file,
+the script checks two things:
 
-- every published file matches its recorded SHA-256, and every file present is
-  recorded; files under raw/ may be absent, since they are not distributed;
-- when the git history contains the measured commit, its src/ and include/
-  files are exactly the ones recorded in study.json, with the same hashes.
-  Differences between the working tree and the measured commit are reported
-  but are not failures.
+- Every file listed in SHA256SUMS matches its SHA-256, and every file present
+  is listed. Files under raw/ are not distributed, so they may be absent.
+- If the local git history contains the measured commit, the src/ and
+  include/ files of that commit are exactly those recorded in study.json,
+  with the same hashes. Files of the working tree that differ from the
+  measured commit are reported, but they are not failures.
 
-The delimited tables of docs/stability.md must equal the tables of the newest
-study. With --full, the raw files must be present and match as well, and the
-tables are regenerated from the raw results (this needs NumPy). The default
-mode uses only the standard library. Nothing is ever written.
+It also checks that each table that docs/stability.md delimits with BEGIN and
+END markers equals the corresponding table of the newest study, the last
+directory in name order. With --full, the raw files must be present and match
+as well, and every table is regenerated from them, which needs NumPy;
+otherwise the script uses only the standard library. It never writes a file.
 """
 
 from __future__ import annotations

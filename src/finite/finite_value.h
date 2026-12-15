@@ -1,14 +1,19 @@
-/* Register-value specialization of the exact CD bilinear schedule. The
- * arithmetic backend supplies Word and Context, and the value operations VADD,
- * VSUB, VMUL, VDIFF, VHALF and VNORMALIZE use the local ctx pointer. Nothing
- * here assumes a field representation, modulus or instruction set.
+/* Value-level multiplication schedules shared by every finite-field backend:
+ * the quasilinear product cd(), and loop(), which multiplies operands of 2n
+ * values by combining cd() with an XOR convolution. Before including this
+ * file, a backend defines FASTCD_FF_NAME, Context, and Word, a value that
+ * holds one residue modulo p or a vector of them in the backend's encoding,
+ * and it defines the value operations VZERO, VADD, VSUB, VMUL,
+ * VDIFF (a*b - c*d), VHALF, and VNORMALIZE as macros that use a local pointer
+ * ctx. Nothing here depends on the encoding, the modulus, or the instruction
+ * set.
  *
- * As in src/quasilinear_impl.h, the nonrecursive map and the recursive calls
- * are separate stages, values live in scalar registers or independent SIMD
- * lanes, and only the transformed operand planes occupy recursive scratch.
- * Index zero of each alternating input plane is ignored, and the pair unit iota
- * satisfies iota^2 = -1 and is fixed by the CD involution. The template has no
- * include guard. */
+ * The quasilinear schedule is that of docs/mathematics.md. Its kernel C_k
+ * takes coefficients a + iota b in F_p[iota]/(iota^2 + 1), each operand held
+ * as two planes of values, one for the parts a and one for the parts b. Since
+ * iota stays formal, the schedule needs no square root of -1 modulo p, and its
+ * only operations are addition, subtraction, multiplication, and halving,
+ * the last exact because p is odd. */
 
 // Direct recursion built from the same value operations
 #include "direct_value.h"
@@ -28,17 +33,17 @@ static inline FASTCD_FF_ALWAYS_INLINE FASTCD_FF_NAME(ValueNonrecursive)
     return r;
 }
 
-// Evaluate the pair alternating product on n coefficient values
+/* Index 0 of an input plane is never read, since C_k takes imaginary
+ * elements, and that lets cd() pass the halves of x and y unchanged. Index 0
+ * of each output plane is set to zero. */
+// Evaluate the kernel C_k of dimension n = 2^k on coefficient planes
 static FASTCD_FF_UNUSED void FASTCD_FF_NAME(pair_cross)(Word* restrict real,
         Word* restrict imag, const Word* xr, const Word* xi, const Word* yr,
         const Word* yi, size_t n, Word* restrict workspace,
         const Context* restrict ctx) {
-    /* The two recursive calls share scratch and fill the lower and upper output
-     * halves. Reconstruction needs only addition, subtraction and halving, so
-     * it works whether or not -1 is a square in the field. */
     size_t h = n / 2;
-    // The alternating product vanishes at dimensions one and two, and dimension
-    // four needs only the nonrecursive map because both recursive calls vanish
+    // C_k vanishes at dimensions 1 and 2, and at dimension 4 both recursive
+    // calls vanish, leaving only the nonrecursive map below
     if (n <= 2) {
         for (size_t i = 0; i < n; i++) real[i] = imag[i] = VZERO;
         return;
@@ -51,7 +56,7 @@ static FASTCD_FF_UNUSED void FASTCD_FF_NAME(pair_cross)(Word* restrict real,
         Word* bi = br + h;
         Word* child = bi + h;
         ar[0] = ai[0] = br[0] = bi[0] = VZERO;
-        // Z_plus = Alt(u+iota*s, v+iota*t), with zero scalar input entries
+        // Z_plus = C(u + iota s, v + iota t), with zero scalar input entries
         for (size_t i = 1; i < h; i++) {
             ar[i] = VSUB(xr[i], xi[h + i]);
             ai[i] = VADD(xi[i], xr[h + i]);
@@ -69,18 +74,19 @@ static FASTCD_FF_UNUSED void FASTCD_FF_NAME(pair_cross)(Word* restrict real,
         FASTCD_FF_NAME(pair_cross)(real + h, imag + h, ar, ai, br, bi, h, child, ctx);
     } else
         for (size_t i = 0; i < n; i++) real[i] = imag[i] = VZERO;
-    /* Extract gamma, delta and their component sums for the three B maps. With
-     * p = B(real), q = B(imag) and w = B(real+imag), the pair result is
-     * (p-q) + iota*((w-p)-q), including the scalar pairing accumulator, so no
-     * separate pass reconstructs scalar products. */
+    /* The nonrecursive map B over coefficients a + iota b comes from three
+     * evaluations over the field by the three-product formula: with p, q, and
+     * w its values on the parts a, the parts b, and the sums a + b, it is
+     * (p - q) + iota ((w - p) - q). gp, gq, and gw hold the part a, the part
+     * b, and the sum of gamma, and dp, dq, and dw those of delta. The scalar
+     * output is a sum over the coordinates, so its three evaluations
+     * accumulate in ap, aq, and aw and are combined once, after the loop. */
     Word gp = xr[h], gq = xi[h], dp = yr[h], dq = yi[h];
     Word gw = VADD(gp, gq), dw = VADD(dp, dq);
     Word ap = VZERO, aq = VZERO, aw = VZERO;
     for (size_t i = 1; i < h; i++) {
         Word ur = xr[i], ui = xi[i], vr = yr[i], vi = yi[i];
         Word sr = xr[h + i], si = xi[h + i], tr = yr[h + i], ti = yi[h + i];
-        // Recover B over the pair algebra from B(real), B(imag) and B(sum),
-        // accumulating the scalar pairings before the central coordinate
         FASTCD_FF_NAME(ValueNonrecursive)
         p = FASTCD_FF_NAME(vnonrecursive)(ur, vr, sr, tr, gp, dp, ctx);
         FASTCD_FF_NAME(ValueNonrecursive)
@@ -94,10 +100,10 @@ static FASTCD_FF_UNUSED void FASTCD_FF_NAME(pair_cross)(Word* restrict real,
         Word fr = VSUB(p.first, q.first), fi = VSUB(VSUB(w.first, p.first), q.first);
         Word gr = VSUB(p.second, q.second),
              gi = VSUB(VSUB(w.second, p.second), q.second);
-        /* The lower half adds (Z_plus+Z_minus)/2 and the upper half adds
-         * iota*(Z_plus-Z_minus)/2, with iota*(a+iota*b) = -b+iota*a. VHALF acts
-         * in the odd-characteristic field, including the Montgomery or packed
-         * encodings supplied by the backend. */
+        /* With Z_plus in the lower and Z_minus in the upper halves of the
+         * output, the lower half becomes f + (Z_plus + Z_minus)/2 and the
+         * upper half g + iota (Z_plus - Z_minus)/2, where
+         * iota (a + iota b) = -b + iota a. */
         Word pr = real[i], pi = imag[i], mr = real[h + i], mi = imag[h + i];
         real[i] = VADD(fr, VHALF(VADD(pr, mr)));
         imag[i] = VADD(fi, VHALF(VADD(pi, mi)));
@@ -109,7 +115,7 @@ static FASTCD_FF_UNUSED void FASTCD_FF_NAME(pair_cross)(Word* restrict real,
     imag[h] = VSUB(VSUB(aw, ap), aq);
 }
 
-// Evaluate the coefficient-field root, then restore the scalar and imaginary terms
+// Multiply two elements of dimension n by the quasilinear schedule
 static FASTCD_FF_UNUSED void FASTCD_FF_NAME(cd)(Word* restrict out, const Word* x,
         const Word* y, size_t n, Word* restrict workspace,
         const Context* restrict ctx) {
@@ -121,9 +127,11 @@ static FASTCD_FF_UNUSED void FASTCD_FF_NAME(cd)(Word* restrict out, const Word* 
     }
 #endif
     size_t h = n / 2;
-    /* One pair call gives both output halves of the root. Below dimension 8
-     * its result would be zero, so the halves are cleared and only the root
-     * reconstruction remains. */
+    /* At the one-call root, one kernel call on the halves of x and y computes
+     * Z = C(u + iota s, v + iota t) one level down, leaving Re_C(Z) in the
+     * lower and Im_C(Z) in the upper half of out, and the loop below forms
+     * X cross Y = (Re_C(Z) + f, lambda + g - Im_C(Z)). Below dimension 8 the
+     * kernel is zero, so out is cleared instead. */
     if (n >= 8)
         FASTCD_FF_NAME(pair_cross)(out, out + h, x, x + h, y, y + h, h, workspace, ctx);
     else
@@ -140,9 +148,9 @@ static FASTCD_FF_UNUSED void FASTCD_FF_NAME(cd)(Word* restrict out, const Word* 
         }
         out[h] = sum;
     }
-    /* Complete xy = (alpha*beta-<X,Y>) + alpha*Y+beta*X + X cross Y. Every
-     * input coefficient stays live until reconstruction ends, so callers provide
-     * a disjoint output. */
+    /* Complete the product by the splitting
+     * xy = (alpha beta - <X, Y>) + alpha Y + beta X + X cross Y, with
+     * alpha = x[0] and beta = y[0]. */
     Word dot = VMUL(x[0], y[0]);
     for (size_t i = 1; i < n; i++) {
         dot = VSUB(dot, VMUL(x[i], y[i]));
@@ -151,7 +159,7 @@ static FASTCD_FF_UNUSED void FASTCD_FF_NAME(cd)(Word* restrict out, const Word* 
     out[0] = dot;
 }
 
-// Apply the private loop component's unnormalized Walsh--Hadamard transform
+// Apply the unnormalized Walsh-Hadamard transform of length n in place
 static FASTCD_FF_UNUSED void FASTCD_FF_NAME(hadamard)(
         Word* a, size_t n, const Context* restrict ctx) {
     (void)ctx;
@@ -190,12 +198,18 @@ static FASTCD_FF_UNUSED void FASTCD_FF_NAME(hadamard)(
             }
 }
 
-// Combine Hadamard and signed CD components for the private loop schedule
+/* Each operand is a pair of halves of n values, x = (x0, x1) and
+ * y = (y0, y1). The sums x0 + x1 and y0 + y1 are multiplied by the unsigned
+ * XOR convolution, which adds the product of values i and j of the two
+ * factors into value i XOR j of the result. It is computed with three
+ * Walsh-Hadamard transforms and VNORMALIZE, which must multiply by 1/n. The
+ * differences x0 - x1 and y0 - y1 are multiplied by cd(), and the output
+ * halves are half the sum and half the difference of the two products. The
+ * workspace holds five arrays of n values, followed by the scratch of cd(). */
+// Multiply in the loop schedule, on operands of 2n values
 static FASTCD_FF_UNUSED void FASTCD_FF_NAME(loop)(Word* restrict out, const Word* x,
         const Word* y, size_t n, Word* restrict workspace,
         const Context* restrict ctx) {
-    // Public products call cd above, not this loop component, whose buffers and
-    // normalizations belong to another wrapper
     Word* c = workspace;
     Word* u = c + n;
     Word* cp = u + n;

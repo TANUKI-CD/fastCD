@@ -1,9 +1,17 @@
-"""Time Cariow–Cariowa products of the baseline and the measured build in pairs.
+"""Time Cariow-Cariowa products of the baseline and the measured build.
 
-Quasilinear and direct products are timed in the same blocks. Direct
-arithmetic is identical in both builds, so its ratio is the control for noise
-between builds. Quasilinear arithmetic differs between the baseline and the
-measured build, so its ratio is reported in the CSV but is not a control.
+In a stability study the measured build combines the block totals of long
+Cariow-Cariowa correction sums by balanced accumulation, and this script
+measures what that costs. For each dimension, separately for the SIMD builds
+and for the scalar builds, every timing block times Cariow-Cariowa,
+quasilinear, and direct products, single and batched, with both builds. The
+first build follows the pattern baseline, measured, measured, baseline over
+four blocks, and the six tasks rotate by one position per block, so with a
+multiple of twelve blocks every task position sees both build orders.
+
+Direct arithmetic is identical in both builds, so its measured/baseline ratio
+is the control for noise between builds. Quasilinear arithmetic differs
+between the builds, so its ratio is reported in the CSV but is not a control.
 """
 
 from __future__ import annotations
@@ -40,10 +48,11 @@ def summarize(values: dict[tuple[str, str, str], list[float]], mode: str, algori
 
 
 def render(result: dict[str, Any]) -> str:
-    """Markdown table of Cariow–Cariowa ratios with the direct control."""
+    """Markdown table of Cariow-Cariowa ratios with the direct control."""
     if not result["completed"]:
-        raise ValueError("Cariow–Cariowa timings did not finish; refusing a partial table")
+        raise ValueError("Cariow-Cariowa timings did not finish; refusing a partial table")
     rows = {(r["backend"], r["mode"], r["dimension"], r["algorithm"]): r for r in result["summary"]}
+    # The en dash matches the archived tables, which --full re-renders exactly
     lines = [f"Cariow–Cariowa products, {result['blocks']} paired blocks pinned to logical CPU "
              f"{', '.join(map(str, result['affinity']))}. The baseline and measured columns are the "
              "builds of the baseline and measured commits; times are medians in ns per product, and "

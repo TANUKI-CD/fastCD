@@ -1,7 +1,12 @@
-"""Measure and draw the accuracy and speed charts of the measured build.
+"""Draw the accuracy and speed charts of the measured build.
 
-Matplotlib is needed only for this experiment tool. Timings come from the
-native C benchmark runners; plotting and corpus input/output are not timed.
+The accuracy charts plot the median relative errors that stability.py
+recorded (--accuracy), and the speed charts plot throughputs timed with the
+native benchmark runners of the measured build (--build-dir). The option
+--measure times the products and then draws the charts, --measure-only only
+times them, and without either option the charts are drawn from the timings
+of an earlier run. Plotting and corpus input and output are not timed, and
+Matplotlib is needed only for drawing.
 """
 
 from __future__ import annotations
@@ -25,7 +30,7 @@ from typing import Any
 from stability_timing import corpus, invoke, library_file, quantile, real_task
 
 ALGORITHMS = ("quasilinear", "direct")
-LABELS = {"quasilinear": "Quasilinear", "direct": "Direct", "cariow_cariowa": "Cariow–Cariowa"}
+LABELS = {"quasilinear": "Quasilinear", "direct": "Direct", "cariow_cariowa": "Cariow-Cariowa"}
 COLORS = {"quasilinear": "#0072B2", "direct": "#D55E00", "cariow_cariowa": "#009E73"}
 MARKERS = {"quasilinear": "o", "direct": "s", "cariow_cariowa": "^"}
 
@@ -35,7 +40,7 @@ def sha256(path: Path) -> str:
 
 
 def relative(path: Path, base: Path) -> str:
-    """Path of a recorded file relative to the chart directory, when possible."""
+    """Path of a recorded file relative to the chart directory, if possible."""
     try:
         return path.resolve().relative_to(base.resolve()).as_posix()
     except ValueError:
@@ -112,7 +117,11 @@ def checked_build(directory: Path, source_root: Path) -> dict[str, Any]:
 
 def complex_observation(directory: Path, path: Path, n: int, trials: int,
                         minimum_ms: float) -> tuple[dict[tuple[str, str], float], dict[str, Any]]:
-    """Balance all four algorithm/mode task positions within each native run."""
+    """Run the complex runner once and return each task's median ns/product.
+
+    The run has one block for each of the four algorithm and mode tasks, so
+    every task takes every position once.
+    """
     raw = invoke([
         str(directory / "fastcd_domains_benchmark"), "--corpus", str(path),
         "--dimension", str(n), "--trials", str(trials), "--mode", "both",
@@ -127,7 +136,11 @@ def complex_observation(directory: Path, path: Path, n: int, trials: int,
 
 
 def measure(args: argparse.Namespace, accuracy: dict[str, Any] | None) -> dict[str, Any]:
-    """Run one complete fresh campaign with matched dimensions and inputs."""
+    """Time the products of the speed charts and write plot-timings.json.
+
+    The timed library must be the one the accuracy study measured or, with
+    --measure-only, the one that --expected-library-sha256 names.
+    """
     build = checked_build(args.build_dir, args.source)
     library = library_file(args.build_dir)
     expected = accuracy["modified_library"]["sha256"] if accuracy else args.expected_library_sha256
@@ -384,7 +397,7 @@ def main() -> None:
         if len(algorithms) != len(set(algorithms)):
             parser.error("algorithm lists must not contain duplicates")
     if "cariow_cariowa" in args.real_algorithms and args.real_max > 1024:
-        parser.error("Cariow–Cariowa supports real dimensions only through 1024")
+        parser.error("Cariow-Cariowa supports real dimensions only through 1024")
     args.output.mkdir(parents=True, exist_ok=True)
     args.raw = args.raw or args.output
     args.raw.mkdir(parents=True, exist_ok=True)

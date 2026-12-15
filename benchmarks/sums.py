@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Benchmark fused sums of products against a batch of products and dgemm.
 
-Every task computes the sum of the products of each sample of ``count``
-real-coefficient elements: a batch of products followed by a sum, the fused
-sum of records, the fused sum of coordinate planes with the direct and with
-the quasilinear algorithm, and, when ``--blas`` names a BLAS library, the
-matrix of real cross moments by one ``dgemm`` followed by its contraction
-with the basis signs.
+For each dimension and sample size ``count``, a cell, the script runs the C
+runner fastcd_sums_benchmark once. Every task of the runner computes the sum
+of the products of each sample of ``count`` real-coefficient elements: a
+batch of products followed by a sum; the fused sum of the elements as stored;
+the fused sum of coordinate planes, which hold one coordinate of every
+element of a sample together, with the direct and with the quasilinear
+algorithm; and, when ``--blas`` names a BLAS library, the matrix of real
+cross moments by one ``dgemm`` followed by its contraction with the basis
+signs.
 
-The default protocol uses 8,192 deterministic elements in samples of 1,024,
-60 balanced blocks, two warmup passes and at least 20 ms per observation.
-Each block runs at its own stack offset within one runner process. The first
-sample of every cell is verified against a long double evaluation, and all
-samples for agreement between the tasks, outside timing.
+By default a cell has 8,192 elements in samples of 1,024 and 60 balanced
+blocks, with two warmup passes per task and at least 20 ms per observation.
+The runner times all blocks in one process, each at its own stack offset,
+and outside timing it verifies the first sample of every cell against a long
+double evaluation and checks that all tasks agree on every sample.
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ import numpy as np
 
 try:
     from . import benchmark as real_benchmark
-except ImportError:  # Support direct execution from this directory.
+except ImportError:  # Support direct execution from this directory
     import benchmark as real_benchmark
 
 TASKS = ("products", "records", "planes_direct", "planes_quasilinear", "dgemm")
@@ -45,7 +48,11 @@ RATIOS = (
 
 
 def corpus(path: Path, n: int, trials: int, seed: int) -> dict[str, Any]:
-    """Write the x records then the y records, with a bound manifest."""
+    """Write the x elements then the y elements, with a manifest of both.
+
+    An existing corpus with a manifest is reused when the two agree with each
+    other and with this configuration; otherwise ValueError is raised.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     entropy = [seed, n, trials]
     config = {
@@ -114,7 +121,7 @@ def _ratio(ratios: dict[str, Any], name: str) -> str:
     if name not in ratios:
         return ""
     lo, hi = ratios[name]["ci95"]
-    return f"{ratios[name]['geometric_mean']:.2f} ({lo:.2f}–{hi:.2f})"
+    return f"{ratios[name]['geometric_mean']:.2f} ({lo:.2f}-{hi:.2f})"
 
 
 def report(path: Path, document: dict[str, Any]) -> None:

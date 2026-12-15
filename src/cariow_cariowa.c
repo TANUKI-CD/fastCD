@@ -14,40 +14,38 @@
 #endif
 
 /*
- * Cariow--Cariowa multiplication for dimensions 1 through 1024.
+ * Cariow-Cariowa multiplication of real elements of dimension 1 through 1024,
+ * single and in batches, and the choice among its kernels.
  *
- * With H the unnormalized Walsh--Hadamard transform, the unsigned XOR
- * convolution c_k = sum_i x_i y_(i xor k) equals N^-1 H((Hx) o (Hy)). The
- * basis signs satisfy e_i e_j = sigma_N(i,j) e_(i xor j). With epsilon_0 = -1,
- * epsilon_k = 1 otherwise and M_k = {i : epsilon_k sigma_N(i,i xor k) < 0},
- * the product coordinates are z_k = epsilon_k (c_k - 2 sum_{i in M_k}
- * x_i y_(i xor k)). For N >= 2, |M_0| = 1 and |M_k| = N/2 - 1 for k != 0, so
- * the N transform-domain products and the correction products total
- * N(N-1)/2 + 2 general multiplications, excluding fixed power-of-two
- * scalings.
+ * The method first computes the unsigned XOR convolution
+ * c_k = sum_i x_i y_(i xor k) as c = H((Hx) odot (Hy)) / N, where H is the
+ * unnormalized Walsh-Hadamard transform, H[r, s] = (-1)^(r . s) with the
+ * bitwise dot product taken modulo 2, and odot is the coordinatewise product.
+ * Coordinate k of the product is
+ * z_k = sum_i sigma_N(i, i xor k) x_i y_(i xor k), so it differs from c_k
+ * only in the terms of sign -1. For k > 0 these are the terms with i in
+ * M_k = {i : sigma_N(i, i xor k) = -1}, so that z_k = c_k - 2 S_k with
+ * S_k = sum_(i in M_k) x_i y_(i xor k). For k = 0 every term except i = 0
+ * has sign -1, so the kernels take M_0 = {0} instead and compute
+ * z_0 = -(c_0 - 2 S_0), with one correction product in place of N - 1.
  *
- * Through FASTCD_CC_LEAF (64 by default) the correction pattern is built into
- * generated straight-line code with no runtime sign or mask evaluation and no
- * caller-provided scratch. Above it the same operations run as loops over
- * generated sign-correction tables (cariow_cariowa_impl.h) with 2N scratch
- * coefficients. Fixed groups of mask words use bounded interleaved chains, and
- * a balanced tree combines their totals. The unrolled form grows with N^2 and
- * would be about 13 MB of code at dimension 1024. The algorithm is not
- * recommended above 64, because quasilinear is faster in the recorded
- * benchmarks and this implementation does not vectorize the gathered sign
- * corrections within a product (see docs/benchmark.md).
+ * Through FASTCD_CC_LEAF (64 by default), products run generated
+ * straight-line kernels with every M_k fixed in the code. Above it, where
+ * unrolled code would grow with N^2, the table-driven kernel of
+ * cariow_cariowa_impl.h computes the same stages in loops, reading M_k from
+ * generated bit masks and adding the terms of S_k in interleaved chains
+ * rather than one, so FASTCD_CC_LEAF can change the last bits of a result.
  *
- * A single product runs the scalar kernel. Unlike the direct and quasilinear
- * schedules, the sign corrections cannot share SIMD lanes within one product,
- * because adjacent outputs need different subsets of the terms with about one
- * quarter in common, so only batches of two or more products use the paired
- * kernel. The optional FASTCD_CC_DOUBLING=1 build evaluates products at
- * dimensions 16 through 64 as the four half-dimensional products of one
- * Cayley--Dickson doubling step, two per SIMD lane. That build keeps
- * N(N-1)/2 - N/2 + 8 multiplications but roughly doubles the Walsh--Hadamard
- * additions, so it is a different arithmetic schedule from the paper's
- * fixed-dimension procedure and is off by default. Single products and
- * batches agree bitwise in either configuration.
+ * In builds with the two-lane SIMD type, batches of two or more products at
+ * dimensions 16 through FASTCD_PAIR_MAX_DIMENSION evaluate two products at a
+ * time, one per lane, with the same arithmetic in each lane as a single
+ * product. Single products run a scalar kernel, because the corrections of
+ * adjacent outputs use different subsets of the terms and cannot share
+ * lanes. The optional build FASTCD_CC_DOUBLING=1 instead evaluates
+ * dimensions 16 through 64, single products included, by one doubling step
+ * whose four half-dimensional products run two per lane (cc_doubling_mul);
+ * it is a different arithmetic schedule from the method above and is off by
+ * default.
  */
 
 #if FASTCD_CC_LEAF != 8 && FASTCD_CC_LEAF != 16 && FASTCD_CC_LEAF != 32 \
@@ -76,8 +74,8 @@ static FASTCD_NOINLINE void cc_table_batch(double* restrict out,
 static inline size_t cc_expand_word(uint64_t bits, uint8_t* positions) {
     size_t count = 0;
 
-    /* Enumerate the set bits of this word of M_k, byte by byte. The caller adds
-     * the word's base index to recover each coefficient index i. */
+    /* For each byte, copy all eight table entries and advance by the byte's
+     * population count, so that the next byte overwrites the unused ones. */
     for (size_t b = 0; b < 8; b++) {
         uint8_t byte = (uint8_t)(bits >> (8 * b));
 
@@ -122,12 +120,12 @@ static const uint64_t* cc_mask_table(size_t dimension) {
 #undef FASTCD_REAL
 #endif
 
-// Report whether a Cariow--Cariowa kernel exists for a valid dimension
+// Report whether a Cariow-Cariowa kernel exists for a valid dimension
 bool fastcd_cc_supported(size_t dimension) {
     return dimension >= 1 && dimension <= FASTCD_CARIOW_CARIOWA_MAX_DIMENSION;
 }
 
-// Evaluate one Cariow--Cariowa product after validation
+// Evaluate one Cariow-Cariowa product after validation
 void fastcd_cc_mul(double* restrict out, const double* x, const double* y,
         size_t dimension, double* restrict workspace) {
 #if FASTCD_CC_DOUBLING
@@ -174,8 +172,9 @@ static void cc_pair_table_mul(FastCDPair* restrict out, const FastCDPair* x,
 }
 #endif
 
-/* The table-driven paths live in separate non-inlined functions so that the
- * straight-line dispatch and batch loops below keep their compact code. */
+/* The table-driven paths are separate non-inlined functions so that
+ * fastcd_cc_mul and fastcd_cc_mul_batch, which inline the straight-line
+ * kernels, stay compact. */
 
 // Evaluate one table-driven product above the straight-line dimensions
 static FASTCD_NOINLINE void cc_table_single(double* restrict out,
@@ -212,11 +211,11 @@ static FASTCD_NOINLINE void cc_table_batch(double* restrict out,
 
 #if FASTCD_CC_DOUBLING
 /*
- * One doubling step (a,b)(c,d) = (ac - conj(d) b, da + b conj(c)) with the
- * four half-dimensional Cariow--Cariowa products evaluated two per lane: lanes
- * (ac, da) in the first paired call and (conj(d) b, b conj(c)) in the second.
- * The two calls read disjoint storage, so they can overlap in the pipeline.
- * Storage is 3N pairs, at most 3 KiB at dimension 64.
+ * The doubling step (a, b)(c, d) = (ac - conjugate(d) b, da + b conjugate(c))
+ * needs four half-dimensional products, which two paired calls evaluate, the
+ * first with lanes (ac, da) and the second with lanes (conjugate(d) b,
+ * b conjugate(c)). The six packed arrays of half pairs take 3N pairs in all,
+ * at most 3 KiB at dimension 64.
  */
 // Evaluate one product of dimension 16 to 64 through a doubling step
 static void cc_doubling_mul(double* restrict out, const double* x,
@@ -234,25 +233,22 @@ static void cc_doubling_mul(double* restrict out, const double* x,
     const double* c = y;
     const double* d = y + half;
 
-    /* The optional outer doubling with x = (a,b) and y = (c,d) gives four
-     * half-dimensional Cariow--Cariowa evaluations rather than one
-     * full-dimensional one. */
     // Pack the scalar coordinates, which conjugation fixes
     left_first[0] = (FastCDPair){a[0], d[0]};
     right_first[0] = (FastCDPair){c[0], a[0]};
     left_second[0] = (FastCDPair){d[0], b[0]};
     right_second[0] = (FastCDPair){b[0], c[0]};
-    // Negate the imaginary coordinates of d and c for their CD conjugates
+    // Negate the imaginary coordinates of d and c for their conjugates
     for (size_t i = 1; i < half; i++) {
         left_first[i] = (FastCDPair){a[i], d[i]};
         right_first[i] = (FastCDPair){c[i], a[i]};
         left_second[i] = (FastCDPair){-d[i], b[i]};
         right_second[i] = (FastCDPair){b[i], -c[i]};
     }
-    // First call: lanes (ac, da), second call: lanes (conjugate(d)b, b conjugate(c))
+    // Evaluate the four half-dimensional products in two paired calls
     cc_pair_mul(first, left_first, right_first, half, NULL);
     cc_pair_mul(second, left_second, right_second, half, NULL);
-    // Return (ac - conjugate(d)b, da + b conjugate(c))
+    // Return (ac - conjugate(d) b, da + b conjugate(c))
     for (size_t i = 0; i < half; i++) {
         out[i] = first[i][0] - second[i][0];
         out[half + i] = first[i][1] + second[i][1];
@@ -260,7 +256,7 @@ static void cc_doubling_mul(double* restrict out, const double* x,
 }
 #endif
 
-// Evaluate a validated strided batch of Cariow--Cariowa products
+// Evaluate a validated strided batch of Cariow-Cariowa products
 void fastcd_cc_mul_batch(double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,
         size_t count, size_t dimension, double* restrict workspace) {

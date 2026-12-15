@@ -5,25 +5,29 @@
 #include <stddef.h>
 
 /*
- * Private interface of the fused sums of products. A fused sum accumulates
- * every bilinear product of a multiplication algorithm over the elements and
- * applies the algorithm's output additions once, to the accumulated sums.
- * Nothing in this header is part of the installed C API.
+ * The private interface between fastcd.c and the kernels of the fused sums.
+ * A fused sum accumulates the coordinatewise products of a bilinear
+ * multiplication algorithm over all elements and applies the algorithm's
+ * output map Out once, to the accumulated sums, as docs/mathematics.md
+ * describes.
  */
 
 // Elements accumulated before the accumulators are next written to memory
 #define FASTCD_FUSED_CHUNK ((size_t)64)
 
-/* Doubles between the rows of the operand block. The eight spare doubles keep
- * rows that are a power of two apart from sharing a cache set. */
+/* The distance in doubles between consecutive rows of an operand block, in
+ * which the kernels store each coordinate of up to FASTCD_FUSED_CHUNK elements
+ * as one row. The eight spare doubles keep rows that are a power of two apart
+ * from sharing a cache set. */
 #define FASTCD_FUSED_PITCH (FASTCD_FUSED_CHUNK + 8)
 
-/* The affine map applied to the records of one operand as they are read.
- * Coordinate i becomes (((value * pre[i]) - shift[i]) - offset[i]) * scale[i],
- * in that order. A step is skipped when its array is NULL.
- * The public FastCDSumMapF64 fills shift and scale; the covariance
- * also uses pre for scaling and offset, which keeps the mean of
- * a sample in two parts so that neither is rounded when they are combined. */
+/* An affine map that the kernels apply to each coordinate of an operand's
+ * elements as they read them: coordinate i becomes
+ * (((v * pre[i]) - shift[i]) - offset[i]) * scale[i], evaluated in that
+ * order, and a step whose array is NULL is skipped. The public sums set shift
+ * and scale from FastCDSumMapF64, and fastcd_covariance_f64 sets pre to a
+ * power-of-two scaling where a sample needs one, shift and offset to the two
+ * parts of the mean, and, for y, scale to the signs of conjugation. */
 typedef struct FastCDSumOperandMap {
     const double* pre;
     const double* shift;
@@ -31,9 +35,11 @@ typedef struct FastCDSumOperandMap {
     const double* scale;
 } FastCDSumOperandMap;
 
-/* One sum, already validated. The operands are either records, element p of x
- * at x + p * x_stride, or planes, coordinate i of element p at
- * x[i * pitch + p]. The maps apply to record operands only. */
+/* One validated fused sum. Its operands are stored either as elements, each
+ * a run of dimension coefficients with element p of x at x + p * x_stride,
+ * or as planes in the layout of fastcd_mul_sum_planes_f64, with rows pitch
+ * apart. The operand maps apply only to operands stored as elements, and
+ * quasilinear selects the quasilinear schedule instead of the direct one. */
 typedef struct FastCDSumJob {
     const double* x;
     const double* y;
@@ -67,7 +73,7 @@ static inline size_t fastcd_sum_kernel_doubles(size_t N) {
     return 8 * fastcd_sum_vectors(N) + 2 * N * FASTCD_FUSED_PITCH + 24 * N;
 }
 
-// Sign s with e_i e_j = s e_(i xor j) in the algebra of dimension n
+// Return the basis sign sigma_N(i, j) for N = n, recursing with M = N/2
 static inline int fastcd_sum_sign(size_t n, size_t i, size_t j) {
     int s = 1;
 
@@ -76,10 +82,12 @@ static inline int fastcd_sum_sign(size_t n, size_t i, size_t j) {
         if (i < half && j < half) {
             // sigma_N(i, j) = sigma_M(i, j)
         } else if (i < half) {
+            // sigma_N(i, M + j) = sigma_M(j, i)
             const size_t t = j - half;
             j = i;
             i = t;
         } else if (j < half) {
+            // sigma_N(M + i, j) = epsilon(j) sigma_M(i, j)
             i -= half;
             if (j != 0) s = -s;
         } else {
@@ -94,11 +102,11 @@ static inline int fastcd_sum_sign(size_t n, size_t i, size_t j) {
     return s;
 }
 
-/* The kernels. Each computes out[0..N) from a job; work holds
- * fastcd_sum_kernel_doubles(N) doubles and is 64-byte aligned. All kernels
- * perform the same operations in the same order. The x86 kernels, and the
- * portable kernel on a target with a fused multiply-add instruction, return
- * the same bits. */
+/* The kernels, each of which writes the sum of a job to out[0..N) using work,
+ * an array of fastcd_sum_kernel_doubles(N) doubles aligned to 64 bytes. All
+ * of them perform the same operations in the same order, so they return the
+ * same bits wherever the portable kernel fuses its multiply-adds (see
+ * fused_sum.c). */
 void fastcd_fused_sum_portable(double* restrict out, const FastCDSumJob* job,
         double* restrict work);
 #if defined(FASTCD_SUM_SIMD)

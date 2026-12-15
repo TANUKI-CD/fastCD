@@ -1,3 +1,13 @@
+/*
+ * The compiled pyfastcd._core extension. It defines the Element type, which
+ * stores the coefficients of one element inline for every parent, and the
+ * private entry points through which Algebra and ElementArray run the
+ * fastCD kernels over R on single elements and on strided NumPy buffers.
+ * Elements over C and finite fields run their arithmetic here as well, with
+ * the contexts of _domain.h, in the section "Complex and finite-field
+ * elements".
+ */
+
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 
@@ -13,14 +23,14 @@
 
 #include "_domain.h"
 
-/* Messages shared verbatim with pyfastcd._validation, so the C and Python
- * layers report identical conditions identically. */
+/* The same messages are defined in pyfastcd._validation, so an error reads
+ * the same whether the C or the Python layer raises it. */
 #define PYFASTCD_DIFFERENT_ALGEBRA_MESSAGE "operands belong to different algebras"
 #define PYFASTCD_COMPLEX_SCALAR_MESSAGE "complex scalars are not supported"
 #define PYFASTCD_MODULAR_POWER_MESSAGE \
-    "modular exponentiation is not defined for Cayley--Dickson elements"
+    "modular exponentiation is not defined for Cayley-Dickson elements"
 #define PYFASTCD_INTEGER_EXPONENT_MESSAGE \
-    "Cayley--Dickson powers require an integer exponent"
+    "Cayley-Dickson powers require an integer exponent"
 
 #define PYFASTCD_STACK_WORKSPACE_LENGTH ((size_t)1024)
 #define PYFASTCD_GIL_RELEASE_COUNT ((size_t)32)
@@ -38,11 +48,12 @@ typedef struct {
     double coefficients[];
 } PyFastCDElement;
 
-/* Only complex and finite-field Elements reserve this trailer after their
- * coefficient storage; real Elements have none. A negative buffer_stride marks
- * a trailer, and real buffers always have stride 8. The trailer shares the
- * element's lifetime and owns one reference, to the context capsule of the
- * parent, which keeps the arithmetic context alive for native operations. */
+/* Complex and finite-field Elements keep this trailer after their
+ * coefficients. It describes their storage to the buffer protocol and holds
+ * a reference to the context capsule of the parent, so the context that
+ * native arithmetic reads lives as long as the element. A real Element has
+ * no trailer and exports a stride of 8, so a negative buffer_stride marks
+ * the elements that have one. */
 typedef struct {
     Py_ssize_t shape[2], strides[2], length;
     int ndim, complex;
@@ -53,7 +64,7 @@ typedef struct {
 _Static_assert(sizeof(PyFastCDDomainStorage) % sizeof(double) == 0,
         "domain trailer must occupy whole aligned storage units");
 
-// Locate metadata reserved only by the explicitly selected coefficient domains
+// Locate the trailer at the end of a complex or finite-field Element
 static PyFastCDDomainStorage* pyfastcd_domain_storage(PyFastCDElement* value) {
     return (PyFastCDDomainStorage*)((unsigned char*)value->coefficients +
             (size_t)Py_SIZE(value) * sizeof(double) - sizeof(PyFastCDDomainStorage));
@@ -115,8 +126,7 @@ static PyObject* pyfastcd_domains_module(void) {
     return module;
 }
 
-// Route a complex or finite-field slot to Python parent/shape handling and the
-// native bridge
+// Pass a slot of a complex or finite-field Element to _domains.element_dispatch
 static PyObject* pyfastcd_domain_call(
         const char* name, PyObject* self, PyObject* extra) {
     PyObject* module = pyfastcd_domains_module();
@@ -133,8 +143,7 @@ static PyObject* pyfastcd_domain_binary(
     return PyObject_CallMethod(module, "element_binary", "sOO", name, left, right);
 }
 
-// Forward keyword-capable complex and finite-field slots; real Elements are
-// handled natively
+// Pass a slot that takes keywords to _domains.element_keywords
 static PyObject* pyfastcd_domain_keywords(
         const char* name, PyObject* self, PyObject* args, PyObject* kwargs) {
     PyObject* module = pyfastcd_domains_module();
@@ -181,7 +190,7 @@ static int pyfastcd_set_status_error(FastCDStatus status) {
     return -1;
 }
 
-// Validate and convert a Python-sized Cayley--Dickson dimension
+// Validate and convert a Python-sized Cayley-Dickson dimension
 static int pyfastcd_dimension_from_ssize(Py_ssize_t value, size_t* dimension) {
     if (dimension == NULL) {
         PyErr_SetString(PyExc_RuntimeError, "internal null dimension pointer");
@@ -373,7 +382,7 @@ static int pyfastcd_algorithm_workspace(PyFastCDWorkspace* workspace,
     return pyfastcd_workspace_allocate(workspace, length, false);
 }
 
-// Require two elements to have the same coefficient dimension
+// Require equal dimensions, and one parent for complex or finite elements
 static int pyfastcd_check_same_dimension(const PyFastCDElement* left,
         const PyFastCDElement* right) {
     if (Py_SIZE(left) != Py_SIZE(right) ||
@@ -506,7 +515,7 @@ static int pyfastcd_as_real_scalar(PyObject* value, double* scalar) {
     return 1;
 }
 
-// Keep exact integer, rational, decimal and extended-float comparison values
+// Keep exact integer, rational, decimal, and extended-float comparison values
 static PyObject* pyfastcd_comparison_scalar(PyObject* value) {
     PyFastCDScalarKind kind = pyfastcd_real_scalar_kind(value);
 
@@ -582,7 +591,7 @@ static int pyfastcd_copy_sequence_coefficients(PyFastCDElement* element,
         return -1;
     }
     /* The input must define the coordinate order, as sequences and iterators
-     * do, since a set, mapping or other unordered iterable would silently
+     * do, since a set, mapping, or other unordered iterable would silently
      * assign coordinates in hash order. */
     if (!PySequence_Check(source) && !PyIter_Check(source)) {
         PyErr_SetString(PyExc_TypeError,
@@ -749,13 +758,15 @@ static PyObject* pyfastcd_basis_element(PyObject* Py_UNUSED(module),
 /* ---------- Complex and finite-field elements ---------- */
 
 /* Elements over C and finite fields store their coefficients inline, like
- * real ones, and carry the arithmetic context of their parent in the trailer.
- * Operations whose operands share one parent therefore run here without
- * calling Python, and so do operations that combine an element with a scalar
- * of an exact builtin type or of the coefficient field. Every other operand
- * combination goes to the Python adapters, which also own all coercion rules
- * and error reporting. An element over a finite field holds canonical
- * residues by construction and is immutable, so these paths need none of the
+ * real ones, and their trailer holds the arithmetic context of their parent,
+ * so the functions below run arithmetic without calling Python. They handle
+ * operands of one parent, an element combined with a scalar of its
+ * coefficient field or with a builtin int, float, or complex that the field
+ * accepts, equality within one parent, hashing, integer indexing, and
+ * integer powers. Every other case is passed, with the name of its slot, to
+ * the adapters in pyfastcd._domains, which coerce operands and choose the
+ * parent of a mixed operation. Because an Element is immutable and its
+ * constructor reduces finite-field residues, these paths need none of the
  * layout and residue checks that array storage requires. */
 
 // Attribute names of the private parent slots read by native operations
@@ -768,7 +779,7 @@ typedef union {
     FastCDComplexF64 complex;
 } PyFastCDDomainScalar;
 
-// Scratch for one record operation, on the stack when it is small enough
+// Scratch for one element operation, on the stack when it is small enough
 typedef struct {
     union {
         double doubles[PYFASTCD_STACK_WORKSPACE_LENGTH];
@@ -894,7 +905,7 @@ static int pyfastcd_domain_workspace(PyFastCDDomainWorkspace* workspace,
     return 0;
 }
 
-// Run one record operation of a complex or finite-field context
+// Run one operation on elements of a complex or finite-field context
 static int pyfastcd_domain_run(const PyFastCDDomain* domain,
         FastCDOperation operation, void* out, const void* x, const void* y,
         const void* z, FastCDAlgorithm algorithm, size_t basis_index) {
@@ -959,8 +970,8 @@ static PyObject* pyfastcd_extended_apply(FastCDOperation operation,
 
     if (operation == FASTCD_OP_INNER
             || operation == FASTCD_OP_QUADRATIC_NORM) {
-        // Complex reductions are Python scalars, and finite reductions are
-        // elements of the coefficient field
+        // Complex reductions return a Python complex, and finite reductions an
+        // element of the coefficient field
         if (!domain->finite) {
             FastCDComplexF64 value;
 
@@ -1020,10 +1031,11 @@ static PyObject* pyfastcd_extended_shift(FastCDOperation operation,
     PyFastCDElement* result = pyfastcd_extended_like(x);
 
     if (result == NULL) return NULL;
-    /* The new storage is zero, so writing coordinate zero embeds the scalar.
-     * Addition and subtraction accept an output that is exactly one of their
-     * operands, and the full coordinatewise kernel keeps the rounding and
-     * signed zeros of adding the embedded record. */
+    /* The new storage is zero, so writing the scalar into coordinate zero
+     * embeds it as an element. The kernel then combines it with x in place,
+     * which addition and subtraction allow, and because the kernel processes
+     * every coordinate, signed zeros and rounding match the same operation
+     * on two elements. */
     memcpy(result->coefficients, scalar, domain->d * item);
     if (pyfastcd_domain_run(domain, operation, result->coefficients,
                 scalar_on_left ? result->coefficients : x->coefficients,
@@ -1088,10 +1100,13 @@ static bool pyfastcd_builtin_scalar(const PyFastCDDomain* domain,
     return false;
 }
 
-/* Run a binary operator on complex or finite-field operands natively when
- * the pair is one of the supported kinds. Return false, with no exception
- * set, when the Python adapters must handle the pair instead. Otherwise
- * *result holds the outcome, which is NULL when an exception is set. */
+/* Run a binary operator natively when its operands are two elements of one
+ * parent, a finite-field scalar and an element of an algebra over the same
+ * field, or an element and a builtin scalar that pyfastcd_builtin_scalar
+ * reads; division runs here only when an element is divided by a scalar.
+ * Return false, with no exception set, when the Python adapters must handle
+ * the pair instead; otherwise *result holds the outcome, which is NULL when
+ * an exception is set. */
 static bool pyfastcd_extended_operator(FastCDOperation operation,
         PyObject* left_object, PyObject* right_object, PyObject** result) {
     bool left_extended = pyfastcd_is_extended(left_object);
@@ -1114,7 +1129,7 @@ static bool pyfastcd_extended_operator(FastCDOperation operation,
                 return true;
             }
             if (!left_domain->field_scalar) {
-                // Division by a complete Cayley--Dickson element is undefined
+                // Division by a complete Cayley-Dickson element is undefined
                 if (operation != FASTCD_OP_MULTIPLY) return false;
                 *result = pyfastcd_extended_apply(operation, left, right,
                         NULL, FASTCD_ALGORITHM_AUTO, 0);
@@ -1253,8 +1268,12 @@ static bool pyfastcd_extended_nonzero(PyFastCDElement* element) {
 }
 
 /* Raise a complex or finite-field element to an integer power by repeated
- * squaring. The product order is the written one, starting from the identity,
- * because multiplication is not associative in general. */
+ * squaring, after taking the reciprocal for a negative exponent. Starting
+ * from the identity, the accumulator is multiplied on the right by
+ * x**(2**k) for each bit k set in the exponent, from the lowest, so x**3 is
+ * (1 * x) * x.square(). _domains._power uses the same order, so the power
+ * of an Element and of an array agree bit for bit even where the grouping
+ * changes the rounding over C. */
 static PyObject* pyfastcd_extended_power(PyFastCDElement* value,
         long long exponent) {
     const PyFastCDDomain* domain = pyfastcd_element_domain(value);
@@ -1418,7 +1437,7 @@ static Py_hash_t pyfastcd_extended_hash(PyFastCDElement* self) {
     return result;
 }
 
-// Construct an element of a complex or finite-field parent from one record
+// Construct an element of a complex or finite-field parent from its bytes
 static PyObject* pyfastcd_extended_element(PyObject* Py_UNUSED(module),
         PyObject* args) {
     PyObject* parent;
@@ -1452,8 +1471,9 @@ static PyObject* pyfastcd_extended_element(PyObject* Py_UNUSED(module),
     memcpy(element->coefficients, view.buf, domain->bytes);
     PyBuffer_Release(&view);
     if (domain->finite) {
-        /* Native Element arithmetic relies on canonical residues, so reduce
-         * here whatever the caller checked; canonical words are unchanged. */
+        /* Native Element arithmetic relies on canonical residues, and
+         * callers may pass unreduced words, so the residues are reduced
+         * here; canonical words are unchanged. */
         uint32_t* words = pyfastcd_element_words(element);
         uint32_t prime = domain->plan.field.prime;
 
@@ -1553,7 +1573,7 @@ static PyObject* pyfastcd_element_new_forbidden(PyTypeObject* type,
     return NULL;
 }
 
-// Return the number of real coefficients in an element
+// Return the number of coefficients of an element
 static Py_ssize_t pyfastcd_element_length(PyObject* self) {
     if (pyfastcd_is_extended(self)) {
         const PyFastCDDomain* domain
@@ -1629,7 +1649,7 @@ static PyObject* pyfastcd_element_subscript(PyObject* self, PyObject* key) {
         const PyFastCDDomain* domain
             = pyfastcd_element_domain((PyFastCDElement*)self);
 
-        // Slices, other index types and every error go to the adapter
+        // Slices, other index types, and every error go to the adapter
         if (!domain->field_scalar && PyLong_CheckExact(key)) {
             Py_ssize_t index = PyLong_AsSsize_t(key);
 
@@ -1684,7 +1704,7 @@ static PyObject* pyfastcd_element_subscript(PyObject* self, PyObject* key) {
     return NULL;
 }
 
-// Export immutable native-double coefficient storage through the buffer protocol
+// Export the immutable coefficient storage through the buffer protocol
 static int pyfastcd_element_getbuffer(PyObject* exporter, Py_buffer* view,
         int flags) {
     if (pyfastcd_is_extended(exporter)) {
@@ -1696,7 +1716,7 @@ static int pyfastcd_element_getbuffer(PyObject* exporter, Py_buffer* view,
         }
         if (flags & PyBUF_WRITABLE) {
             PyErr_SetString(PyExc_BufferError,
-                            "Cayley--Dickson elements are immutable");
+                            "Cayley-Dickson elements are immutable");
             return -1;
         }
         if ((flags & PyBUF_F_CONTIGUOUS) == PyBUF_F_CONTIGUOUS &&
@@ -1729,7 +1749,7 @@ static int pyfastcd_element_getbuffer(PyObject* exporter, Py_buffer* view,
     }
     if ((flags & PyBUF_WRITABLE) == PyBUF_WRITABLE) {
         PyErr_SetString(PyExc_BufferError,
-                "Cayley--Dickson elements are immutable");
+                "Cayley-Dickson elements are immutable");
         return -1;
     }
     view->obj = Py_NewRef(exporter);
@@ -1853,16 +1873,14 @@ static Py_hash_t pyfastcd_element_hash(PyObject* self_object) {
 
     for (Py_ssize_t i = 0; i < dimension; i++) {
         if (isnan(self->coefficients[i])) {
-            /* NaN never compares equal, so any fixed value is consistent with
-             * equality, while a fresh float would hash by identity and change
-             * between calls. */
+            // NaN gets a fixed hash, for the reason in pyfastcd_extended_hash
             return (Py_hash_t)dimension;
         }
         if (i > 0 && self->coefficients[i] != 0.0) embedded_real = false;
     }
     if (embedded_real) {
         // x == r holds for the real scalar r = x[0], so hash like that float,
-        // as Python hashes equal ints, floats and NumPy scalars alike
+        // as Python hashes equal ints, floats, and NumPy scalars alike
         key = PyFloat_FromDouble(self->coefficients[0]);
     } else {
         key = PyTuple_New(dimension + 1);
@@ -2191,7 +2209,7 @@ static PyObject* pyfastcd_element_true_divide(PyObject* left_object,
 static PyObject* pyfastcd_element_power(PyObject* base_object,
         PyObject* exponent_object, PyObject* modulus) {
     if (pyfastcd_is_extended(base_object)) {
-        // Other exponent types, huge exponents and every error use the adapter
+        // Other exponent types, huge exponents, and every error use the adapter
         if (modulus == Py_None && PyLong_CheckExact(exponent_object)) {
             int overflow;
             long long exponent = PyLong_AsLongLongAndOverflow(exponent_object,
@@ -2464,7 +2482,7 @@ PyDoc_STRVAR(pyfastcd_element_copy_doc,
 "Element\n"
 "    A new immutable element with a distinct inline coefficient buffer.");
 
-// Expose Cayley--Dickson conjugation as an element method
+// Expose Cayley-Dickson conjugation as an element method
 static PyObject* pyfastcd_element_conjugate(PyObject* self,
         PyObject* Py_UNUSED(arguments)) {
     if (pyfastcd_is_extended(self))
@@ -2477,7 +2495,7 @@ static PyObject* pyfastcd_element_conjugate(PyObject* self,
 PyDoc_STRVAR(pyfastcd_element_conjugate_doc,
 "conjugate($self, /)\n"
 "--\n\n"
-"Return the standard Cayley--Dickson conjugate.\n\n"
+"Return the standard Cayley-Dickson conjugate.\n\n"
 "Returns\n"
 "-------\n"
 "Element\n"
@@ -2504,7 +2522,7 @@ PyDoc_STRVAR(pyfastcd_element_imag_part_doc,
 "    A new element with coordinate zero replaced by zero and all other\n"
 "    coordinates preserved.");
 
-// Return the Euclidean coefficient inner product of two elements
+// Return the bilinear coefficient pairing of two elements
 static PyObject* pyfastcd_element_inner(PyObject* self_object,
         PyObject* other_object) {
     if (pyfastcd_is_extended(self_object) || pyfastcd_is_extended(other_object)) {
@@ -2564,7 +2582,7 @@ PyDoc_STRVAR(
     "-----\n"
     "Accumulation is not compensated or scaled.");
 
-// Return the squared Euclidean coefficient norm of an element
+// Return the sum of the squared coefficients of an element
 static PyObject* pyfastcd_element_norm_squared(PyObject* self_object,
         PyObject* Py_UNUSED(arguments)) {
     if (pyfastcd_is_extended(self_object))
@@ -2845,7 +2863,7 @@ PyDoc_STRVAR(pyfastcd_element_anticommutator_doc,
 "\n"
 "Notes\n"
 "-----\n"
-"The native implementation uses a linear-time scalar--imaginary identity\n"
+"The native implementation uses a linear-time scalar-imaginary identity\n"
 "rather than forming two complete products.");
 
 // Return the associator of three compatible elements
@@ -2973,8 +2991,8 @@ PyDoc_STRVAR(pyfastcd_element_to_numpy_doc,
 "-------\n"
 "numpy.ndarray\n"
 "    Native coefficients with the parent's dtype and coefficient_shape.\n"
-"    CD extension records have shape (dimension, deg); field scalars\n"
-"    have shape () at degree one, otherwise (deg,).\n"
+"    Elements over finite extension fields have shape (dimension, deg);\n"
+"    field scalars have shape () at degree one, otherwise (deg,).\n"
 "\n"
 "Raises\n"
 "------\n"
@@ -3096,7 +3114,7 @@ static PyObject* pyfastcd_element_get_coefficients(PyObject* self,
     return result;
 }
 
-// Return the one-dimensional coefficient shape exposed to NumPy
+// Return the coefficient shape exposed to NumPy
 static PyObject* pyfastcd_element_get_shape(PyObject* self, void* closure) {
     (void)closure;
     if (pyfastcd_is_extended(self)) {
@@ -3120,7 +3138,7 @@ static PyObject* pyfastcd_element_get_shape(PyObject* self, void* closure) {
     return Py_BuildValue("(n)", Py_SIZE((PyFastCDElement*)self));
 }
 
-// Return the native float64 dtype exposed to NumPy
+// Return the storage dtype exposed to NumPy
 static PyObject* pyfastcd_element_get_dtype(PyObject* self, void* closure) {
     if (pyfastcd_is_extended(self))
         return pyfastcd_domain_call("dtype", self, NULL);
@@ -3157,8 +3175,7 @@ static PyObject* pyfastcd_element_array_ufunc(PyObject* self,
     PyObject* result;
     Py_ssize_t argument_count = PyTuple_GET_SIZE(args);
 
-    // The dispatcher imports this extension, so it loads on first use and
-    // the reference is then kept for the process lifetime
+    // Imported on first use and then kept, as in pyfastcd_domains_module
     if (function == NULL) {
         module = PyImport_ImportModule("pyfastcd._operators");
         if (module == NULL) return NULL;
@@ -3187,7 +3204,7 @@ PyDoc_STRVAR(pyfastcd_element_array_ufunc_doc,
 "Supported ``__call__`` ufuncs are ``add``, ``subtract``, ``true_divide``,\n"
 "``power``, ``negative``, ``positive``, ``multiply``, ``square``,\n"
 "``conjugate``, ``absolute``, ``equal``, and ``not_equal``.\n"
-"Multiplication remains Cayley--Dickson multiplication, never\n"
+"Multiplication remains Cayley-Dickson multiplication, never\n"
 "coordinatewise multiplication.  Only multiplication accepts ``out=``; the\n"
 "output must be an exact-shape ElementArray or ndarray in the parent dtype.\n"
 "\n"
@@ -3227,7 +3244,7 @@ PyDoc_STRVAR(pyfastcd_element_coefficients_doc,
 PyDoc_STRVAR(pyfastcd_element_shape_doc,
 "tuple[int, ...]: The parent's complete coefficient_shape.\n"
 "\n"
-"CD records have shape (dimension,), or (dimension, deg) over finite\n"
+"Elements have shape (dimension,), or (dimension, deg) over finite\n"
 "extensions. Field scalars have shape () at degree one, otherwise (deg,).");
 
 PyDoc_STRVAR(pyfastcd_element_dtype_doc,
@@ -3381,9 +3398,10 @@ static PyObject* pyfastcd_default_sum_algorithm_entry(
 
 /*
  * Acquire a two-dimensional array of doubles prepared by the Python layer.
- * Its rows are contiguous and aligned, and they start a positive whole
- * number of doubles apart, which is written to *step. An empty array gets
- * a step of zero, and a single row gets its row length.
+ * Its rows must be contiguous and aligned and must start a whole number of
+ * doubles apart, at least one row length, and that distance is written to
+ * *step. An empty array gets a step of zero, and a single row gets its row
+ * length.
  */
 static int pyfastcd_sum_buffer(PyObject* object, Py_buffer* view, int writable,
         size_t* step) {
@@ -3418,10 +3436,14 @@ invalid:
 }
 
 /*
- * Fused sum or covariance of prepared operands. mode 0 sums records, mode 1
- * sums planes, mode 2 is the covariance of records. Record operands have
- * shape (count, dimension) and plane operands (dimension, count). In mode
- * 0 a record operand with one row broadcasts. out has shape (1, dimension).
+ * Write a fused sum or a covariance of operands prepared by Algebra into
+ * out, which has shape (1, dimension). Mode 0 sums the products of
+ * corresponding elements stored one per row, with shape (count, dimension),
+ * and an operand with one row is paired with every row of the other. Mode 1
+ * sums the same products for elements stored as coordinate planes, with
+ * shape (dimension, count). Mode 2 writes the covariance of two samples
+ * stored one element per row, which divides by count - ddof. The
+ * algorithm code applies to modes 0 and 1 only.
  */
 static PyObject* pyfastcd_mul_sum_entry(PyObject* Py_UNUSED(module),
         PyObject* args) {
@@ -3459,7 +3481,7 @@ static PyObject* pyfastcd_mul_sum_entry(PyObject* Py_UNUSED(module),
         return NULL;
     }
     if (pyfastcd_algorithm_from_code(code, &algorithm) < 0) return NULL;
-    // A ddof above PY_SSIZE_T_MAX exceeds every possible record count
+    // A ddof above PY_SSIZE_T_MAX exceeds every possible element count
     ddof_value = PyNumber_AsSsize_t(ddof_object,
             mode == 2 ? NULL : PyExc_OverflowError);
     if (ddof_value == -1 && PyErr_Occurred()) return NULL;
@@ -3500,7 +3522,7 @@ static PyObject* pyfastcd_mul_sum_entry(PyObject* Py_UNUSED(module),
             PyErr_SetString(PyExc_ValueError, "fused sum operands do not match");
             goto done;
         }
-        // One record broadcasts against the other operand, which may be empty
+        // One element broadcasts against the other operand, which may be empty
         count = x_count == y_count ? x_count : x_count == 1 ? y_count : x_count;
         if (x_count != count) x_step = 0;
         if (y_count != count) y_step = 0;
@@ -3933,22 +3955,22 @@ static int pyfastcd_matching_scalar_output(const Py_buffer* input,
     return 0;
 }
 
-// Require an input to match the output shape or to hold one broadcast record
+// Require an input to match the output shape or to be one broadcast element
 static int pyfastcd_matching_input(const Py_buffer* output,
         const Py_buffer* input, const char* argument_name) {
-    // Acquisition has already checked the length of a single record
+    // Acquisition has already checked the length of a single element
     if (input->ndim == 1) return 0;
     return pyfastcd_matching_element_buffers(output, input, argument_name);
 }
 
-// Require a scalar-valued input to match the batch or to hold one record
+// Require an input to match a scalar output's batch or to be one element
 static int pyfastcd_matching_scalar_input(const Py_buffer* input,
         const Py_buffer* output) {
     if (input->ndim == 1) return 0;
     return pyfastcd_matching_scalar_output(input, output);
 }
 
-// Compute the number of records over the leading batch axes of a buffer
+// Compute the number of elements over the leading batch axes of a buffer
 static int pyfastcd_batch_count(const Py_buffer* buffer, int batch_ndim,
         size_t* count) {
     size_t result = 1;
@@ -3970,10 +3992,11 @@ static int pyfastcd_batch_count(const Py_buffer* buffer, int batch_ndim,
     return 0;
 }
 
-/* The record pointers of an output and its inputs at one C-order batch
- * index. Stepping adds strides like an odometer, so strided, reversed and
- * broadcast layouts are visited without dividing a flat index. An input with
- * no batch axes holds one record, which every step reuses. */
+/* The addresses of the current element in an output and its inputs at one
+ * C-order batch index. Stepping adds strides like an odometer, so strided,
+ * reversed, and broadcast layouts are visited without dividing a flat
+ * index. An input with no batch axes holds one element, which every step
+ * reuses. */
 typedef struct {
     char* at[4];
     const Py_ssize_t* strides[4];
@@ -3983,7 +4006,7 @@ typedef struct {
     Py_ssize_t index[PyBUF_MAX_NDIM];
 } PyFastCDCursor;
 
-// Strides of an input that repeats one record along every batch axis
+// Strides of an input that repeats one element along every batch axis
 static const Py_ssize_t pyfastcd_repeat_strides[PyBUF_MAX_NDIM] = {0};
 
 // Add a buffer whose leading axes are the batch axes, or that has none
@@ -3995,7 +4018,7 @@ static void pyfastcd_cursor_add(PyFastCDCursor* cursor,
     cursor->buffers++;
 }
 
-// Point a cursor at the first record of an output with the given batch axes
+// Point a cursor at the first element of an output with the given batch axes
 static void pyfastcd_cursor_start(PyFastCDCursor* cursor,
         const Py_buffer* output, int batch_ndim) {
     cursor->shape = output->shape;
@@ -4023,7 +4046,7 @@ static void pyfastcd_cursor_next(PyFastCDCursor* cursor) {
     }
 }
 
-// Report whether every batch axis broadcasts one coefficient record
+// Report whether the buffer repeats one element along every batch axis
 static bool pyfastcd_whole_buffer_broadcast(const Py_buffer* view) {
     for (int axis = 0; axis < view->ndim - 1; axis++) {
         if (view->strides[axis] != 0) return false;
@@ -4111,7 +4134,7 @@ static int pyfastcd_buffer_span(const Py_buffer* view,
     return 0;
 }
 
-// Return one contiguous record interval within a validated buffer span
+// Return the address interval of one element within a validated buffer span
 static int pyfastcd_record_interval(const Py_buffer* view, size_t flat_index,
         int batch_ndim, size_t record_bytes,
         PyFastCDBufferInterval* interval, const char* argument_name) {
@@ -4134,14 +4157,14 @@ static int pyfastcd_record_interval(const Py_buffer* view, size_t flat_index,
         if (extent != 0) remaining /= extent;
         if (magnitude != 0 && (uintmax_t)index > UINTMAX_MAX / magnitude) {
             PyErr_Format(PyExc_OverflowError,
-                    "%s record address overflow", argument_name);
+                    "%s element address overflow", argument_name);
             return -1;
         }
         contribution = (uintmax_t)index * magnitude;
         total = stride < 0 ? &negative_offset : &positive_offset;
         if (*total > UINTMAX_MAX - contribution) {
             PyErr_Format(PyExc_OverflowError,
-                    "%s record address overflow", argument_name);
+                    "%s element address overflow", argument_name);
             return -1;
         }
         *total += contribution;
@@ -4150,7 +4173,7 @@ static int pyfastcd_record_interval(const Py_buffer* view, size_t flat_index,
         delta = positive_offset - negative_offset;
         if (delta > (uintmax_t)(UINTPTR_MAX - base)) {
             PyErr_Format(PyExc_OverflowError,
-                    "%s record address overflow", argument_name);
+                    "%s element address overflow", argument_name);
             return -1;
         }
         interval->first = base + (uintptr_t)delta;
@@ -4158,7 +4181,7 @@ static int pyfastcd_record_interval(const Py_buffer* view, size_t flat_index,
         delta = negative_offset - positive_offset;
         if (delta > (uintmax_t)base) {
             PyErr_Format(PyExc_OverflowError,
-                    "%s record address overflow", argument_name);
+                    "%s element address overflow", argument_name);
             return -1;
         }
         interval->first = base - (uintptr_t)delta;
@@ -4166,7 +4189,7 @@ static int pyfastcd_record_interval(const Py_buffer* view, size_t flat_index,
     if (record_bytes == 0
             || record_bytes - 1 > UINTPTR_MAX - interval->first) {
         PyErr_Format(PyExc_OverflowError,
-                "%s record extent overflow", argument_name);
+                "%s element extent overflow", argument_name);
         return -1;
     }
     interval->last = interval->first + record_bytes - 1;
@@ -4186,7 +4209,7 @@ static int pyfastcd_interval_compare(const void* left_object,
     return 0;
 }
 
-// Test records against one continuous address span
+// Test elements against one continuous address span
 static int pyfastcd_records_overlap_span(const Py_buffer* view, size_t count,
         int batch_ndim, size_t record_bytes,
         const PyFastCDBufferSpan* span, const char* argument_name,
@@ -4207,7 +4230,7 @@ static int pyfastcd_records_overlap_span(const Py_buffer* view, size_t count,
     return 0;
 }
 
-// Test the exact touched record intervals after intersecting envelopes
+// Test the exact intervals of touched elements after intersecting envelopes
 static int pyfastcd_exact_buffer_overlap(const Py_buffer* output,
         bool scalar_output, const Py_buffer* input, size_t count,
         size_t dimension, const char* argument_name, bool* overlap) {
@@ -4312,7 +4335,7 @@ static int pyfastcd_exact_buffer_overlap(const Py_buffer* output,
     return 0;
 }
 
-// Reject exact overlap before an output can overwrite a later input record
+// Reject exact overlap before an output can overwrite a later input element
 static int pyfastcd_require_disjoint_output(const Py_buffer* output,
         bool scalar_output, const Py_buffer* input, size_t count,
         size_t dimension, const char* argument_name) {
@@ -4358,7 +4381,7 @@ static int pyfastcd_binary_workspace(size_t dimension,
     }
 }
 
-// Apply a selected unary kernel to one coefficient record
+// Apply a selected unary kernel to the coefficients of one element
 static FastCDStatus pyfastcd_apply_unary_record(double* out,
         const double* x, size_t dimension,
         PyFastCDUnaryOperation operation,
@@ -4380,7 +4403,7 @@ static FastCDStatus pyfastcd_apply_unary_record(double* out,
     }
 }
 
-// Apply a selected binary kernel to one pair of coefficient records
+// Apply a selected binary kernel to the coefficients of two elements
 static FastCDStatus pyfastcd_apply_binary_record(double* out,
         const double* x, const double* y, size_t dimension,
         PyFastCDBinaryOperation operation,
@@ -4516,9 +4539,10 @@ static PyObject* pyfastcd_multiply_into(PyObject* out_object,
         PyBuffer_Release(&out);
         return NULL;
     }
-    /* Batches of two or more records use the batch selection on every layout,
-     * so results never depend on strides, and the automatic workspace query
-     * covers this choice. */
+    /* Under AUTO, a batch of two or more elements uses the algorithm of
+     * fastcd_default_batch_algorithm on every layout, so the contiguous
+     * batch call and the strided loop below give the same results. The
+     * workspace allocated for AUTO already covers that algorithm. */
     if (algorithm == FASTCD_ALGORITHM_AUTO && count >= 2) {
         (void)fastcd_default_batch_algorithm(dimension, &algorithm);
     }
@@ -5117,7 +5141,7 @@ static PyNumberMethods pyfastcd_element_number = {
 
 PyDoc_STRVAR(
     pyfastcd_element_type_doc,
-    "An immutable element of a standard Cayley--Dickson algebra or finite field.\n"
+    "An immutable element of a standard Cayley-Dickson algebra or finite field.\n"
     "\n"
     "Construct with an Algebra parent or a FiniteField parent. Direct Element\n"
     "construction and subclassing are unsupported. Storage is contiguous and\n"
@@ -5190,7 +5214,7 @@ static PyObject* pyfastcd_comparison_scalar_entry(PyObject* Py_UNUSED(module),
 
 static PyMethodDef pyfastcd_module_methods[] = {
     {"_extended_element", pyfastcd_extended_element, METH_VARARGS,
-     "Construct an Element of a complex or finite-field parent from one record."},
+     "Construct an Element of a complex or finite-field parent from its bytes."},
     {"_apply_elements", pyfastcd_apply_elements_entry, METH_VARARGS,
      "Apply an operation to complex or finite-field Elements of one parent."},
     {"_version", pyfastcd_version, METH_NOARGS,

@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Produce a complete stability study from two commits.
 
-The baseline commit has sequential accumulation; the measured commit has
+The baseline commit has sequential accumulation, and the measured commit has
 balanced accumulation. Both are checked out as clean detached worktrees under
---work-dir and built there. The study directory receives the published files
-at its top level and the raw results, corpora and logs under raw/.
+--work-dir and built there, and the study directory receives the published
+and raw files in the layout that stability_archive.py defines.
 
 Every step records its inputs and outputs in study.json. Rerunning the same
 command skips each measurement step whose recorded inputs and outputs are
 unchanged, so an interrupted study resumes where it stopped. The key figures,
-the README and SHA256SUMS are regenerated on every run.
+the README, and SHA256SUMS are regenerated on every run.
 
-Requires NumPy, gmpy2 and Matplotlib in the Python that runs this script.
+Requires NumPy, gmpy2, and Matplotlib in the Python that runs this script.
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ def git(*arguments: str, cwd: Path) -> str:
 
 
 def source_hashes(root: Path) -> dict[str, str]:
-    """SHA-256 of the library sources, with the same file set as stability.py."""
+    """SHA-256 of the library sources, the same files stability.py hashes."""
     files = sorted([*root.glob("src/**/*.c"), *root.glob("src/**/*.h"), *root.glob("include/**/*.h")])
     return {p.relative_to(root).as_posix(): sha256(p) for p in files}
 
@@ -337,7 +337,10 @@ class Study:
         self.log(f"document: updated {self.relative(document)}")
 
     def cleanup(self) -> None:
-        """Remove the worktrees and builds; prints only, since the study log is sealed."""
+        """Remove the worktrees and builds, reporting only on standard output.
+
+        The study log is listed in SHA256SUMS and must not change.
+        """
         for path in self.sources.values():
             if path.exists():
                 print(f"cleanup: removing worktree {path}", flush=True)

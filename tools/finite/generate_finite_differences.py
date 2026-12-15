@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""Structured optimal-rank input evaluation by finite differences.
+"""Generate extension-field kernels that evaluate by finite differences.
 
-For p>=2d-1 the CRT points are 0,...,2d-2. Monomial coefficients first map
-to Delta^k f(0)=k!*sum_j S(j,k)*a_j. Thereafter each next point needs only
-additions. SIMD lanes hold coordinates while evaluating, then point lanes
-for the algebra kernel. Every map and conversion belongs to the call.
+An element of F_(p^d) is a polynomial of degree below d, and when p >= 2d - 1
+the product of two of them is determined by its values at the 2d - 1 points
+0, 1, ..., 2d - 2, so 2d - 1 multiplications of values suffice, the least
+possible number. The generated code evaluates each input polynomial a at these
+points without a multiplication per point: it forms the forward differences
+Delta^k a(0) = k! sum_j S(j, k) a_j, with S(j, k) the Stirling numbers of the
+second kind, and then each next value needs only additions. The SIMD lanes
+hold one coordinate each during the evaluation and are then regrouped so that
+adjacent lanes hold the values of one coordinate at the points, as the
+Cayley-Dickson kernel expects. The Stirling and Montgomery constants are
+computed in every call from the field's prime.
 """
 
 import subprocess

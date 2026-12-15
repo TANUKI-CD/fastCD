@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Generate separate, explicitly targeted SIMD Montgomery experiments."""
+"""Generate Montgomery arithmetic in 32-bit lanes of SSE4.1, AVX2, or AVX-512.
+
+Each call writes one unit, value{L}.c, fast{L}.c, or packed{L}.c, for L
+lanes; the finite-field backends build on value{L}.c, which runs the value
+schedule of finite_value_schedule.h on whole vectors.
+"""
 
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WORK = ROOT / ".private/finite-optimization/representations"
+WORK = ROOT / "build/finite-generators"
 
 
 def generate(lanes, bits, prefix, target, fast=False, values=False, build=True):
@@ -77,10 +82,10 @@ void {name}_run(uint32_t* out,uint32_t* x,uint32_t* y,const FastCDPlanFF* p,uint
     Context c={{ {p}_set1_epi32((int)prime),{p}_set1_epi32((int)(0u-inv)),
         {p}_set1_epi32((int)r2),{p}_set1_epi32((int)fastcd_ff_prime_mul(p->inverse_dimension,r,&p->field)) }};
     size_t size=p->dimension*(loop?2:1);
-    /* Public buffers need only uint32_t alignment. Unaligned intrinsic loads
-     * also support arbitrary offsets within a queried workspace. */
+    /* The caller's arrays and workspace need only uint32_t alignment, since
+     * the schedule reaches them through the unaligned Word typedef and the
+     * loads below are unaligned. */
     Word* ax=(Word*)x; Word* by=(Word*)y; Word* result=(Word*)out;
-    /* Recursive word arrays are accessed through an unaligned vector typedef. */
     for(size_t i=0;i<size;i++) {{
         Word a={p}_loadu_si{bits}((const void*)(x+i*{lanes}));
         Word b={p}_loadu_si{bits}((const void*)(y+i*{lanes}));
@@ -102,8 +107,8 @@ void {name}_run(uint32_t* out,uint32_t* x,uint32_t* y,const FastCDPlanFF* p,uint
         f"typedef {v} Word;", f"typedef {v} Word __attribute__((aligned(1),may_alias));"
     )
     if fast:
-        # A complete bilinear coordinate a*b-c*d shares one reduction, since
-        # t = a*b+(p-c)*d < 2*p^2 < 2^63, t+m*p < 2^64 and REDC < 2p
+        # Since p < 2^31, a*b - x*y takes one Montgomery reduction:
+        # t = a*b + (p - x)*y < 2p^2 and t + m*p < 2^64 give a result below 2p
         extra = f"""
 static inline Word difference(Word a,Word b,Word x,Word y,const Context* c) {{
     Word pc={p}_sub_epi32(c->prime,x);

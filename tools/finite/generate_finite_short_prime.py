@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Use descendant packing with 16-bit Barrett/Montgomery prime arithmetic."""
+"""Append the prime-field product of generate_finite_shuffle.prime32() to a
+32-lane unit of generate_finite_short.py, with its Barrett or Montgomery
+arithmetic in place of the byte-shuffle tables.
+"""
 
 from generate_finite_shuffle import prime32
 

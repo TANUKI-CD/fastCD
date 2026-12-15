@@ -1,13 +1,17 @@
 /*
- * fastCD automated test suite.
+ * Tests of the real-coefficient API declared in fastcd.h. Products and the
+ * operations built on them are checked against the recursive oracle of
+ * reference_cd.h, against a long double sum of signed basis products, against
+ * hand-computed quaternion products, or against other library calls that must
+ * agree with them, and the public functions are called with invalid
+ * arguments, overlapping buffers, and short workspaces. The two oracles of
+ * reference_cd.h are themselves checked against each other and against the
+ * hand-computed products.
  *
- * Every arithmetic result is checked against tests/reference_cd.c, an
- * independent literal evaluation of the Cayley--Dickson doubling formula, and
- * every public routine is exercised through its documented validation,
- * aliasing and workspace contracts. "Exact" comparisons use ==, so they are
- * bitwise except that +0.0 and -0.0 compare equal: mathematically equivalent
- * operation orders can differ in the sign of an exact zero. Bitwise
- * comparisons are used where two library calls must agree identically.
+ * "Exact" comparisons use ==, so they are bitwise except that +0.0 and -0.0
+ * compare equal, because mathematically equivalent operation orders can
+ * differ in the sign of an exact zero. Bitwise comparisons are used where two
+ * library calls must agree identically.
  */
 
 #include <ctype.h>
@@ -161,7 +165,7 @@ static double random_small_integer(void) {
     return (double)((int)(next_random_u64() % UINT64_C(7)) - 3);
 }
 
-// Return a random double in [-1,1]
+// Return a random double in [-1,1)
 static double random_unit_interval(void) {
     uint64_t mantissa = next_random_u64() >> 11;
     double unit = (double)mantissa * (1.0 / 9007199254740992.0);
@@ -173,7 +177,7 @@ static void fill_small_integers(double* x, size_t count) {
     for (size_t i = 0; i < count; i++) x[i] = random_small_integer();
 }
 
-// Fill an array with random values in [-1,1]
+// Fill an array with random values in [-1,1)
 static void fill_unit_interval(double* x, size_t count) {
     for (size_t i = 0; i < count; i++) x[i] = random_unit_interval();
 }
@@ -327,7 +331,7 @@ static FastCDStatus mul_direct(double* out, const double* x, const double* y,
             FASTCD_ALGORITHM_DIRECT, workspace);
 }
 
-// Multiply with the Cariow--Cariowa algorithm
+// Multiply with the Cariow-Cariowa algorithm
 static FastCDStatus mul_cariow_cariowa(double* out, const double* x,
         const double* y, size_t dimension, const FastCDWorkspaceF64* workspace) {
     return fastcd_mul_with_algorithm_f64(out, x, y, dimension,
@@ -354,7 +358,7 @@ static FastCDStatus query_direct(size_t dimension, size_t* length) {
             FASTCD_ALGORITHM_DIRECT, length);
 }
 
-// Query the Cariow--Cariowa workspace
+// Query the Cariow-Cariowa workspace
 static FastCDStatus query_cariow_cariowa(size_t dimension, size_t* length) {
     return fastcd_mul_algorithm_workspace_size(dimension,
             FASTCD_ALGORITHM_CARIOW_CARIOWA, length);
@@ -385,9 +389,9 @@ typedef enum RouteKind {
 } RouteKind;
 
 /*
- * Evaluate one operation from oracle products only. For the ternary operators
- * the operands are named (x, y, z) = (a, b, x) of the library declarations,
- * and t1, t2 and t3 are scratch elements.
+ * Compute the expected result of a RouteKind operation from oracle products
+ * alone, using t1, t2, and t3 as scratch elements. The operator commutators
+ * name their operands (a, b, x) in fastcd.h; here they are (x, y, z).
  */
 // Compute the oracle reference of one route
 static bool route_reference(RouteKind kind, double* expected, const double* x,
@@ -644,9 +648,10 @@ static void test_algorithm_selection(void) {
                 "both automatic selections are quasilinear from N=64 (N=%zu)",
                 dimension);
         {
-            /* These are the documented tables (docs/c-api.md, "Algorithm
-             * selection"). A build without SIMD pairing serves batches from
-             * the single table and is recognized by its batch choice at N=16. */
+            /* These tables restate the rules of "Algorithm selection" in
+             * docs/c-api.md for N = 1 through 16. Builds without the
+             * two-lane SIMD kernels use the single-product rule for batches,
+             * and such a build is recognized by its batch choice at N = 16. */
             static const FastCDAlgorithm documented_single[] = {
                 FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_QUASILINEAR,
                 FASTCD_ALGORITHM_DIRECT, FASTCD_ALGORITHM_DIRECT,
@@ -755,8 +760,8 @@ static void test_algorithm_selection(void) {
             "public workspace query rejects a null length");
 
     {
-        // wide is twice the Cariow--Cariowa maximum, and the scratch covers the
-        // 2N table-kernel workspace at that maximum
+        // Operands of twice the Cariow-Cariowa maximum dimension, and the 2N
+        // doubles of scratch a Cariow-Cariowa product needs at that maximum
         enum { wide = 2048, scratch_length = 2048 };
         double x[wide];
         double y[wide];
@@ -2270,7 +2275,7 @@ static void test_random_floating_products(void) {
 
 /* ---------- Numerical fixtures ---------- */
 
-// Generate reproducible dense, noninteger coefficients in [-1,1]
+// Generate reproducible dense, noninteger coefficients in [-1,1)
 static double numerical_random(uint64_t* state) {
     uint64_t mantissa;
 
@@ -2282,10 +2287,12 @@ static double numerical_random(uint64_t* state) {
 }
 
 /*
- * Sum the signed basis products for each coordinate, independently of every
- * multiplication recurrence. Compensation reduces accumulation error even on
- * platforms where long double has the same precision as double. The fixtures
- * keep all products and partial sums in the normal double range.
+ * This computes the same compensated signed sum as
+ * reference_cd_mul_signed_f64, but from a precomputed sign table, and returns
+ * the long double result unrounded, so that errors are measured against more
+ * than double precision where long double provides it. Compensation still
+ * reduces the accumulation error where long double has the same precision as
+ * double.
  */
 // Compute a compensated direct basis-product reference in long double
 static void numerical_reference(long double* out, const double* x,
@@ -2313,10 +2320,13 @@ static void numerical_reference(long double* out, const double* x,
 }
 
 /*
- * Dense products range from about 2^-960 to about 2^960, and reciprocal
- * operands separately reach 2^900 and 2^-900. No fixture relies on overflow,
- * subnormal preservation or NaN semantics. Zero and near-zero output
- * coordinates are intentionally common.
+ * The fixtures, in the order of the names in test_numerical_fixtures: dense
+ * coefficients in [-1, 1); operands scaled so that products lie near 2^-960
+ * ("tiny") or 2^960 ("large"); operands scaled by 2^900 and 2^-900 in either
+ * order; an imaginary element squared, and multiplied by a nearly equal one,
+ * which give zero and near-zero imaginary coordinates; scales of 2^400 and
+ * 2^-400 mixed across coordinates; and scalar and imaginary parts 2^40 apart.
+ * No fixture relies on overflow, subnormal results, or NaN.
  */
 // Fill one deterministic finite-range or cancellation fixture
 static void numerical_fill(double* x, double* y, size_t dimension,
@@ -2491,8 +2501,8 @@ static bool batch_matches(const MulRoute* route, const double* out,
         size_t out_stride, const double* x, size_t x_stride, const double* y,
         size_t y_stride, size_t count, size_t dimension,
         const FastCDWorkspaceF64* workspace, double* scalar, double* expected) {
-    // An automatic batch of two or more records follows the batch selection,
-    // so reproduce it with that algorithm rather than the single-product default
+    // Automatic batches of two or more elements use the batch selection, so
+    // the single products that check them use the same algorithm
     FastCDAlgorithm batch_algorithm = FASTCD_ALGORITHM_AUTO;
     bool use_batch_default = route->algorithm == FASTCD_ALGORITHM_AUTO
         && count >= 2
@@ -2881,7 +2891,7 @@ static void test_batch_multiplication(void) {
     }
 }
 
-// Check floating batches, odd tails, and dimensions beyond the SIMD storage bound
+// Check floating batches, odd tails, and N beyond the SIMD storage bound
 static void test_batch_backends(void) {
     const size_t dimensions[] = {16, 32, 64, 128, 1024, 2048, 4096, 8192};
 
@@ -2936,9 +2946,12 @@ static void test_batch_backends(void) {
                             SENTINEL) && guarded_workspace_intact(&workspace),
                         "backend preserves padding and guards N=%zu", dimension);
                 for (size_t k = 0; k < count; k++) {
-                    /* A product by a scalar is exact for direct and quasilinear,
-                     * but the Cariow--Cariowa transforms round, so that algorithm
-                     * is always checked against its own single-product result. */
+                    /* Through N = 128 each batch element must equal the
+                     * single product bit for bit. Above it, y is the real
+                     * scalar 0.5 or -2, so direct and quasilinear products
+                     * are exactly x times that scalar, while Cariow-Cariowa,
+                     * whose transforms round even then, is still compared
+                     * with its single product. */
                     if (dimension <= 128
                             || algorithm == FASTCD_ALGORITHM_CARIOW_CARIOWA) {
                         CHECK(fastcd_mul_with_algorithm_f64(scalar,
@@ -3159,16 +3172,18 @@ static void test_nonfinite_propagation(void) {
 
 /* ---------- Noncommutative and nonassociative products ---------- */
 
-// Compare cross, commutators, associator, and operator commutators with the oracle
+// Compare every composite product with its oracle composition
 static void test_composite_products(void) {
     const size_t dimensions[] = {1, 2, 4, 8, 16, 32, 64, 128, 256};
     const size_t trials = 8;
 
     printf("\n=== composite products ===\n");
 
-    /* Adjacent vectors must use their own extents, not the scratch extent.
-     * The workspace follows the output immediately and has exactly the
-     * queried length, whatever the build's kernels require. */
+    /* The overlap checks must measure each vector by its own length, not by
+     * the workspace length: x, y, the output, and the workspace sit back to
+     * back, with the workspace exactly as long as the query reports, so the
+     * calls succeed only if no range is overstated. Moving the workspace back
+     * by one coordinate must then be rejected. */
     {
         size_t required = 0;
         double* storage = NULL;

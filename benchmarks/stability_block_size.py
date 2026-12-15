@@ -1,10 +1,14 @@
 """Time quasilinear products for several balanced-accumulation block sizes.
 
-Each build is the measured source configured with
--DFASTCD_TUNING_DEFINITIONS=FASTCD_SUM_BLOCK=B, except that the default block
-size 8 needs no definition. The generated leaves always use blocks of 8, so
-only the sums inside the recursion change. Paired blocks rotate the order of
-the builds; ratios compare each block size with 8.
+Balanced accumulation adds the terms of a long sum in blocks of
+FASTCD_SUM_BLOCK terms, 1, 4, 8, or 16 (see src/balanced_sum.h), and then
+combines the block totals in a balanced tree. Each build is given as
+--build SIZE=DIRECTORY and is the measured source configured with
+-DFASTCD_TUNING_DEFINITIONS=FASTCD_SUM_BLOCK=SIZE, except that the default
+size 8 needs no definition. The generated leaf kernels always use blocks of
+8, so only the sums outside them change. Every timing block runs all builds,
+in an order that rotates by one position per timing block, and the ratios
+compare each block size with 8.
 """
 
 from __future__ import annotations

@@ -1,3 +1,8 @@
+/* Check the complex octonion leaf ql_complex_cross_8 of the generated
+ * quasilinear kernels, which forms the alternating product of operands stored
+ * as real and imaginary planes. With x = a + ib and y = c + id, its real and
+ * imaginary planes must equal coordinates 1 to 7 of ac - bd and ad + bc,
+ * computed with the recursive oracle of reference_cd.h. */
 #include <math.h>
 #include <stdio.h>
 
@@ -8,7 +13,7 @@
 #define FASTCD_NAME(name) test_##name
 #include "generated/quasilinear_kernels.h"
 
-// Check the complex leaf directly against four independent real products
+// Check the 196 pairs of single-coordinate operands and 256 dense pairs
 int main(void) {
     size_t checked = 0;
     for (size_t trial = 0; trial < 452; trial++) {

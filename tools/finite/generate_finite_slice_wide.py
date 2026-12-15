@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""AVX-512 ternary bit planes; eight coefficient/descendant lanes."""
+"""Generate AVX-512 versions of slicevec4.c, with eight coefficients per vector.
+
+It writes sliceplain8.c, which takes the tensor maps as arguments, and
+slicevec8.c, which reads the maps of finite_maps.c and encodes coefficients
+with finite_ternary_io.h.
+"""
 
 import subprocess
 

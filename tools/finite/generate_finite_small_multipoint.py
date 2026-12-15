@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Adaptive CRT point/descendant packing for small-characteristic fields."""
+"""Generate the AVX-512BW backend for extension fields with p < 8, sm32.c.
+
+Each coordinate occupies 8, 16, or 32 lanes, one per channel of the CRT
+tensor, whichever pads the channels least, and the arithmetic is the
+byte-shuffle arithmetic of generate_finite_shuffle.py.
+"""
 
 import re
 import subprocess

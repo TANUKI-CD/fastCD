@@ -1,11 +1,13 @@
-/* Call the complex and finite-field API with out-of-line field symbols. In
- * shared builds this catches missing export annotations on inline emitters. */
+/* Call the complex and finite-field API with FASTCD_FF_FIELD_EXTERN_ONLY
+ * defined, so that finite.h declares its inline field functions as library
+ * symbols instead of defining them. In shared builds the test then fails to
+ * link if the library does not export those symbols. */
 #define FASTCD_FF_FIELD_EXTERN_ONLY
 #include "fastcd/finite.h"
 #include "fastcd/complex.h"
 #include <stdlib.h>
 
-// Check field arithmetic, one finite-field product and one complex product
+// Check field arithmetic, one finite-field product, and one complex product
 int main(void) {
     FastCDField f;
     FastCDPlanFF p;

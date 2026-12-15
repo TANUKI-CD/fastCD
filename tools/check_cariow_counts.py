@@ -1,8 +1,20 @@
 #!/usr/bin/env python3
-"""Instrument actual scalar Cariow-Cariowa leaves and table kernels through 1024.
+"""Check the operation counts of the scalar Cariow-Cariowa kernels.
 
-Optional C++ development check only; the library remains allocation-free C11.
-Counts follow docs/mathematics.md: constant-zero operations and signs are free.
+The script compiles the generated leaves and the table kernel of
+src/cariow_cariowa_impl.h as C++, with a number type that counts its own
+operations, multiplies once at every dimension from 1 through 1024, and
+asserts the counts M, A, and E that docs/mathematics.md gives for
+Cariow-Cariowa, in its conventions: sign changes, multiplications by +/-1,
+and operations on known zeros are free. At dimension 1, which the docs do not
+list, the expected counts are (2, 1, 1).
+
+Above the leaf dimension, the additions actually executed exceed A by one per
+chain for each nonempty group of mask words, since every chain starts from
+zero, and the script asserts this as well. The options --leaf, --chains, and
+--words set FASTCD_CC_LEAF, FASTCD_CC_TABLE_CHAINS, and FASTCD_CC_WORD_BLOCK,
+and --output also writes the JSON report to a file. The compiler is $CXX, or
+c++ by default.
 """
 from __future__ import annotations
 
@@ -151,9 +163,9 @@ def main() -> None:
         if n > args.leaf:
             assert row["A_executed"] == row["A"] + args.chains * row[
                 "nonempty_word_groups"], row
-            row["A_executed_before"] = row["A"] + args.chains * n
+            row["A_executed_every_group"] = row["A"] + args.chains * n
         else:
-            row["A_executed_before"] = row["A_executed"]
+            row["A_executed_every_group"] = row["A_executed"]
     files = ["tools/check_cariow_counts.py", "src/cariow_cariowa.c",
              "src/cariow_cariowa_impl.h",
              "src/generated/cariow_cariowa_kernels.h",
@@ -163,13 +175,14 @@ def main() -> None:
                 "word_block": args.words, "counts": rows,
                 "source_sha256": {name: hashlib.sha256(
                     (root / name).read_bytes()).hexdigest() for name in files},
-                "scope": "uniform CC schedule; optional outer doubling is unchanged",
+                "scope": ("uniform CC schedule; the optional outer doubling "
+                          "build is not measured"),
                 "A_convention": "published model excludes known-zero operations",
                 "A_executed_convention": ("source-level executed binary additions; "
                                           "includes exact zero operations, "
                                           "not a native-instruction count"),
-                "small_dimension_note": ("N1 unchanged generated schedule has "
-                                         "M2/A1/E1; N2 E3")}
+                "small_dimension_note": ("the generated schedule has M2/A1/E1 at N1 "
+                                         "and E3 at N2")}
     if args.output:
         args.output.write_text(json.dumps(document, indent=2) + "\n")
     print(json.dumps(document, indent=2))

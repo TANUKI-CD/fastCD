@@ -3,8 +3,9 @@
 #include <stdint.h>
 #include "fastcd/finite.h"
 
-/* Private record interfaces, with lengths in bytes only at the validation
- * boundary. Arithmetic assumes initialized plans and canonical residues. */
+/* Validation and evaluation shared by the finite-field units: the overlap
+ * test, the buffer checks of a product, which take byte lengths, and the
+ * products that run after those checks. */
 
 // Report whether two byte ranges overlap, comparing addresses as integers
 static inline int fastcd_ff_overlap(
@@ -14,14 +15,14 @@ static inline int fastcd_ff_overlap(
     return x <= y ? y - x < an : x - y < bn;
 }
 
-// Validate writable output/scratch against complete inputs and the copied plan
+// Check one product's pointers, scratch length, and buffer overlaps
 FastCDFFStatus fastcd_ff_validate(void* out, const void* x, const void* y, size_t bytes,
         const void* plan, size_t plan_bytes, void* scratch, size_t need,
         size_t available);
 // Evaluate the degree-specialized defining recursion after validation
 void fastcd_ff_direct(
         uint32_t*, const uint32_t*, const uint32_t*, const FastCDPlanFF*, uint32_t*);
-// Select arithmetic for a validated single record or a record within a batch
+// Evaluate one validated product, alone or within a batch
 void fastcd_ff_mul_unchecked(uint32_t*, const uint32_t*, const uint32_t*,
         const FastCDPlanFF*, FastCDAlgorithm, uint32_t*);
 #endif

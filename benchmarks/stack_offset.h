@@ -15,14 +15,15 @@
 #define FASTCD_BENCH_NOINLINE __attribute__((noinline))
 #endif
 
-/* Stack placement for timed blocks. A process keeps one randomized stack
- * position for its whole life, and some kernels run markedly slower at a few
- * 16-byte positions within a 4 KB page. A runner that times every block in
- * one process therefore runs each block at its own stack offset. The offsets
- * are spread evenly over the page, so that the observations of a cell sample
- * many placements instead of sharing one. */
+/* Helpers that run each timed block at its own stack offset. Some kernels run
+ * markedly slower at a few 16-byte stack positions within a 4 KB page, and a
+ * process keeps one randomized stack position for its whole life. A runner
+ * that times every block in one process therefore runs each block with the
+ * stack moved down by its own offset, and the offsets are spread evenly over
+ * the page, so that the observations of each task sample many placements
+ * instead of sharing one. */
 
-// Return a block's stack offset in bytes: evenly spaced 16-byte steps over one page
+// Return a block's stack offset: evenly spaced 16-byte steps over one page
 static inline size_t fastcd_block_stack_offset(size_t block, size_t blocks) {
     return 16 * (block % blocks * 256 / blocks);
 }

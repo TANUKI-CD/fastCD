@@ -1,6 +1,8 @@
-/* Check the generated direct value schedule over F_13 through dimension 1024.
- * The oracle is a signed-XOR convolution from the defining doubling law, and
- * the test also counts value multiplications and guards the scratch bounds. */
+/* Check the generated direct value schedule of src/finite/direct_value.h over
+ * residues modulo 13 through dimension 1024. Each coordinate k of a product
+ * must equal the sum of s(i, j) x[i] y[j] over i XOR j = k, with basis signs
+ * s from the doubling formula, the product must use exactly N^2 value
+ * multiplications, and it must not write outside its scratch. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,10 +38,10 @@ static int sign(size_t n, size_t i, size_t j) {
     return (j == h ? -1 : 1) * sign(h, j - h, i - h);
 }
 
-// Compare exact products, multiplication counts and scratch canaries at each N
+// Check products, multiplication counts, and scratch canaries at each N
 int main(void) {
     for (size_t n = 1; n <= 1024; n *= 2) {
-        // Leaves through eight coordinates use no scratch; larger records 2N-16
+        // Leaves through eight coordinates use no scratch, larger N use 2N-16
         size_t scratch = n <= 8 ? 0 : 2 * n - 16;
         Word* data = calloc(4 * n + scratch + 2, sizeof(*data));
         if (!data) return EXIT_FAILURE;

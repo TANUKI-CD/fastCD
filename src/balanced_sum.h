@@ -1,6 +1,17 @@
-/* Internal binary64 reduction schedule, instantiated with FASTCD_REAL,
- * FASTCD_ZERO and FASTCD_NAME. Independent SIMD lanes never interact. There is
- * no include guard, because the scalar and paired types share this code. */
+/*
+ * Balanced accumulation: the terms of a long sum are added in sequence in
+ * blocks of B = FASTCD_SUM_BLOCK, and the block totals are combined pairwise
+ * like the digits of a binary counter, two totals being added whenever they
+ * cover the same number of blocks. A sum of m terms still takes m - 1
+ * additions, but its rounding depth is at most B + ceil(log2(ceil(m / B)))
+ * instead of m - 1. The quasilinear kernels use it for their sums of growing
+ * length, over R and C, as does the pairing of complex coefficients.
+ *
+ * The file is a template: the includer defines FASTCD_REAL, FASTCD_ZERO, and
+ * FASTCD_NAME for one element type. It has no include guard because one
+ * translation unit may instantiate it for both double and FastCDPair, whose
+ * two lanes then hold two independent sums with one shared counter.
+ */
 #include <limits.h>
 
 #ifndef FASTCD_SUM_BLOCK
@@ -10,6 +21,10 @@
 #error "FASTCD_SUM_BLOCK must be 1, 4, 8, or 16"
 #endif
 
+/* One sum in progress: levels[j] holds the total of 2^j consecutive blocks
+ * when bit j of blocks is set, and block holds the total of the first used
+ * terms of the current block. levels cannot overflow, since a carry past its
+ * last entry would need more than SIZE_MAX blocks. */
 typedef struct FASTCD_NAME(BalancedSum) {
     FASTCD_REAL levels[sizeof(size_t) * CHAR_BIT];
     FASTCD_REAL block;
@@ -38,7 +53,7 @@ static inline void FASTCD_NAME(sum_block)(FASTCD_NAME(BalancedSum)* sum,
     sum->blocks++;
 }
 
-// Accumulate a fixed small block, then carry its total through a balanced tree
+// Add one term to the current block, carrying the block total once it is full
 static inline void FASTCD_NAME(sum_push)(FASTCD_NAME(BalancedSum)* sum,
         FASTCD_REAL value) {
     if (sum->used == 0) sum->block = value;
@@ -50,12 +65,9 @@ static inline void FASTCD_NAME(sum_push)(FASTCD_NAME(BalancedSum)* sum,
     }
 }
 
-/* Rightmost blocks fold first, with m-1 additions for m > 0 terms, a depth of
- * at most B-1 + ceil(log2(ceil(m/B))) + 1, and no arithmetic zero inserted.
- * The level array covers every addressable array, since a carry past it would
- * need SIZE_MAX+1 terms even when B = 1, and no shift by a type width occurs.
- * Recursion-local bounded arrays add O(log N) machine words per reduction and
- * at most O(log^2 N) live words, within O(N) total storage. */
+/* No zero is ever added, so a sum of m > 0 terms takes m - 1 additions and a
+ * single term, even -0.0, is returned unchanged; an empty sum is
+ * FASTCD_ZERO. */
 // Finish a reduction, folding the partial block and then the occupied levels
 static inline FASTCD_REAL FASTCD_NAME(sum_finish)(
         const FASTCD_NAME(BalancedSum)* sum) {
@@ -76,9 +88,6 @@ static inline FASTCD_REAL FASTCD_NAME(sum_finish)(
     return result;
 }
 
-/* The whole-block helpers below share the binary counter across synchronized
- * streams. Hot loops form each block directly and call them once per block,
- * and the streaming helper above serves irregular internal callers. */
 // Keep a function out of line on every supported compiler
 #ifndef FASTCD_NOINLINE
 #if defined(_MSC_VER)
@@ -90,6 +99,9 @@ static inline FASTCD_REAL FASTCD_NAME(sum_finish)(
 #endif
 #endif
 
+/* Sums of equal length can share one binary counter: BalancedTree2 and
+ * BalancedTree3 keep a Sum2 or Sum3 of two or three totals at each level, and
+ * sum2_block and sum3_block insert one block of every sum at once. */
 typedef struct FASTCD_NAME(Sum2) {
     FASTCD_REAL first, second;
 } FASTCD_NAME(Sum2);
@@ -139,7 +151,7 @@ static inline void FASTCD_NAME(sum3_block)(FASTCD_NAME(BalancedTree3)* tree,
     tree->blocks++;
 }
 
-// Complete two trees, folding a partial rightmost block before the occupied levels
+// Finish two sums, folding a partial last block before the occupied levels
 static inline FASTCD_NAME(Sum2) FASTCD_NAME(sum2_finish)(
         const FASTCD_NAME(BalancedTree2)* tree, FASTCD_NAME(Sum2) tail,
         int have_tail) {
@@ -159,7 +171,7 @@ static inline FASTCD_NAME(Sum2) FASTCD_NAME(sum2_finish)(
     return tail;
 }
 
-// Complete three trees with the same rightmost-first schedule as sum_finish
+// Finish three sums in the same rightmost-first order as sum_finish
 static inline FASTCD_NAME(Sum3) FASTCD_NAME(sum3_finish)(
         const FASTCD_NAME(BalancedTree3)* tree, FASTCD_NAME(Sum3) tail,
         int have_tail) {
@@ -203,7 +215,7 @@ static FASTCD_NOINLINE FASTCD_NAME(Sum3) FASTCD_NAME(sum3_arrays_long)(
     return FASTCD_NAME(sum3_finish)(&tree, total, count % FASTCD_SUM_BLOCK != 0);
 }
 
-// Reduce three arrays, folding a short reduction as one block without a level array
+// Sum three arrays, adding up to FASTCD_SUM_BLOCK terms as one plain block
 static inline FASTCD_NAME(Sum3) FASTCD_NAME(sum3_arrays)(
         const FASTCD_REAL* first, const FASTCD_REAL* second,
         const FASTCD_REAL* third, size_t count) {

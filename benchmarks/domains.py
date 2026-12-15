@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Benchmark direct and quasilinear CD multiplication over odd finite fields and C.
+"""Benchmark direct and quasilinear multiplication over C and odd finite fields.
 
-The default protocol uses 10,000 deterministic pairs, 24 balanced blocks,
-two warmup passes and at least 20 ms per observation. Each block runs at its
-own stack offset within one runner process. All pairs are verified
-outside timing. Whole-corpus replay, allocation exclusions and statistical
-summaries match the real-coefficient benchmark. Cariow--Cariowa is not measured.
+For each field and dimension, a cell, the script writes, or reuses, a
+deterministic corpus of operand pairs and runs the C runner
+fastcd_domains_benchmark once. The runner verifies every pair outside timing
+and then times the two algorithms in each mode of --modes, in balanced blocks
+within that one process, each block at its own stack offset; with --baseline,
+it also times the complex product formed from three real quasilinear products.
+The script summarizes the blocks as benchmark.py does and writes a JSON result
+and a Markdown table.
+
+By default a cell has 10,000 pairs and 24 blocks, with two warmup passes per
+task and at least 20 ms per observation.
 """
 
 from __future__ import annotations
@@ -23,7 +29,7 @@ import numpy as np
 
 try:
     from . import benchmark as real_benchmark
-except ImportError:  # Support direct execution from this directory.
+except ImportError:  # Support direct execution from this directory
     import benchmark as real_benchmark
 
 DEFAULT_FIELDS = "3:1,5:1,13:1,3:5,5:2,13:5,65521:1,65521:2,2147483647:1,0:2"
@@ -32,7 +38,11 @@ DEFAULT_FIELDS = "3:1,5:1,13:1,3:5,5:2,13:5,65521:1,65521:2,2147483647:1,0:2"
 def corpus(
     path: Path, p: int, d: int, n: int, trials: int, seed: int
 ) -> dict[str, Any]:
-    """Write x then y in native canonical format, with a bound manifest."""
+    """Write x then y in native canonical format, with a manifest of both.
+
+    An existing corpus with a manifest is reused when the two agree with each
+    other and with this configuration; otherwise ValueError is raised.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     dtype = np.dtype(np.uint32 if p else np.complex128)
     entropy = [seed, p, d, n, trials]
@@ -116,7 +126,6 @@ def report(path: Path, document: dict[str, Any]) -> None:
         "",
         "| Field | N | Mode | Direct | Quasilinear | Direct/QL (95% CI) |",
         "|---|---:|---|---:|---:|---|",
-        "",
     ]
     for run in document["runs"]:
         field = f"F({run['char']}^{run['deg']})" if run["char"] else "C"
@@ -127,7 +136,7 @@ def report(path: Path, document: dict[str, Any]) -> None:
             lines.append(
                 f"| {field} | {run['dimension']} | {mode} | "
                 f"{means['direct']['mean']:.2f} | {means['quasilinear']['mean']:.2f} | "
-                f"{ratio['geometric_mean']:.3f} ({lo:.3f}–{hi:.3f}) |"
+                f"{ratio['geometric_mean']:.3f} ({lo:.3f}-{hi:.3f}) |"
             )
     lines += [
         "",

@@ -18,11 +18,18 @@
 #define FASTCD_BENCHMARK_BUILD_ID "unknown"
 #endif
 
-/* Complex and finite-field multiplication benchmark runner. Allocation, field
- * setup, corpus I/O and oracle verification all happen outside timing, and
- * each timed observation replays whole corpus passes. Each block rotates every
- * algorithm and mode task to balance their positions and runs at its own
- * stack offset (see stack_offset.h). */
+/* Benchmark runner for complex and finite-field multiplication. Each
+ * invocation times direct and quasilinear multiplication, in batch mode,
+ * single mode, or both, at one dimension over one corpus of operand pairs and
+ * prints one JSON document for benchmarks/domains.py. Over C, the option
+ * --baseline adds the complex product formed from three real quasilinear
+ * products as a third algorithm.
+ *
+ * Allocation, field setup, corpus input, and verification against the
+ * schoolbook reference of verify() happen before timing, and every
+ * observation replays whole corpus passes. Each block rotates the task order
+ * by one position to balance task positions, and because all blocks run in
+ * this one process, each runs at its own stack offset (see stack_offset.h). */
 typedef struct {
     uint32_t p, d;
     size_t n, trials, words, bytes, length;
@@ -58,7 +65,7 @@ static int basis_sign(size_t n, size_t i, size_t j) {
     return (j == h ? -1 : 1) * basis_sign(h, j - h, i - h);
 }
 
-// Use schoolbook polynomial multiplication and ordinary remainder arithmetic
+// Multiply two field elements by schoolbook convolution and reduction
 static void scalar_reference(
         uint32_t* out, const uint32_t* x, const uint32_t* y, const FastCDField* f) {
     uint64_t a[23] = {0};
@@ -90,8 +97,11 @@ static int run(Task* t, int alg) {
         return 1;
     }
     if (alg == 2) {
-        // Three real CD products form an independent complex baseline, timed
-        // with packing and reconstruction in preallocated buffers
+        /* The complex baseline splits x and y into their real parts xr, yr
+         * and imaginary parts xi, yi, forms the three real quasilinear
+         * products u = xr yr, v = xi yi, and w = (xr + xi)(yr + yi), and
+         * returns u - v as the real part and w - u - v as the imaginary part.
+         * The splitting and reconstruction are timed with the products. */
         double *xr = t->real_storage, *xi = xr + t->n, *yr = xi + t->n, *yi = yr + t->n;
         double *sx = yi + t->n, *sy = sx + t->n, *u = sy + t->n, *v = u + t->n,
                *w = v + t->n;
@@ -132,7 +142,7 @@ static int run(Task* t, int alg) {
     return 1;
 }
 
-// One timed observation: a task's calibrated corpus passes and their elapsed time
+// One timed observation: a calibrated number of corpus passes and their time
 typedef struct {
     Task* task;
     int algorithm;
@@ -150,7 +160,7 @@ static int observe(void* context) {
     return 1;
 }
 
-// Hash output bytes after timing to keep results observable and record provenance
+// Hash the output bytes after timing to keep the results observable
 static uint64_t checksum(const Task* t) {
     const unsigned char* a = t->out;
     uint64_t h = UINT64_C(14695981039346656037);
@@ -159,7 +169,7 @@ static uint64_t checksum(const Task* t) {
     return h;
 }
 
-// Check every pair in each requested implementation/mode against an independent oracle
+// Check every requested algorithm and mode against an independent oracle
 static int verify(
         Task* t, int algorithms, int both, size_t* verified, long double* max_error) {
     if (t->n > SIZE_MAX / t->n) return 0;
@@ -269,7 +279,7 @@ static size_t parse(const char* value) {
     return (size_t)n;
 }
 
-// Set up, verify, calibrate and time a single field/dimension corpus
+// Set up, verify, calibrate, and time a single field/dimension corpus
 int main(int argc, char** argv) {
     if (argc == 2 && strcmp(argv[1], "--metadata") == 0) {
         printf("{\"schema\":\"fastcd-domains-1\",\"build_id\":\"%s\",\"version\":\"%"
@@ -358,8 +368,6 @@ int main(int argc, char** argv) {
     size_t item = t.p ? 4 : 8;
     if (t.trials > SIZE_MAX / t.bytes || t.length > SIZE_MAX / item)
         return EXIT_FAILURE;
-    // Corpus I/O and every scratch allocation precede verification and timing,
-    // so no implementation allocates inside its timer
     t.x = malloc(t.trials * t.bytes);
     t.y = malloc(t.trials * t.bytes);
     t.out = malloc(t.trials * t.bytes);
@@ -395,8 +403,8 @@ int main(int argc, char** argv) {
     }
     int tasks = algorithms * (both ? 2 : 1);
     int selected_mode = t.single;
-    // Calibrate whole corpus passes independently for each algorithm and mode,
-    // so every observation covers the same pairs
+    // Warm up each task, then double its pass count until the passes take
+    // at least --min-time-ms
     size_t passes[6] = {1, 1, 1, 1, 1, 1};
     for (int task = 0; task < tasks; task++) {
         int a = both ? task / 2 : task;
@@ -429,9 +437,7 @@ int main(int argc, char** argv) {
             fastcd_algorithm_string(fastcd_domain_auto_algorithm(t.n)), warmup,
             minimum);
     const char* names[3] = {"direct", "quasilinear", "three_real"};
-    // Rotate task positions between blocks and give each block its own stack
-    // offset, with serialization, checksums and flushing after each timer and
-    // never inside measured product passes
+    // Time every task once per block, in rotated order, at the block's offset
     for (size_t block = 0; block < blocks; block++)
         for (int k = 0; k < tasks; k++) {
             int task = (int)((block + (size_t)k) % (size_t)tasks);

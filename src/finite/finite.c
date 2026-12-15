@@ -1,11 +1,23 @@
+/*
+ * Finite-field multiplication after validation. fastcd_ff_mul_unchecked
+ * resolves AUTO and runs, through fastcd_ff_finite_execute, a packed backend
+ * when one applies, or for a quasilinear product over a prime field the
+ * register-value schedule. Otherwise the degree-specialized buffer schedule
+ * or direct recursion instantiated here runs. fastcd_ff_cd_mul, the checked
+ * quasilinear entry point, validates its buffers and then calls
+ * fastcd_ff_mul_unchecked.
+ */
+
 #include <string.h>
 #include "internal.h"
 #include "field_internal.h"
 #include "finite_backend.h"
 
-/* Instantiate the buffer schedule once per supported polynomial degree. A
- * product selects its degree outside the recursion, so the compiler sees
- * constant coefficient sizes and field operations. */
+/* Instantiate the buffer schedule of schedule_impl.h and the direct recursion
+ * of direct_instance.h once for each degree d = 1 to 12, with the schedule's
+ * statistics hooks empty. Each instance sees a constant coefficient size, and
+ * dispatch() and fastcd_ff_direct() choose one by degree before the recursion
+ * starts. */
 #define FASTCD_FF_STATS_DECL
 #define FASTCD_FF_STATS_ARG
 #define FASTCD_FF_RECORD_NODE(n) ((void)0)
@@ -49,7 +61,7 @@
 // Run the buffer schedule specialized for the plan's degree
 static void dispatch(uint32_t* out, const uint32_t* x, const uint32_t* y,
         const FastCDPlanFF* plan, uint32_t* workspace, int loop) {
-    // Public CD calls pass loop = 0; the loop component serves the private template
+    // A nonzero loop runs the loop schedule instead of quasilinear cd()
     switch (plan->field.degree) {
 #define FASTCD_FF_CASE(d)                                                              \
     case d: {                                                                          \
@@ -76,7 +88,7 @@ static void dispatch(uint32_t* out, const uint32_t* x, const uint32_t* y,
     }
 }
 
-// Validate a full CD record and its active scratch before entering any backend
+// Validate a full product and its scratch before entering any backend
 FastCDFFStatus fastcd_ff_cd_mul(uint32_t* out, const uint32_t* x, const uint32_t* y,
         const FastCDPlanFF* plan, uint32_t* workspace, size_t available) {
     if (plan == NULL) return FASTCD_FF_NULL_POINTER;
@@ -97,27 +109,24 @@ void fastcd_ff_mul_unchecked(uint32_t* out, const uint32_t* x, const uint32_t* y
     if (algorithm == FASTCD_ALGORITHM_AUTO)
         algorithm = fastcd_domain_auto_algorithm(plan->dimension);
     if (algorithm == FASTCD_ALGORITHM_DIRECT) {
-        /* Packed backends run the defining recursion on their own coefficient
-         * encodings. The scalar recursion covers every other case. */
+        /* A packed backend runs direct multiplication on its own encoding.
+         * Below FASTCD_FF_PACKED_MIN_DIMENSION, or when no backend takes the
+         * product, the scalar recursion of direct_instance.h runs instead. */
         if (plan->dimension < FASTCD_FF_PACKED_MIN_DIMENSION ||
                 !fastcd_ff_finite_execute(
                         out, x, y, plan, workspace, FASTCD_FF_SCHEDULE_DIRECT))
             fastcd_ff_direct(out, x, y, plan, workspace);
     } else if (!fastcd_ff_finite_execute(
                        out, x, y, plan, workspace, FASTCD_FF_SCHEDULE_CD))
-        /* Backends convert canonical coefficients inside the call and return
-         * one when they handled the product. The prime value schedule always
-         * does, so only extension fields without a backend reach the portable
-         * buffer schedule. */
+        /* fastcd_ff_finite_execute returns zero only for an extension field
+         * that no packed backend serves, since a prime field falls back to the
+         * register-value schedule of finite_prime.c. */
         dispatch(out, x, y, plan, workspace, 0);
 }
 
 // Run the scalar direct recursion specialized for the plan's degree
 void fastcd_ff_direct(uint32_t* out, const uint32_t* x, const uint32_t* y,
         const FastCDPlanFF* p, uint32_t* work) {
-    /* Direct products use this recursion below FASTCD_FF_PACKED_MIN_DIMENSION
-     * and when no packed backend serves the field. It shares only the
-     * fixed-degree field primitives with quasilinear multiplication. */
     switch (p->field.degree) {
 #define DIRECT_CASE(d)                                                                 \
     case d:                                                                            \

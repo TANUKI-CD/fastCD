@@ -1,32 +1,36 @@
 #!/usr/bin/env python3
-"""Verify the octonion leaf of the quasilinear Cayley--Dickson schedule.
+"""Verify the octonion leaf of the quasilinear Cayley-Dickson schedule.
 
-Everything runs in exact rational arithmetic (fractions.Fraction); a complex
-coefficient a + iota*b is the pair (a, b), as in fastCD's real/imaginary planes.
+Everything runs in exact rational arithmetic (fractions.Fraction), and a
+complex coefficient a + iota*b is the pair (a, b), as in fastCD's real and
+imaginary planes. The script makes four checks:
 
   1. The identity of Theorem "Octonion leaf",
-         C_3(X,Y) = -iota L_1^T(L_1X x L_1Y) + 1/2 sum_{j=2..4} L_j^T(L_jX x L_jY),
-     on all 49 pairs of basis vectors.  Both sides are bilinear with structure
-     constants in Z[1/2][iota], so this proves it over every field containing
-     1/2 and a square root iota of -1.
-  2. The three-stage real evaluation of that identity (the schedule emitted by
-     tools/generate_kernels.py: octonion_cross) on all 196 pairs of real basis
-     vectors of the planes, with every operation counted: 72 input-dependent
-     multiplications, 156 additions/subtractions, 15 halvings.
+         C_3(X,Y) = -iota L_1^T(L_1X x L_1Y)
+                    + 1/2 sum_{j=2..4} L_j^T(L_jX x L_jY),
+     on all 49 pairs of basis vectors. Both sides are bilinear with structure
+     constants in Z[1/2][iota], so this proves it over R[iota]/(iota^2 + 1)
+     for every commutative ring R in which 2 is invertible.
+  2. The three-stage real evaluation of that identity, the schedule that
+     octonion_cross in tools/generate_kernels.py emits, on all 196 pairs of
+     real basis vectors of the planes, with every operation counted: 72
+     input-dependent multiplications, 156 additions and subtractions, and 15
+     halvings, split over the stages as in docs/mathematics.md.
   3. The same check on the generated C kernel ql_complex_cross_8 itself, read
-     from src/generated/quasilinear_kernels.h (found automatically inside a
-     fastCD checkout, or pass its path as the only argument).
-  4. The closed forms for the kernel and full-product counts against the
+     from src/generated/quasilinear_kernels.h, which is found automatically
+     inside a fastCD checkout or passed as the only argument. Without the
+     file, this check is skipped.
+  4. The closed forms of the kernel and full-product counts against the
      recurrences they solve, for levels up to 40.
 
-Usage:  python3 verify_octonion_leaf.py [path/to/quasilinear_kernels.h]
+Usage: python3 tools/verify_octonion_leaf.py [path/to/quasilinear_kernels.h]
 """
 import sys
 from fractions import Fraction
 from pathlib import Path
 
 
-# ---- Reference: the defining Cayley--Dickson product with every mu_k = -1 ----
+# ---- Reference: the defining Cayley-Dickson product with every mu_k = -1 ----
 def cd_mul(x, y):
     """(a,b)(c,d) = (ac - conj(d) b, da + b conj(c)), the paper's eq. (2.1)."""
     if len(x) == 1:
@@ -53,11 +57,13 @@ def reference(xr, xi, yr, yi):
 COUNT = {"M": 0, "A": 0, "E": 0}
 
 class Num:
-    """A rational with a tag: 'x' or 'y' (linear in one operand) or 'xy' (bilinear).
+    """A rational tagged 'x' or 'y' (linear in one operand) or 'xy' (bilinear).
 
     The assertions make the evaluation a bilinear algorithm by construction:
     sums stay within one tag and every product is an x-form times a y-form.
-    Sign changes are free, as in the paper's counting convention.
+    Each operation is counted in COUNT, additions and subtractions in A,
+    products in M, and halvings in E, while sign changes are free, as in the
+    paper's counting convention.
     """
     def __init__(self, value, tag):
         self.v, self.tag = Fraction(value), tag
@@ -129,20 +135,21 @@ def leaf(xr, xi, yr, yi, stages=None):
     LX = leaf_maps(list(zip(xr, xi, strict=True)))
     LY = leaf_maps(list(zip(yr, yi, strict=True)))
     mark()
-    # Stage 2, four complex cross products, each by three real cross products
-    # Delta = re x re, Omega = im x im, W = (re+im) x (re+im); the plane sum of
-    # p is shared by L_1 and L_2 (they have the same third coordinate)
+    # Stage 2, four complex cross products of three real ones each, with the
+    # plane sum of p, the third coordinate of L_1 and L_2, formed once
     def plane_sums(L):
         p_sum = L[0][2][0] + L[0][2][1]
         return [[p_sum if j < 2 and i == 2 else c[0] + c[1] for i, c in enumerate(t)]
                 for j, t in enumerate(L)]
     SX, SY = plane_sums(LX), plane_sums(LY)
     results, thirds = [], []
+    # Delta (D), Omega (O), and W of the three-product formula for each L_j
     for j in range(4):
         D = cross([c[0] for c in LX[j]], [c[0] for c in LY[j]])
         O = cross([c[1] for c in LX[j]], [c[1] for c in LY[j]])  # noqa: E741
         W = cross(SX[j], SY[j])
-        # Upsilon_1, Upsilon_2 enter only the e4 output, so they stay unreconstructed
+        # Upsilon_1 and Upsilon_2, the third coordinates for L_1 and L_2, enter
+        # only the e4 output, so they stay unreconstructed
         keep = 2 if j < 2 else 3
         if j < 2:
             thirds.append((D[2], O[2], W[2]))

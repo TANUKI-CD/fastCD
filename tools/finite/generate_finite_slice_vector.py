@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Ternary bit planes, with four independent descendants per AVX2 word."""
+"""Generate slicevec4.c, arithmetic over characteristic 3 in AVX2.
+
+Each coefficient is two 64-bit masks over the channels of a CRT tensor,
+which mark the channels with value 1 and those with value 2, and a vector
+holds four coefficients. The other ternary generators start from this unit.
+"""
 
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WORK = ROOT / ".private/finite-optimization/representations"
+WORK = ROOT / "build/finite-generators"
 
 
 def generate(build=True):

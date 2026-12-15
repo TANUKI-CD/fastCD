@@ -1,6 +1,13 @@
-/* Independent coefficient and basis oracle, and exact-workspace boundary
- * tests. The oracle uses schoolbook polynomial arithmetic and the defining CD
- * sign recursion, independent of both production multiplication algorithms. */
+/* Tests of complex and finite-field arithmetic. Products of both algorithms,
+ * and finite-field batches, are compared with an independent oracle, a sum of
+ * signed basis products whose signs come from the defining Cayley-Dickson
+ * recursion and whose finite-field coefficients are multiplied by schoolbook
+ * polynomial arithmetic. Associators are compared with their definition
+ * evaluated by direct products. The tests also check that every product uses
+ * exactly the queried workspace, without touching the words around it, that
+ * an explicit algorithm also selects the arithmetic of alternating products
+ * and commutators, that table lookups stay in bounds, and that invalid
+ * fields, zero-norm reciprocals, and size overflow are rejected. */
 #include "fastcd/complex.h"
 #include "fastcd/finite.h"
 #include <math.h>
@@ -35,7 +42,7 @@ static uint32_t next_word(uint64_t* state, uint32_t p) {
     return (uint32_t)((*state * UINT64_C(2685821657736338717)) % p);
 }
 
-// Independently convolve polynomial coefficients and reduce by the actual modulus
+// Multiply two field elements by schoolbook convolution and reduction
 static void scalar_reference(
         uint32_t* out, const uint32_t* x, const uint32_t* y, const FastCDField* f) {
     uint64_t t[23] = {0};
@@ -69,7 +76,7 @@ static void finite_reference(
     }
 }
 
-// Verify both schedules, exact scratch bounds, batches and parenthesized composites
+// Check every algorithm, exact scratch bounds, batches, and the associator
 static int finite_case(uint32_t prime, uint32_t degree, size_t level) {
     FastCDField f;
     FastCDPlanFF p;
@@ -112,7 +119,7 @@ static int finite_case(uint32_t prime, uint32_t degree, size_t level) {
                 FASTCD_FF_SUCCESS);
     }
     finite_reference(temp, y, y, &p);
-    // Repeat the algorithms on a two-record batch with a broadcast operand
+    // Repeat the algorithms on a two-element batch with a broadcast operand
     for (size_t k = 0; k < sizeof algorithms / sizeof *algorithms; k++) {
         FastCDAlgorithm alg = algorithms[k];
         work[-1] = UINT32_C(0xdeadbeef);
@@ -217,7 +224,7 @@ static int complex_case(size_t n) {
     return 1;
 }
 
-// Check that an explicit algorithm also selects cross/commutator arithmetic
+// Check that alternating products and commutators honor the algorithm argument
 static int complex_cross_algorithm(void) {
     const size_t n = 32;
     FastCDComplexF64 x[32] = {{0}}, y[32] = {{0}};
@@ -253,16 +260,17 @@ static int complex_cross_algorithm(void) {
         }
     }
     // Non-dyadic inputs make the schedules round differently, so the test
-    // fails if the DIRECT argument is silently ignored
+    // fails if the DIRECT argument is ignored
     CHECK(memcmp(products[0] + 1, products[1] + 1, (n - 1) * sizeof(out[0])) != 0);
     free(scratch);
     return 1;
 }
 
-/* Canonical residues are a precondition the library does not check. This
- * test violates only that precondition, so sanitizers can confirm that table
- * addresses stay in bounds, without a nondeterministic writer race or a
- * promise about the results. */
+/* The library does not check that residues are canonical. This test passes
+ * noncanonical residues in x, which break only that precondition, so that a
+ * sanitizer build can confirm that the table lookups of the SIMD backends
+ * stay in bounds even then. The value of the product is unspecified and is
+ * not checked. */
 // Exercise the scalar table lookups used by eligible 8/16/32-lane backends
 static int lookup_bounds(void) {
 #if defined(FASTCD_TEST_FINITE_SIMD)
@@ -294,7 +302,7 @@ static int lookup_bounds(void) {
     return 1;
 }
 
-// Exercise rejected setup, isotropic norms, and overflow without huge allocations
+// Check rejected setup, isotropic norms, and overflow without huge allocations
 static int validation(void) {
     FastCDField f;
     memset(&f, 0x5a, sizeof(f));
@@ -338,7 +346,7 @@ static int validation(void) {
     return 1;
 }
 
-// Cover all supported extension degrees and representative CD sizes/characteristics
+// Cover every extension degree and representative dimensions and primes
 int main(void) {
     const uint32_t primes[] = {3, 5, 13, 65521, 2147483647};
     for (size_t i = 0; i < sizeof(primes) / sizeof(primes[0]); i++)

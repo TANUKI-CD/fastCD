@@ -7,11 +7,7 @@
 // Precompute the dimensions, normalization scalars, and worst-case scratch
 FastCDFFStatus fastcd_ff_plan_init(
         FastCDPlanFF* plan, const FastCDField* field, size_t level) {
-    /*
-     * The plan copies its field by value and keeps no caller pointer. It is
-     * built locally, with every overflow check, so a rejected setup leaves
-     * *plan intact.
-     */
+    // Build the plan in a local copy and store it only after every check
     if (plan == NULL || field == NULL) return FASTCD_FF_NULL_POINTER;
     if (fastcd_ff_overlap(plan, sizeof(*plan), field, sizeof(*field)))
         return FASTCD_FF_OVERLAPPING_BUFFERS;
@@ -20,17 +16,20 @@ FastCDFFStatus fastcd_ff_plan_init(
     size_t n = (size_t)1 << level, d = field->degree;
     if (n > SIZE_MAX / sizeof(uint32_t) / d / 2) return FASTCD_FF_SIZE_OVERFLOW;
     /*
-     * The buffer schedule reserves 32 coefficients for nonrecursive maps at
-     * each call and four transformed half-size planes above its dimension-4
-     * leaf. The recursive calls run in sequence and share the tail of the same
-     * scratch.
+     * Size the buffer schedule of schedule_impl.h in coefficients. The
+     * pair_cross() call at each dimension k = N/2, N/4, ..., 4 takes 32 slots
+     * for its nonrecursive map and, when k > 4, four planes of k/2 for the
+     * operands of its two recursive calls, which run in sequence and share
+     * the space after those planes. The root cd() needs at most five
+     * coefficients, which reuse the first slots after its pair_cross() call
+     * returns, so the initial 32 matter only when N < 8, where cd() makes no
+     * such call.
      */
     size_t cd = 32;
     for (size_t k = n / 2; k >= 4; k /= 2) {
         size_t add = k == 4 ? 32 : 32 + 2 * k;
         if (k > (SIZE_MAX - 32) / 2 || cd > SIZE_MAX - add)
             return FASTCD_FF_SIZE_OVERFLOW;
-        // The first 32 slots also bound the root temporaries
         cd += add;
     }
     if (cd > SIZE_MAX / sizeof(uint32_t) / d) return FASTCD_FF_SIZE_OVERFLOW;
@@ -40,8 +39,7 @@ FastCDFFStatus fastcd_ff_plan_init(
     result.dimension = n;
     result.words = n * d;
     result.workspace_words = cd * d;
-    // The selected packed backend may need more scratch than the portable
-    // schedule, so reserve the larger of the two for a safe fallback
+    // Also cover the scratch of the backend fastcd_ff_finite_select picks
     size_t selected_cd;
     fastcd_ff_finite_select(&result, 0, &selected_cd);
     if (selected_cd > SIZE_MAX / sizeof(uint32_t)) return FASTCD_FF_SIZE_OVERFLOW;
@@ -53,8 +51,7 @@ FastCDFFStatus fastcd_ff_plan_init(
     for (size_t i = 0; i < level; i++)
         inverse = (uint32_t)((uint64_t)inverse * result.inverse_two % field->prime);
     result.inverse_dimension = inverse;
-    // The defining recursion needs less than 2*N coefficients of scratch, so one
-    // immutable plan serves both direct and quasilinear calls
+    // Cover direct multiplication too, which direct_instance.h bounds by 2*N*d
     if (result.workspace_words < 2 * n * d) result.workspace_words = 2 * n * d;
     *plan = result;
     return FASTCD_FF_SUCCESS;
@@ -69,7 +66,7 @@ FastCDFFStatus fastcd_ff_cd_workspace_size(const FastCDPlanFF* plan, size_t* wor
     return FASTCD_FF_SUCCESS;
 }
 
-// Check active byte spans; equal complete read-only inputs are permitted
+// Check the byte spans a product uses; x may equal y but not partly overlap it
 FastCDFFStatus fastcd_ff_validate(void* out, const void* x, const void* y, size_t bytes,
         const void* plan, size_t plan_bytes, void* scratch, size_t need,
         size_t available) {

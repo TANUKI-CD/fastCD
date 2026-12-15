@@ -1,8 +1,8 @@
-/* One compile-time polynomial-degree specialization of the buffer schedule.
- * finite.c includes it for d = 1..12, so it has no include guard. The scalar
- * primitives allow exact aliases, which the nonrecursive-map temporaries rely
- * on, and no scalar call dispatches on the degree. */
-// Storage, naming and context for this degree's schedule
+/* One degree of the finite-field schedules: the coefficient operations that
+ * schedule_impl.h requires, for coefficients of FASTCD_FF_DEGREE words, and
+ * the instances of schedule_impl.h and direct_instance.h for that degree.
+ * finite.c includes this file once per degree, so it has no include guard. */
+// Storage, naming, and context for this degree's schedule
 #define FASTCD_FF_WORD uint32_t
 #define FASTCD_FF_STEP FASTCD_FF_DEGREE
 #define FASTCD_FF_CONTEXT const FastCDPlanFF

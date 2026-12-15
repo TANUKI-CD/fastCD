@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Packed exact arithmetic for p<8 using byte-shuffle modular tables.
+"""Generate the backends for p < 8 that reduce with byte-shuffle tables.
 
-Canonical sums are <16, products <64 and ab+p^2-cd<128. Two 16-byte
-nibble tables therefore reduce all products exactly. These bounds define
-the eligibility class, independently of modulus, dimension or benchmark.
+Residues below 8 keep every intermediate small: a sum of two is below 16, a
+product below 64, and the fused difference ab + p^2 - cd below 128. A sum
+below 16 is reduced by one lookup in a 16-entry table, and a value below 128
+by one lookup for each of its two nibbles followed by one for their sum, so
+every operation is exact. These bounds hold for every p < 8, whatever the
+degree and the dimension.
 """
 
 import re
@@ -57,10 +60,9 @@ static inline Word difference(Word a,Word b,Word x,Word y,const Context* c) {{
 static inline Word half(Word a,const Context* c) {{return {p}_shuffle_epi8(c->half,a);}}
 static inline Word normalize(Word a,const Context* c) {{return {p}_shuffle_epi8(c->norm,a);}}
 static inline Word scalar(uint32_t a,Word b,const Context* c) {{
-    /* Canonical scalars are below eight, and masking the index keeps the
-     * address in bounds even if a caller breaks that precondition or changes
-     * shared storage after validation, without defining arithmetic for
-     * noncanonical operands. */
+    /* A canonical scalar is less than p, and p < 8, so it selects one of the
+     * eight rows of the table. Masking the index keeps the load in bounds
+     * even for a noncanonical scalar, whose product is then meaningless. */
     Word row={broadcast("_mm_loadu_si128((const void*)c->rows[a & 7u])")};return {p}_shuffle_epi8(row,b);
 }}
 static Context context(const FastCDPlanFF* p) {{
@@ -158,8 +160,8 @@ static void project(uint32_t* out,const Word* result,size_t size,size_t d,size_t
 
 
 def prime32():
-    # Emit the same validated packing pattern for uint16 scalar planes; the
-    # temporary 32-bit spelling is never compiled and is removed afterwards
+    # Reuse the packed nodes of the 32-bit prime-field generator in 16-bit
+    # lanes, reading its value32.c without compiling it
     args = (32, 512, "_mm512", ["-mavx512f", "-mavx512bw"])
     simd_source(*args, fast=True, values=True, build=False)
     prime_source(*args, build=False)
@@ -174,7 +176,8 @@ def prime32():
         .replace("UINT32_MAX", "UINT16_MAX")
     )
     nodes = nodes.replace("_epi32", "_epi16")
-    # Gather both descendant signs from two contiguous vectors of child data
+    # Without 16-bit gathers, read the Z_plus and Z_minus values of the
+    # children from two contiguous vectors by permutation
     for batch in (1, 2, 4, 8, 16):
         begin = nodes.index(f"static void shuffle32_node{batch}(")
         end = nodes.find("\nstatic void ", begin + 1)

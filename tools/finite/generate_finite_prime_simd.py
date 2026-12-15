@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""Single-product SIMD: pack independent CD descendants, vectorize ancestors.
+"""Append the prime-field product to each 32-bit Montgomery SIMD unit.
 
-This generator appends a prime-field backend to each register-value Montgomery
-translation unit. Its workspace stays linear in N, independently of lane count.
+Each value{L}.c unit from generate_finite_simd.py gains a quasilinear product
+whose recursion is vectorized in two ways. Near the root there are few
+independent subproblems, so each vector holds several coordinates of each.
+Every level doubles the number of subproblems, with the two children of a
+node in adjacent lane groups, until each lane holds its own subproblem and the
+value schedule of finite_value_schedule.h runs on whole vectors. Each packed
+level takes 3N words of workspace, so the workspace stays linear in N.
 """
 
 import subprocess
@@ -22,7 +27,7 @@ def append(lanes, bits, prefix, flags, build=True):
 
     z = f"{p}_setzero_si{bits}()"
     source = []
-    # Child lanes occupy the low branch bits, and adjacent groups are coordinates
+    # Lane k of node{batch} holds coordinate k / batch of subproblem k % batch
     for batch in [1 << k for k in reversed(range(lanes.bit_length()))]:
         func = f"{name}_node{batch}"
         signature = f"""static void {func}(uint32_t* restrict real,uint32_t* restrict imag,

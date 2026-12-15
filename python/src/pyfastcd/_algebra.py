@@ -1,7 +1,14 @@
-"""Parents and constructors for standard Cayley--Dickson algebras.
+"""The Algebra class, which is the parent of pyfastcd elements and arrays.
 
-The public entry points in this module are re-exported from :mod:`pyfastcd`;
-applications normally use ``import pyfastcd as fcd``.
+An Algebra is one standard Cayley-Dickson algebra over a chosen
+coefficient field. It validates and caches that choice, constructs
+elements and arrays, and provides the operations called on the algebra
+rather than on an element: products with a chosen algorithm or output
+array, fused sums of products, covariance, basis actions, and operator
+commutators. The module also defines BasisProduct, the result of
+:meth:`Algebra.basis_product`, and cd_element, which constructs an element
+and infers the dimension of its algebra from its coefficients. The public
+names are re-exported from :mod:`pyfastcd`.
 """
 
 from __future__ import annotations
@@ -36,24 +43,22 @@ _UINT32 = np.dtype(np.uint32)
 
 @dataclass(frozen=True)
 class BasisProduct:
-    """The signed result of multiplying two standard basis elements.
+    """The signed product of two standard basis elements.
 
-    If ``p = A.basis_product(i, j)``, then
+    For ``p = A.basis_product(i, j)``,
     ``A.basis(i) * A.basis(j) == p.sign * A.basis(p.index)``.
 
     Attributes
     ----------
     index : int
-        Index ``k`` of the resulting standard basis element.
+        Index of the basis element in the product, which is ``i ^ j``.
     sign : int
-        For values returned by :meth:`Algebra.basis_product`, either ``1`` or
-        ``-1`` such that ``e_i*e_j = sign*e_k``.  Direct construction does
-        not validate the fields.
+        Sign of the product, ``1`` or ``-1``.
 
     Notes
     -----
     Instances are immutable and hashable, compare by value, and unpack as
-    ``index, sign``.
+    ``index, sign``. Direct construction does not validate the attributes.
     """
 
     index: int
@@ -68,52 +73,58 @@ class BasisProduct:
 
 @final
 class Algebra:
-    """A standard Cayley--Dickson algebra over an explicitly selected field.
+    """A standard Cayley-Dickson algebra over a chosen coefficient field.
+
+    Exactly one of ``dimension`` and ``level`` is given. The selectors
+    ``char``, ``deg``, and ``field`` choose the coefficient field, which is
+    R when they are omitted.
 
     Parameters
     ----------
     dimension : int, optional
-        Positive power-of-two dimension over the coefficient field.
-        Boolean values are rejected.
+        Dimension ``N`` over the coefficient field, a positive power of two.
     level : int, optional
-        Nonnegative doubling level ``n``, giving dimension ``2**n``.
-        Boolean values are rejected.
-
+        Doubling level ``n``, giving dimension ``2**n``.
     char : int, optional
-        Zero (default) for characteristic zero, or an odd prime at most 2**31-1.
+        Characteristic of the coefficient field: zero (the default) for R
+        or C, or an odd prime at most ``2**31-1`` for a finite field.
     deg : int, optional
-        Coefficient extension degree; 1 for R, 2 for C when char is zero.
-        Finite degrees lie in 1..12 and are independent of the CD level.
+        Degree of the coefficient field, independent of ``level``: 1 (the
+        default) for R or 2 for C when ``char`` is zero, and 1 to 12 for a
+        finite field.
     field : FiniteField, optional
-        Reuse a finite coefficient field with default char/deg selectors.
+        The finite coefficient field, given instead of ``char`` and ``deg``.
 
     Raises
     ------
     TypeError
-        If neither or both dimension keywords are supplied, or if the selected value
-        is not integer-like.
+        If neither or both of ``dimension`` and ``level`` are given, if an
+        integer argument is not integer-like or is a Boolean, or if
+        ``field`` is not a FiniteField or is given with a nondefault
+        ``char`` or ``deg``.
     ValueError
-        If ``dimension`` is not a positive power of two or ``level`` is
-        negative.
+        If ``dimension`` is not a positive power of two, if ``level`` is
+        negative, or if ``char`` and ``deg`` select no supported field.
     OverflowError
-        If one element's coefficient storage would exceed Python's addressable
-        container size.
+        If the coefficients of one element would not fit in a Python
+        container.
 
     Notes
     -----
-    Exactly one of ``dimension`` and ``level`` must be supplied.  Algebra
-    objects are immutable, cannot be subclassed, and are cached by dimension
-    and coefficient presentation. Without selectors, coefficients are real
-    ``float64`` values. Explicit complex parents use
-    ``complex128``; finite parents use canonical ``uint32`` polynomial words.
-    See ``coefficient_shape`` for complete record axes.
+    Algebras are immutable and cannot be subclassed. Algebras with the same
+    dimension and coefficient field are one cached object, so
+    ``Algebra(level=3) is Algebra(dimension=8)``.
+
+    Coefficients are stored as ``float64`` over R, ``complex128`` over C,
+    and ``uint32`` residues over a finite field, in arrays whose trailing
+    axes are :attr:`coefficient_shape`.
 
     Examples
     --------
     >>> import pyfastcd as fcd
     >>> H = fcd.Algebra(dimension=4)
-    >>> H([1, 2, 3, 4])
-    Element([1.0, 2.0, 3.0, 4.0], algebra=Algebra(dimension=4, level=2, dtype=float64))
+    >>> H.basis(1) * H.basis(2) == H.basis(3)
+    True
     """
 
     __slots__ = (
@@ -148,11 +159,9 @@ class Algebra:
         deg: Any = 1,
         field: Any = None,
     ) -> Algebra:
-        """Create or retrieve the cached parent selected by one keyword.
+        """Return the cached Algebra for these arguments, creating it once.
 
-        Validation, immutable-state initialization, and dimension caching are
-        performed here.  See :class:`Algebra` for the full parameter and
-        exception contract.
+        :class:`Algebra` documents the parameters and exceptions.
         """
 
         if cls is not Algebra:
@@ -171,8 +180,8 @@ class Algebra:
             field = FiniteField(char=p, deg=d)
         elif d not in (1, 2):
             raise ValueError("char=0 supports only deg=1 (R) or deg=2 (C)")
-        # Real parents are cached by dimension alone, while complex and
-        # finite-field keys include the presentation, not just the field order
+        # Real parents are keyed by dimension alone, and others also by char,
+        # deg, and field, so each presentation of a field has its own parent
         key = (
             normalized_dimension
             if p == 0 and d == 1
@@ -188,8 +197,8 @@ class Algebra:
         object.__setattr__(self, "_char", p)
         object.__setattr__(self, "_deg", d)
         object.__setattr__(self, "_field", field)
-        # Only explicitly selected complex and finite-field parents construct
-        # the separate native context, and real parents use the _core module
+        # Complex and finite-field parents compute through a native context
+        # from _domains_core, while real parents use _core
         if p or d != 1:
             ctx = _domains_core.context(
                 field._native if field is not None else None,
@@ -210,14 +219,12 @@ class Algebra:
         deg: Any = 1,
         field: Any = None,
     ) -> None:
-        """Complete construction without changing cached parent state.
+        """Do nothing, because ``__new__`` has already built the Algebra.
 
-        ``__new__`` performs validation and initialization.  This no-op is
-        called again when construction returns a cached Algebra.
+        Python calls ``__init__`` after every ``__new__``, including when
+        ``__new__`` returns a cached Algebra, so it must not change state.
         """
 
-        # __new__ validates and initializes, and this no-op __init__ runs
-        # again whenever a cached parent is returned
         del dimension, level, char, deg, field
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -227,23 +234,23 @@ class Algebra:
         raise TypeError("Algebra cannot be subclassed")
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Reject mutation of an Algebra.
+        """Reject assignment to an attribute.
 
         Raises
         ------
         AttributeError
-            Always, because parent objects are immutable.
+            Always, because Algebra objects are immutable.
         """
 
         raise AttributeError("Algebra objects are immutable")
 
     def __delattr__(self, name: str) -> None:
-        """Reject deletion of Algebra state.
+        """Reject deletion of an attribute.
 
         Raises
         ------
         AttributeError
-            Always, because cached parent objects are immutable.
+            Always, because Algebra objects are immutable.
         """
 
         del name
@@ -263,25 +270,25 @@ class Algebra:
 
     @property
     def char(self) -> int:
-        """Coefficient characteristic; zero denotes R or C."""
+        """int: Characteristic of the coefficient field, zero for R and C."""
 
         return self._char
 
     @property
     def deg(self) -> int:
-        """Coefficient extension degree, independent of the CD level."""
+        """int: Degree of the coefficient field, independent of ``level``."""
 
         return self._deg
 
     @property
     def field(self) -> Any:
-        """Finite coefficient field, or None for R and C."""
+        """FiniteField or None: The coefficient field, or None for R and C."""
 
         return self._field
 
     @property
     def coefficient_shape(self) -> tuple[int, ...]:
-        """Trailing storage axes of one complete algebra element."""
+        """tuple of int: Shape of the coefficients of one element."""
 
         return (
             (self._dimension, self._deg)
@@ -291,7 +298,7 @@ class Algebra:
 
     @property
     def dtype(self) -> np.dtype[np.float64]:
-        """numpy.dtype: Native coefficient storage dtype for the selected field."""
+        """numpy.dtype: Coefficient storage dtype for the selected field."""
 
         if self._char:
             return cast("np.dtype[np.float64]", _UINT32)
@@ -303,14 +310,11 @@ class Algebra:
     def default_algorithm(self) -> str:
         """str: Algorithm that ``"auto"`` selects for a single product.
 
-        One of ``"direct"``, ``"cariow_cariowa"``, or ``"quasilinear"``; the
-        real selection depends only on dimension. Complex and finite-field
-        parents select direct for ``dimension <= 4`` and quasilinear
-        otherwise.  Products of two
-        :class:`Element` objects, and batches containing exactly one record,
-        use this algorithm, so passing the name explicitly to
-        :meth:`multiply` reproduces ``x * y`` exactly for elements.  Batches
-        of two or more records use :attr:`default_batch_algorithm`.
+        A single product is the product of two :class:`Element` objects or a
+        batch of one element, and passing this name to :meth:`multiply`
+        reproduces ``x * y`` exactly. The value is ``"direct"``,
+        ``"cariow_cariowa"``, or ``"quasilinear"``, and complex and
+        finite-field parents never select ``"cariow_cariowa"``.
         """
 
         if self._ctx is not None:
@@ -319,14 +323,13 @@ class Algebra:
 
     @property
     def default_batch_algorithm(self) -> str:
-        """str: Algorithm that ``"auto"`` selects for batches of two or more.
+        """str: Algorithm that ``"auto"`` selects for a batch of two or more.
 
-        One of ``"direct"``, ``"cariow_cariowa"``, or ``"quasilinear"``.
-        Real batches can evaluate two products per SIMD instruction, and
-        their defaults come from the real benchmark. Complex and finite-field
-        parents make the same choice as :attr:`default_algorithm`.
-        Passing this name explicitly to :meth:`multiply` reproduces ``X * Y``
-        exactly for arrays with at least two records.
+        Passing this name to :meth:`multiply` reproduces ``X * Y`` exactly
+        when the broadcast batch holds two or more elements. Over R the
+        batch kernels have their own default, which can differ from
+        :attr:`default_algorithm`; over C and finite fields the two are
+        equal.
         """
 
         if self._ctx is not None:
@@ -353,37 +356,41 @@ class Algebra:
         return (_algebra_from_dimension, (self.dimension,))
 
     def __call__(self, value: Any = 0) -> Element:
-        """Construct one owned element of this algebra.
+        """Return a new element of this algebra.
 
         Parameters
         ----------
-        value : coefficient scalar, Element, or array-like, optional
-            A scalar embeds in coordinate zero. A complete coefficient record
-            must have exactly ``coefficient_shape``. Wrapped elements must have
-            the same parent; matching finite coefficient scalars also embed.
+        value : scalar, Element, sequence, iterator, or buffer, optional
+            A scalar accepted by :meth:`scalar`, which is placed in
+            coordinate zero (the default is zero); an Element of this
+            algebra, which is copied; or the coefficients of one element,
+            with shape :attr:`coefficient_shape`, from a sequence,
+            iterator, or buffer. Over a finite field, each coefficient may
+            also be a scalar of :attr:`field`.
 
         Returns
         -------
         Element
-            A newly allocated immutable element belonging to this algebra.
+            A new immutable element of this algebra.
 
         Raises
         ------
         ValueError
-            If the record shape or parent is incompatible.
+            If the coefficients do not have exactly the shape
+            :attr:`coefficient_shape`, or if an Element belongs to another
+            algebra.
         TypeError
-            If the selected field does not support the coefficients. Real
-            parents reject complex/object inputs; finite parents require
-            integers or matching field scalars.
+            If a value is not supported by the coefficient field, such as a
+            complex or text value over R or a float over a finite field, or
+            if the input is unordered, such as a set or dict.
         OverflowError
-            If a real/complex floating-point conversion exceeds binary64 range.
+            If a real or complex value is too large for binary64.
 
         Notes
         -----
-        Construction always copies. Finite integer coordinates reduce modulo
-        ``char`` before narrowing, including large Python integers. For a finite
-        extension, a record has shape ``(dimension, deg)``; a sequence of matching
-        field scalars also supplies its complete coefficients.
+        Over R and C, coefficients are rounded to binary64. Over a finite
+        field, integers are reduced modulo ``char``, however large they are,
+        before they are stored as ``uint32``.
         """
 
         if self._ctx is not None:
@@ -404,27 +411,31 @@ class Algebra:
         return _core._element(self, self.dimension, value)
 
     def scalar(self, value: Any) -> Element:
-        """Return ``value`` embedded in the scalar coordinate.
+        """Return ``value * e_0``, the element with ``value`` in coordinate 0.
 
         Parameters
         ----------
-        value : coefficient scalar
-            Real numeric scalar for R, complex numeric scalar for C, or integer
-            or matching FiniteField scalar for a finite parent. Use ``F([...])``
-            for a non-prime-subfield extension value; raw coordinate vectors
-            and complete CD records are not scalar inputs.
+        value : scalar
+            A scalar of the coefficient field: over R a real number, such as
+            an int, float, Decimal, Fraction, or real NumPy scalar; over C a
+            real or complex number; and over a finite field an integer or a
+            scalar of :attr:`field`. A sequence is never a scalar, so a value
+            of an extension field outside its prime subfield is passed as a
+            scalar of :attr:`field` built from its polynomial coordinates.
 
         Returns
         -------
         Element
-            A newly allocated scalar element ``value * e_0``.
+            A new element with ``value`` in coordinate zero and zeros
+            elsewhere.
 
         Raises
         ------
         TypeError
-            If the selected field does not support the scalar or it is nonscalar.
+            If ``value`` is not a scalar of the coefficient field.
         ValueError, OverflowError
-            If numeric conversion fails or a floating-point value is too large.
+            If a real or complex value cannot be converted to binary64 or is
+            too large for it.
         """
 
         if self._ctx is not None:
@@ -447,7 +458,7 @@ class Algebra:
         Returns
         -------
         Element
-            A newly allocated element whose coefficients are all zero.
+            A new element whose coefficients are all zero.
         """
 
         if self._ctx is not None:
@@ -461,7 +472,7 @@ class Algebra:
         Returns
         -------
         Element
-            A newly allocated copy of ``e_0``.
+            A new element equal to ``e_0``.
         """
 
         if self._ctx is not None:
@@ -470,7 +481,7 @@ class Algebra:
         return _core._scalar(self, self.dimension, 1.0)
 
     def basis(self, index: Any) -> Element:
-        """Return one standard recursive basis element ``e_index``.
+        """Return the standard basis element ``e_index``.
 
         Parameters
         ----------
@@ -480,15 +491,15 @@ class Algebra:
         Returns
         -------
         Element
-            A newly allocated element with coefficient one at ``index`` and
-            zero elsewhere.
+            A new element with coefficient one at ``index`` and zero
+            elsewhere.
 
         Raises
         ------
         TypeError
             If ``index`` is not integer-like or is a Boolean.
         IndexError
-            If ``index`` is outside the standard basis.
+            If ``index`` is outside ``range(dimension)``.
         """
 
         if self._ctx is not None:
@@ -501,10 +512,7 @@ class Algebra:
         return _core._basis(self, self.dimension, normalized)
 
     def basis_product(self, left_index: Any, right_index: Any) -> BasisProduct:
-        """Return the signed standard-basis product.
-
-        The result ``p`` satisfies
-        ``e_left_index * e_right_index == p.sign * e_(p.index)``.
+        """Return ``e_left_index * e_right_index`` as an index and a sign.
 
         Parameters
         ----------
@@ -514,20 +522,15 @@ class Algebra:
         Returns
         -------
         BasisProduct
-            The destination basis index and its sign.  No element or dense
-            multiplication table is constructed.
+            The index ``left_index ^ right_index`` of the product and its
+            sign.
 
         Raises
         ------
         TypeError
             If either index is not integer-like or is a Boolean.
         IndexError
-            If either index is outside the standard basis.
-
-        Notes
-        -----
-        Under the recursive basis convention, the destination index is
-        ``left_index ^ right_index``; the sign is computed matrix-free.
+            If either index is outside ``range(dimension)``.
         """
 
         left = _basis_index(left_index, self.dimension)
@@ -536,33 +539,35 @@ class Algebra:
         return BasisProduct(index=index, sign=sign)
 
     def array(self, values: Any) -> ElementArray:
-        """Create an owning, C-contiguous array of algebra elements.
+        """Return a new array holding a copy of ``values``.
 
         Parameters
         ----------
-        values : Element, ElementArray, or array-like
-            Complete records with shape ``batch_shape + coefficient_shape``.
-            Wrapped records must have this parent. Finite inputs may contain
-            matching field scalars or integer polynomial coordinates.
+        values : Element, ElementArray, array-like, or DLPack producer
+            The coefficients of the elements, with shape
+            ``batch_shape + coefficient_shape``. An Element or ElementArray
+            must belong to this algebra. Over a finite field, each
+            coefficient may also be a scalar of :attr:`field`.
 
         Returns
         -------
         ElementArray
-            Newly allocated writable, aligned, C-contiguous storage in ``dtype``:
-            float64 over R, complex128 over C, or uint32 over finite fields.
+            A new array whose storage is writable, aligned, and
+            C-contiguous, with dtype :attr:`dtype`.
 
         Raises
         ------
         ValueError
-            If a record shape or wrapped parent is incompatible.
+            If the shape is not ``batch_shape + coefficient_shape``, if an
+            Element or ElementArray belongs to another algebra, or if a
+            DLPack producer is not host-accessible.
         TypeError
-            If the selected field does not support the coefficients.
+            If a value is not supported by the coefficient field.
 
         Notes
         -----
-        Coefficients are always copied. Only leading batch axes broadcast;
-        finite extension records keep their trailing ``(dimension, deg)``
-        axes. Integer residues reduce before narrowing.
+        Over a finite field, integers are reduced modulo ``char`` before
+        they are stored as ``uint32``.
         """
 
         if self._ctx is not None:
@@ -571,40 +576,43 @@ class Algebra:
         return _array._array_from_values(self, values, copy=True)
 
     def asarray(self, values: Any, *, copy: bool | None = None) -> ElementArray:
-        """Interpret complete coefficient records as algebra elements.
+        """Return an array that shares the storage of ``values`` if possible.
 
         Parameters
         ----------
         values : Element, ElementArray, array-like, or DLPack producer
-            Storage with shape ``batch_shape + coefficient_shape``. DLPack input
-            must use a supported host-accessible device.
+            The coefficients of the elements, with shape
+            ``batch_shape + coefficient_shape``, in host-accessible memory.
         copy : bool or None, optional
-            ``True`` always copies. ``None`` shares compatible storage or copies
-            as required. ``False`` requires zero-copy sharing or raises.
+            ``None`` (the default) shares compatible storage and copies
+            otherwise, ``True`` always copies, and ``False`` always shares.
 
         Returns
         -------
         ElementArray
-            A wrapper preserving leading strides and source writeability when
-            storage is shared. Legacy DLPack imports may expose read-only views.
+            An array of this algebra. Shared storage keeps its batch strides
+            and its writeability, so an array that views an Element is
+            read-only.
 
         Raises
         ------
         TypeError
-            If the copy flag or coefficients are unsupported.
+            If ``copy`` is not ``True``, ``False``, or ``None``, or if a
+            value is not supported by the coefficient field.
         ValueError
-            If shapes, parents or devices are incompatible, or ``copy=False``
-            cannot satisfy native dtype, alignment, layout and canonical residues.
+            If the shape, algebra, or device is incompatible, or if
+            ``copy=False`` and the storage cannot be shared.
 
         Notes
         -----
-        The real path requires native float64 and a final stride of eight bytes;
-        dimension one also permits zero stride, and empty C-contiguous real
-        arrays need no final-stride check. Complex/finite parents require native
-        contiguous record axes, ignoring singleton axes and empty arrays.
-        Finite zero-copy storage must already be canonical. Shared mutable
-        residues are checked again before arithmetic; synchronize concurrent
-        writers throughout each call. Views of immutable Elements stay read-only.
+        Storage can be shared if it has dtype :attr:`dtype` in native byte
+        order, is aligned, and has C-order strides along the coefficient
+        axes; the batch axes may have any strides that keep the alignment.
+        Over a finite field the storage must also hold residues in
+        ``[0, char)``, and because shared storage can change, every
+        arithmetic operation checks the residues again and raises
+        ValueError if one is out of range. Another thread must not write
+        shared storage while an operation reads it.
         """
 
         if self._ctx is not None:
@@ -620,58 +628,54 @@ class Algebra:
         out: Any | None = None,
         algorithm: str = "auto",
     ) -> Element | ElementArray:
-        """Return the Cayley--Dickson product of elements or element arrays.
+        """Return the product of elements or arrays of this algebra.
 
         Parameters
         ----------
-        x, y : coefficient scalar, Element, ElementArray, or array-like
-            Factors. A coefficient scalar scales every coordinate. Nonscalar
-            arrays must end in the parent's complete ``coefficient_shape``.
+        x, y : scalar, Element, ElementArray, or array-like
+            The factors. A scalar of the coefficient field scales every
+            coordinate of the other factor, and over a finite field an
+            ElementArray of scalars of :attr:`field` scales the
+            corresponding elements of the other factor. Other array-likes
+            must end in :attr:`coefficient_shape`, and the leading batch
+            axes of the factors broadcast as in NumPy.
         out : ElementArray or numpy.ndarray, optional
-            Exact-shape output storage.  It must be writable, aligned,
-            C-contiguous with this parent's native ``dtype`` and must not
-            overlap an input.
+            Storage for the result, with exactly its shape and with dtype
+            :attr:`dtype`. It must be writable, aligned, and C-contiguous,
+            and it must not overlap an input.
         algorithm : str, optional
-            Multiplication algorithm name: ``"auto"`` (the default),
-            ``"direct"``, ``"cariow_cariowa"``, or ``"quasilinear"``.
+            ``"auto"`` (the default), ``"direct"``, ``"quasilinear"``, or,
+            over R only and through dimension 1024, ``"cariow_cariowa"``.
             ``"auto"`` selects :attr:`default_algorithm` for a single
-            product and :attr:`default_batch_algorithm` for batches of two
-            or more records.  The name is validated before any arithmetic,
-            including for scalar operands and empty batches. Complex and
-            finite parents support only auto, direct, and quasilinear.
+            product and :attr:`default_batch_algorithm` for a batch of two
+            or more elements. The name is checked even when no
+            multiplication kernel runs, as for scalar factors or empty
+            batches, whose results do not depend on it.
 
         Returns
         -------
         Element or ElementArray
-            With no ``out``, scalar and :class:`Element` operands produce an
-            :class:`Element`; any batched or array-like operand produces an
-            :class:`ElementArray`.  When ``out`` is an ElementArray, that same
-            wrapper is returned; an ndarray is returned inside a new wrapper.
+            An Element when ``out`` is omitted and every factor is a scalar
+            or an Element; otherwise an ElementArray, which is ``out``
+            itself when ``out`` is an ElementArray and a new array wrapping
+            ``out`` when it is an ndarray.
 
         Raises
         ------
         TypeError
-            If an operand or output object is unsupported, or if
-            ``algorithm`` is not a string.
+            If a factor or ``out`` has an unsupported type, if ``out`` has
+            the wrong dtype over R, or if ``algorithm`` is not a string.
         ValueError
-            If ``algorithm`` is not a known name or cannot multiply elements
-            of this dimension (Cariow--Cariowa kernels exist only through
-            dimension 1024), or if parents, shapes, broadcasting, output layout,
-            or output/input separation are incompatible.
+            If ``algorithm`` is unknown or unavailable for this dimension or
+            field, if a factor belongs to another algebra or has the wrong
+            shape, if the shapes do not broadcast, or if ``out`` has the
+            wrong shape or layout, has the wrong dtype over C or a finite
+            field, or overlaps an input.
 
         Notes
         -----
-        Leading batch axes follow NumPy broadcasting. Complete trailing
-        coefficient axes are fixed and never broadcast. ``"direct"`` evaluates the
-        defining doubling recursion with quadratic arithmetic,
-        ``"cariow_cariowa"`` uses fixed straight-line kernels through
-        dimension 64 and table-driven kernels from 128 through 1024, where it
-        is available but not recommended for real parents, and ``"quasilinear"`` uses
-        ``O(N log N)`` arithmetic at every dimension.  The algorithms can
-        round differently.  Ordinary
-        operators, ``numpy.multiply``, and powers always use ``"auto"``.
-        Coefficient scalar operands are scaled coordinatewise without invoking a
-        multiplication kernel, so the algorithm does not change their result.
+        The algorithms can round differently. Operators, such as ``x * y``,
+        ``numpy.multiply``, and powers, always use ``"auto"``.
         """
 
         elements = type(x) is Element and type(y) is Element and out is None
@@ -736,7 +740,13 @@ class Algebra:
     def default_sum_algorithm(self) -> str:
         """str: Algorithm that ``"auto"`` selects for :meth:`multiply_sum`.
 
-        ``"direct"`` through dimension 8 and ``"quasilinear"`` above.
+        The value is ``"direct"`` or ``"quasilinear"`` and depends only on
+        the dimension.
+
+        Raises
+        ------
+        TypeError
+            If the coefficients are not real.
         """
 
         self._require_real_sums()
@@ -750,47 +760,54 @@ class Algebra:
         algorithm: str = "auto",
         planes: bool = False,
     ) -> Element:
-        """Return the sum of the products of corresponding records.
+        """Return the sum of the products of corresponding elements.
 
-        The result is ``x[0] * y[0] + x[1] * y[1] + ...`` over every record
-        of the operands, computed as a fused sum: the multiplications of the
-        algorithm are accumulated over the records and its output additions
-        are applied once.  No product is stored.
+        The result is ``x[0] * y[0] + x[1] * y[1] + ...``, computed as a
+        fused sum: the multiplications of the algorithm are accumulated
+        over all pairs and its output map is applied once to the sums, so
+        no product is formed. This method is experimental: its
+        implementation may change, but its interface is expected to stay
+        the same.
 
         Parameters
         ----------
         x, y : Element, ElementArray, or array-like
-            Operands with the same batch shape; all batch axes are summed.
-            Either operand may instead hold a single record, which is then
-            multiplied with every record of the other.  With ``planes=True``
-            both are arrays of shape ``(dimension, count)``, in which row
-            ``i`` holds coordinate ``i`` of every record.
+            Operands with the same batch shape, every axis of which is
+            summed. Either operand may instead be a single element, which
+            then multiplies every element of the other. With
+            ``planes=True``, both are arrays of the same shape
+            ``(dimension, count)``, whose row ``i`` holds coordinate ``i``
+            of every element.
         algorithm : str, optional
             ``"auto"`` (the default, :attr:`default_sum_algorithm`),
             ``"direct"``, or ``"quasilinear"``.
         planes : bool, optional
-            Read the operands as coordinate planes.  This is the layout the
-            native kernels work in; records are rewritten into it in blocks.
+            Read the operands as coordinate planes, the layout in which the
+            kernels work, so that they need no conversion.
 
         Returns
         -------
         Element
-            The sum.  Operands with no records give the zero element.
+            The sum, which is zero when the operands hold no elements.
 
         Raises
         ------
         TypeError
-            If the parent does not have real coefficients, or an operand is
-            unsupported.
+            If the coefficients are not real, if an operand is unsupported,
+            or if ``algorithm`` is not a string.
         ValueError
-            If the shapes do not match or the algorithm cannot form sums.
+            If the batch shapes differ and neither operand is a single
+            element, if an operand belongs to another algebra or does not
+            end in :attr:`coefficient_shape`, if the plane operands do not
+            both have shape ``(dimension, count)`` for one ``count``, or if
+            ``algorithm`` is unknown or ``"cariow_cariowa"``.
 
         Notes
         -----
-        The result differs in rounding from ``(x * y)`` summed over its
-        records.  The two layouts return the same bits for the same records.
-        A two-dimensional array of aligned float64 records with contiguous
-        coordinates, such as ``a[::2]``, can be read in place.  Other layouts
+        The result can round differently from the sum of ``x * y`` over its
+        elements, and both layouts give the same bits for the same elements.
+        A two-dimensional array of aligned float64 elements with contiguous
+        coordinates, such as ``a[::2]``, is read in place, and other inputs
         are copied as needed.
         """
 
@@ -809,7 +826,7 @@ class Algebra:
         if x_batch != y_batch and xa.shape[0] != 1 and ya.shape[0] != 1:
             raise ValueError(
                 "operands must have the same batch shape, or one must be a "
-                "single record"
+                "single element"
             )
         return self._fused(0, code, xa, ya, 0)
 
@@ -817,18 +834,21 @@ class Algebra:
         """Return the covariance of two samples of elements.
 
         The covariance is ``sum((x[p] - mean(x)) * conjugate(y[p] - mean(y)))
-        / (count - ddof)`` over the records ``p``, an element of the algebra.
-        Its scalar coordinate is the sum over the coordinates of their real
-        covariances.
+        / (count - ddof)``, where ``p`` runs over the ``count`` elements of
+        each sample. It is an element of the algebra whose scalar coordinate
+        is the sum of the real covariances of corresponding coordinates. This
+        method is experimental: its implementation may change, but its
+        interface is expected to stay the same.
 
         Parameters
         ----------
-        x, y : ElementArray or array-like
-            Samples with the same batch shape; all batch axes are records.
-            A single record is not repeated.
+        x, y : Element, ElementArray, or array-like
+            Samples with the same batch shape, every element of which is one
+            observation. Unlike in :meth:`multiply_sum`, a single element is
+            not repeated against the other sample.
         ddof : int, optional
-            Delta degrees of freedom of the divisor ``count - ddof``.  The
-            default 1 gives the unbiased estimate.
+            Delta degrees of freedom, which make the divisor
+            ``count - ddof``. The default 1 gives the unbiased estimate.
 
         Returns
         -------
@@ -838,20 +858,23 @@ class Algebra:
         Raises
         ------
         TypeError
-            If the parent does not have real coefficients, or an operand or
-            ``ddof`` is unsupported.
+            If the coefficients are not real, if an operand is unsupported,
+            or if ``ddof`` is not integer-like or is a Boolean.
         ValueError
-            If the shapes do not match, ``ddof`` is negative, or the number
-            of records does not exceed ``ddof``.
+            If the batch shapes differ, if an operand belongs to another
+            algebra or does not end in :attr:`coefficient_shape`, if
+            ``ddof`` is negative, or if ``count`` does not exceed ``ddof``.
 
         Notes
         -----
-        The means are subtracted and the conjugate is taken as the records
+        The means are subtracted and the conjugate is taken as the elements
         are read, and the sum is a fused sum as in :meth:`multiply_sum`.
-        In dimension 2, with each sample stored as ``[real, imag]``, the
-        result is the ordinary covariance of complex samples,
-        ``numpy.cov(z, w, ddof=ddof)[0, 1]``.  A parent with complex coefficients
-        (``char=0, deg=2``) is a different algebra and raises ``TypeError``.
+
+        At dimension 2, with complex samples ``z`` and ``w`` stored as rows
+        ``[real, imag]``, the result has the coordinates of
+        ``numpy.cov(z, w, ddof=ddof)[0, 1]``. In contrast,
+        ``Algebra(dimension=1, char=0, deg=2)``, whose coefficient is
+        complex, is a different algebra and raises TypeError.
         """
 
         self._require_real_sums()
@@ -876,9 +899,9 @@ class Algebra:
     ) -> np.ndarray[Any, np.dtype[np.float64]]:
         """Return a 2-D array as aligned float64 rows, copying only if needed.
 
-        The kernels read rows that are contiguous and start a positive whole
-        number of doubles apart, so a view that selects every k-th row of a
-        larger array is passed through as it is.
+        The kernels read contiguous rows whose starts are a whole number of
+        doubles apart and at least one row apart, so a view that selects
+        every k-th row of a larger array is passed through as it is.
         """
 
         usable = (
@@ -901,7 +924,7 @@ class Algebra:
     def _sum_records(
         self, values: Any
     ) -> tuple[np.ndarray[Any, np.dtype[np.float64]], tuple[int, ...]]:
-        """Return the records of an operand as (count, N) rows and its batch shape."""
+        """Return an operand as one element per row, and its batch shape."""
 
         coefficients = _array._coerce_coefficients(self, values, copy=None)
         batch = coefficients.shape[:-1]
@@ -943,38 +966,37 @@ class Algebra:
     def left_basis_multiply(
         self, index: Any, x: Any, *, out: Any | None = None
     ) -> Element | ElementArray:
-        """Return ``e_index * x`` by a signed coordinate permutation.
+        """Return ``e_index * x``, a signed permutation of the coordinates of x.
 
         Parameters
         ----------
         index : int
             Basis index in ``range(dimension)``.
         x : Element, ElementArray, or array-like
-            Complete records with trailing ``coefficient_shape``. Scalars are
-            not embedded implicitly; use ``self.scalar(r)`` for a scalar record.
+            Elements of this algebra, or coefficients ending in
+            :attr:`coefficient_shape`. A scalar is not accepted and must
+            first be converted with :meth:`scalar`.
         out : ElementArray or numpy.ndarray, optional
-            Nonoverlapping output satisfying the contract of
+            Storage for the result, under the conditions on ``out`` in
             :meth:`multiply`.
 
         Returns
         -------
         Element or ElementArray
-            One :class:`Element` input and no ``out`` produce an Element;
-            otherwise an ElementArray is returned.
+            An Element when ``x`` is an Element and ``out`` is omitted;
+            otherwise an ElementArray, returned as by :meth:`multiply`.
 
         Raises
         ------
         TypeError
-            If the index, operand, or output object is unsupported.
+            If an argument has an unsupported type, if ``index`` is a
+            Boolean, or if ``out`` has the wrong dtype over R.
         IndexError
-            If ``index`` is outside the standard basis.
+            If ``index`` is outside ``range(dimension)``.
         ValueError
-            If the parent, shape, layout, or overlap contract is violated.
-
-        Notes
-        -----
-        No multiplication matrix is built.  The native kernel performs only
-        a signed permutation of coordinates.
+            If ``x`` belongs to another algebra or has the wrong shape, or
+            if ``out`` does not otherwise meet the conditions of
+            :meth:`multiply`.
         """
 
         if self._ctx is not None:
@@ -999,38 +1021,37 @@ class Algebra:
     def right_basis_multiply(
         self, x: Any, index: Any, *, out: Any | None = None
     ) -> Element | ElementArray:
-        """Return ``x * e_index`` by a signed coordinate permutation.
+        """Return ``x * e_index``, a signed permutation of the coordinates of x.
 
         Parameters
         ----------
         x : Element, ElementArray, or array-like
-            Complete records with trailing ``coefficient_shape``. Scalars are
-            not embedded implicitly; use ``self.scalar(r)`` for a scalar record.
+            Elements of this algebra, or coefficients ending in
+            :attr:`coefficient_shape`. A scalar is not accepted and must
+            first be converted with :meth:`scalar`.
         index : int
             Basis index in ``range(dimension)``.
         out : ElementArray or numpy.ndarray, optional
-            Nonoverlapping output satisfying the contract of
+            Storage for the result, under the conditions on ``out`` in
             :meth:`multiply`.
 
         Returns
         -------
         Element or ElementArray
-            One :class:`Element` input and no ``out`` produce an Element;
-            otherwise an ElementArray is returned.
+            An Element when ``x`` is an Element and ``out`` is omitted;
+            otherwise an ElementArray, returned as by :meth:`multiply`.
 
         Raises
         ------
         TypeError
-            If the index, operand, or output object is unsupported.
+            If an argument has an unsupported type, if ``index`` is a
+            Boolean, or if ``out`` has the wrong dtype over R.
         IndexError
-            If ``index`` is outside the standard basis.
+            If ``index`` is outside ``range(dimension)``.
         ValueError
-            If the parent, shape, layout, or overlap contract is violated.
-
-        Notes
-        -----
-        No multiplication matrix is built.  Left and right signs can differ
-        because the algebra is generally noncommutative.
+            If ``x`` belongs to another algebra or has the wrong shape, or
+            if ``out`` does not otherwise meet the conditions of
+            :meth:`multiply`.
         """
 
         if self._ctx is not None:
@@ -1055,36 +1076,41 @@ class Algebra:
     def left_operator_commutator(
         self, a: Any, b: Any, x: Any, *, out: Any | None = None
     ) -> Element | ElementArray:
-        """Apply the left multiplication-operator commutator matrix-free.
+        """Return the commutator ``[L_a, L_b]`` applied to ``x``.
+
+        The result is ``a*(b*x) - b*(a*x)``, where ``L_a`` is left
+        multiplication by ``a``, ``L_a(x) = a*x``. The products are
+        evaluated in exactly the grouping shown, without forming a matrix of
+        ``L_a`` or ``L_b``, and from dimension 8 up, where the algebra is
+        not associative, the result can differ from ``(a*b - b*a)*x``.
 
         Parameters
         ----------
         a, b, x : Element, ElementArray, or array-like
-            Inputs to ``[L_a, L_b](x) = a*(b*x) - b*(a*x)``.  Array inputs
-            must end in ``coefficient_shape``. Scalar inputs are not embedded;
-            construct a scalar record explicitly when intended.
+            Elements of this algebra, or coefficients ending in
+            :attr:`coefficient_shape`, whose leading batch axes broadcast.
+            A scalar is not accepted and must first be converted with
+            :meth:`scalar`.
         out : ElementArray or numpy.ndarray, optional
-            Nonoverlapping output satisfying the contract of
+            Storage for the result, under the conditions on ``out`` in
             :meth:`multiply`.
 
         Returns
         -------
         Element or ElementArray
-            Three Elements and no ``out`` produce an Element.  Otherwise,
-            leading batch axes are broadcast and an ElementArray is returned.
+            An Element when ``a``, ``b``, and ``x`` are Elements and ``out``
+            is omitted; otherwise an ElementArray, returned as by
+            :meth:`multiply`.
 
         Raises
         ------
         TypeError
-            If an operand or output object is unsupported.
+            If an argument has an unsupported type, or if ``out`` has the
+            wrong dtype over R.
         ValueError
-            If parents, shapes, broadcasting, layout, or overlap are
-            incompatible.
-
-        Notes
-        -----
-        The expression is evaluated in the displayed order by native kernels;
-        no dense left-multiplication operator is materialized.
+            If an operand belongs to another algebra or has the wrong
+            shape, if the shapes do not broadcast, or if ``out`` does not
+            otherwise meet the conditions of :meth:`multiply`.
         """
 
         if self._ctx is not None:
@@ -1104,36 +1130,41 @@ class Algebra:
     def right_operator_commutator(
         self, a: Any, b: Any, x: Any, *, out: Any | None = None
     ) -> Element | ElementArray:
-        """Apply the right multiplication-operator commutator matrix-free.
+        """Return the commutator ``[R_a, R_b]`` applied to ``x``.
+
+        The result is ``(x*b)*a - (x*a)*b``, where ``R_a`` is right
+        multiplication by ``a``, ``R_a(x) = x*a``. The products are
+        evaluated in exactly the grouping shown, without forming a matrix of
+        ``R_a`` or ``R_b``, and from dimension 8 up, where the algebra is
+        not associative, the result can differ from ``x*(b*a - a*b)``.
 
         Parameters
         ----------
         a, b, x : Element, ElementArray, or array-like
-            Inputs to ``[R_a, R_b](x) = (x*b)*a - (x*a)*b``.  Array inputs
-            must end in ``coefficient_shape``. Scalar inputs are not embedded;
-            construct a scalar record explicitly when intended.
+            Elements of this algebra, or coefficients ending in
+            :attr:`coefficient_shape`, whose leading batch axes broadcast.
+            A scalar is not accepted and must first be converted with
+            :meth:`scalar`.
         out : ElementArray or numpy.ndarray, optional
-            Nonoverlapping output satisfying the contract of
+            Storage for the result, under the conditions on ``out`` in
             :meth:`multiply`.
 
         Returns
         -------
         Element or ElementArray
-            Three Elements and no ``out`` produce an Element.  Otherwise,
-            leading batch axes are broadcast and an ElementArray is returned.
+            An Element when ``a``, ``b``, and ``x`` are Elements and ``out``
+            is omitted; otherwise an ElementArray, returned as by
+            :meth:`multiply`.
 
         Raises
         ------
         TypeError
-            If an operand or output object is unsupported.
+            If an argument has an unsupported type, or if ``out`` has the
+            wrong dtype over R.
         ValueError
-            If parents, shapes, broadcasting, layout, or overlap are
-            incompatible.
-
-        Notes
-        -----
-        Parentheses are part of the contract in nonassociative algebras.  No
-        dense right-multiplication operator is materialized.
+            If an operand belongs to another algebra or has the wrong
+            shape, if the shapes do not broadcast, or if ``out`` does not
+            otherwise meet the conditions of :meth:`multiply`.
         """
 
         if self._ctx is not None:
@@ -1158,7 +1189,7 @@ class Algebra:
 
 
 def _algebra_from_dimension(dimension: int) -> Algebra:
-    """Recover a cached algebra parent from its real dimension."""
+    """Recover a cached real algebra parent from its dimension."""
 
     return Algebra(dimension=dimension)
 
@@ -1166,39 +1197,41 @@ def _algebra_from_dimension(dimension: int) -> Algebra:
 def cd_element(
     coefficients: Any, *, char: Any = 0, deg: Any = 1, field: Any = None
 ) -> Element:
-    """Construct a Cayley--Dickson element and infer its dimension.
+    """Return a new element, inferring its dimension from its coefficients.
 
     Parameters
     ----------
-    coefficients : Element or array-like
-        One complete record with a nonempty power-of-two number of CD
-        coefficients. Default real and explicit complex/prime-field inputs
-        have shape ``(N,)``; finite extensions have shape ``(N, deg)``.
-        An Element argument is copied and keeps its parent; selectors, if
-        supplied, must describe that parent.
+    coefficients : Element or sequence
+        The coefficients of one element, as a sequence or array, not an
+        iterator, of shape ``(N,)``, or ``(N, deg)`` over a finite field of
+        degree above one, where ``N`` is a positive power of two. Over a
+        finite field, each coefficient may also be a scalar of the field.
+        An Element is copied and keeps its algebra.
     char, deg, field : optional
-        Coefficient selectors with the same contract as :class:`Algebra`.
-        Omitting them selects real coefficients.
+        Selectors of the coefficient field, as for :class:`Algebra`. When
+        they are omitted, the field is R, or that of an Element argument.
 
     Returns
     -------
     Element
-        An owned element of the cached algebra with the inferred dimension.
+        A new element of the algebra of dimension ``N`` over the selected
+        field.
 
     Raises
     ------
     ValueError
-        If the input is not one complete coefficient record or its CD
-        dimension is not a positive power of two.
+        If the coefficients do not form one element of a positive
+        power-of-two dimension, if the selectors choose no supported field,
+        or if they do not describe the algebra of an Element argument.
     TypeError
-        If coefficients are unsupported by the selected field. Default real
-        calls reject complex/object inputs; finite calls require integers.
+        If a coefficient is not supported by the selected field, such as a
+        complex, text, or object value over R or a float over a finite
+        field, or if a selector is invalid as for :class:`Algebra`.
 
     Notes
     -----
-    This convenience function uses NumPy to inspect the input length.  If the
-    dimension is already known, calling an :class:`Algebra` makes the parent
-    explicit and avoids inference.  Coefficients are always copied.
+    Calling an :class:`Algebra` directly makes the dimension explicit and
+    avoids the inference.
     """
 
     if char != 0 or deg != 1 or field is not None:
@@ -1218,7 +1251,7 @@ def cd_element(
         )
         axes = 2 if probe.char and probe.deg > 1 else 1
         if values.ndim != axes:
-            raise ValueError("expected one complete coefficient record")
+            raise ValueError("expected the coefficients of exactly one element")
         return Algebra(dimension=values.shape[0], char=char, deg=deg, field=field)(
             coefficients
         )
@@ -1235,7 +1268,7 @@ def cd_element(
 
 
 def _algebra_from_domain(dimension: int, char: int, deg: int, field: Any) -> Algebra:
-    """Restore a complex or finite-field pickle with its finite presentation."""
+    """Restore a pickled complex or finite-field algebra with its field."""
 
     return (
         Algebra(dimension=dimension, field=field)

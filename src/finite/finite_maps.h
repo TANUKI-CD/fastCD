@@ -1,11 +1,20 @@
+/* The constant CRT (Chinese remainder theorem) tables of
+ * generated/finite_maps.c, which depend only on p and d, never on the field
+ * polynomial, and a helper that reduces powers of t by that polynomial when a
+ * call adapts the tables to its field. fastcd_ff_small_maps is indexed by the
+ * position of p among 3, 5, and 7, and by d - 1. */
+
 #ifndef FASTCD_FF_FINITE_MAPS_H
 #define FASTCD_FF_FINITE_MAPS_H
 #include <string.h>
 #include "finite_backend.h"
 
-/* Universal small-prime convolution maps, applied before reduction by the field
- * modulus. 64-byte rows allow two full packed loads at every rank, and zero
- * padding avoids masked reads when the active rank is smaller. */
+/* The CRT tensor for p = 3, 5, or 7 and one degree d, before reduction by the
+ * field polynomial. input[j] holds the value of t^j in each of the rank
+ * channels, and output[k] the weight of each channel in the coefficient of
+ * t^k of a product, for k < total. rank, total, and reserved fill 64 bytes,
+ * and each row is padded with zeros to 64 bytes, so that a row can be read as
+ * one 64-byte load or two 32-byte loads without masking. */
 typedef struct {
     uint8_t rank, total, reserved[62];
     uint8_t input[12][64];

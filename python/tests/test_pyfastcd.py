@@ -23,7 +23,7 @@ import pyfastcd as fcd
 from pyfastcd import _array as array_module
 from pyfastcd import _core
 
-try:  # Support both unittest discovery and package-style test collection.
+try:  # Support both unittest discovery and package-style test collection
     from . import reference_cd as reference
 except ImportError:  # pragma: no cover - depends on the collection mechanism
     import reference_cd as reference
@@ -210,7 +210,7 @@ class FastCDTestCase(unittest.TestCase):
 
 class PrivateCoreSafetyTests(FastCDTestCase):
     def test_coefficient_conversion_uses_a_stable_sequence_snapshot(self) -> None:
-        """Keep conversion stable when coefficient callbacks mutate the source."""
+        """Convert correctly when coefficient callbacks mutate the source."""
 
         algebra = fcd.Algebra(dimension=4)
 
@@ -256,7 +256,7 @@ class PrivateCoreSafetyTests(FastCDTestCase):
 
         class Coefficient:
             def __float__(self) -> float:
-                """Clear the source and raise the intended conversion failure."""
+                """Clear the source and raise the intended failure."""
 
                 values.clear()
                 raise ValueError("coefficient conversion failed")
@@ -334,7 +334,7 @@ class PrivateCoreSafetyTests(FastCDTestCase):
         np.testing.assert_array_equal(storage, original)
 
     def test_public_multiply_allows_disjoint_holes_in_shared_storage(self) -> None:
-        """Allow buffers whose address envelopes overlap but touched bytes do not."""
+        """Allow buffers whose spans overlap but whose touched bytes do not."""
 
         algebra = fcd.Algebra(dimension=2)
         storage = np.arange(10.0)
@@ -357,7 +357,7 @@ class PrivateCoreSafetyTests(FastCDTestCase):
         self.assertCoefficientsClose(output, expected)
 
     def test_private_overlap_check_handles_negative_and_zero_strides(self) -> None:
-        """Distinguish disjoint and overlapping records with unusual strides."""
+        """Tell disjoint from overlapping elements with unusual strides."""
 
         for batch_stride, source_offset in ((-64, 8), (0, 4)):
             with self.subTest(batch_stride=batch_stride):
@@ -400,7 +400,7 @@ class PrivateCoreSafetyTests(FastCDTestCase):
     def test_private_buffer_metadata_overflow_is_rejected_before_access(
         self,
     ) -> None:
-        """Reject overflowing buffer spans before dereferencing their storage."""
+        """Reject overflowing buffer spans before touching their storage."""
 
         aligned_maximum = sys.maxsize - sys.maxsize % 8
         cases = ((4, aligned_maximum), (2, -sys.maxsize - 1))
@@ -424,7 +424,7 @@ class PrivateCoreSafetyTests(FastCDTestCase):
 
         try:
             from _testbuffer import ndarray
-        except ImportError:  # pragma: no cover - CPython test module is optional
+        except ImportError:  # pragma: no cover - optional CPython module
             self.skipTest("CPython _testbuffer module is unavailable")
 
         source = ndarray([1.0, 2.0, 3.0, 4.0], shape=[2, 2], format="d")
@@ -501,7 +501,7 @@ class PublicSurfaceTests(FastCDTestCase):
             type("AlgebraSubclass", (fcd.Algebra,), {})
 
     def test_multiply_signature_and_removed_diagnostic_methods(self) -> None:
-        """Expose keyword-only algorithm selection without diagnostic methods."""
+        """Expose keyword-only algorithm selection and no diagnostic methods."""
 
         parameters = inspect.signature(fcd.Algebra.multiply).parameters
         self.assertEqual(list(parameters), ["self", "x", "y", "out", "algorithm"])
@@ -560,7 +560,7 @@ class AlgebraTests(FastCDTestCase):
         self.assertEqual(algebra.dimension, 4)
 
     def test_invalid_algebra_specifications(self) -> None:
-        """Reject missing, conflicting, invalid, and oversized specifications."""
+        """Reject absent, conflicting, invalid, and oversized specifications."""
 
         invalid_calls = [
             lambda: fcd.Algebra(),
@@ -605,7 +605,7 @@ class AlgebraTests(FastCDTestCase):
         self.assertIsNot(copied, element)
 
     def test_boolean_dimensions_levels_and_basis_indices_are_rejected(self) -> None:
-        """Reject Python and NumPy booleans without rejecting integer scalars."""
+        """Reject Python and NumPy booleans but accept integer scalars."""
 
         algebra = fcd.Algebra(dimension=4)
         element = algebra.one()
@@ -700,7 +700,7 @@ class AlgebraTests(FastCDTestCase):
                 algebra.basis(index)
 
     def test_algebra_multiply_preserves_scalar_result_types(self) -> None:
-        """Preserve Element and ElementArray result types for scalar products."""
+        """Keep Element and ElementArray result types for scalar products."""
 
         algebra = fcd.Algebra(dimension=4)
         element = algebra([1, 2, 3, 4])
@@ -832,7 +832,7 @@ class ElementProtocolTests(FastCDTestCase):
                 self.assertIsNot(copied, original)
 
     def test_strided_coefficient_constructors_copy_logical_values(self) -> None:
-        """Copy positive and negative coefficient strides through both constructors."""
+        """Copy positive and negative strides through both constructors."""
 
         for dtype in (np.float64, np.float32, np.int64, ">f8"):
             for step in (2, -2):
@@ -990,7 +990,7 @@ class ElementProtocolTests(FastCDTestCase):
                         )
 
     def test_float_protocol_does_not_imply_scalar_equality(self) -> None:
-        """Require numeric equality instead of equating arbitrary float providers."""
+        """Never equate an element with an object that merely has __float__."""
 
         class FloatOnly:
             def __float__(self) -> float:
@@ -1025,7 +1025,7 @@ class ElementProtocolTests(FastCDTestCase):
             _ = batch == other.array(np.ones((2, 8)))
 
     def test_error_messages_are_shared_across_layers(self) -> None:
-        """Report identical conditions with identical messages in C and Python."""
+        """Raise identical messages for identical conditions in C and Python."""
 
         from pyfastcd import _validation
 
@@ -1096,7 +1096,7 @@ class ElementArithmeticTests(FastCDTestCase):
             _ = self.x / 0
 
     def test_product_square_and_integer_power(self) -> None:
-        """Compare multiplication, square, and integer powers with references."""
+        """Compare products, squares, and integer powers with references."""
 
         expected = reference.multiply(self.x_values, self.y_values)
         self.assertCoefficientsClose(self.x * self.y, expected)
@@ -1125,7 +1125,7 @@ class ElementArithmeticTests(FastCDTestCase):
         self.assertCoefficientsClose(self.x ** np.int64(2), self.x.square())
 
     def test_conjugate_imag_inner_norm_normalize_and_reciprocal(self) -> None:
-        """Verify standard unary, inner-product, norm, and reciprocal operations."""
+        """Verify unary, inner-product, norm, and reciprocal operations."""
 
         expected_conjugate = reference.conjugate(self.x_values)
         expected_imag = reference.imag_part(self.x_values)
@@ -1161,7 +1161,7 @@ class ElementArithmeticTests(FastCDTestCase):
             self.algebra.zero().reciprocal()
 
     def test_cross_commutator_anticommutator_and_associator(self) -> None:
-        """Compare noncommutative and nonassociative products with references."""
+        """Compare noncommutative and nonassociative products to references."""
 
         z_values = np.array([1.0, 0.25, -1.0, 2.0, -0.5, 3.0, 1.5, -2.0])
         z = self.algebra(z_values)
@@ -1227,7 +1227,7 @@ class ElementArithmeticTests(FastCDTestCase):
             self.x.commutator(2)
 
     def test_numpy_scalar_ownership_and_complex_rejection(self) -> None:
-        """Accept real NumPy scalars while rejecting complex and nonnumeric ones."""
+        """Accept real NumPy scalars and reject complex and nonnumeric ones."""
 
         class CustomRealScalar:
             dtype = np.dtype(object)
@@ -1348,7 +1348,7 @@ class ElementArithmeticTests(FastCDTestCase):
 
 class MultiplicationOracleTests(FastCDTestCase):
     def test_at_least_one_thousand_products_against_defining_recursion(self) -> None:
-        """Compare over one thousand products with defining recursion."""
+        """Compare over one thousand products with the defining recursion."""
 
         # 205 trials in each of five dimensions give 1,025 independent
         # products while keeping the quadratic Python oracle inexpensive
@@ -1368,8 +1368,6 @@ class MultiplicationOracleTests(FastCDTestCase):
     def test_quasilinear_default_across_multiple_recursion_levels(self) -> None:
         """Exercise the production quasilinear path across nested levels."""
 
-        # Exercise nested complex recursion and Python workspace allocation
-        # through the production interface
         for dimension in (32, 64, 128):
             rng = np.random.default_rng(64_000 + dimension)
             left = rng.normal(0.0, 0.25, size=(3, dimension))
@@ -1386,10 +1384,12 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
     def assertProductWithinBound(
         self, actual: object, expected: object, left: object, right: object
     ) -> None:
-        """Assert ``||actual - expected|| <= 128*eps*N*||left||*||right||``.
+        """Assert a Euclidean error bound on every product.
 
-        Norms are Euclidean and evaluated record by record after broadcasting
-        the operand coefficients to the expected shape.
+        With the operands broadcast to the expected shape, ``N`` the
+        dimension, and ``||.||`` the Euclidean norm of one element, each
+        product must satisfy
+        ``||actual - expected|| <= 128*eps*N*||left||*||right||``.
         """
 
         actual_values = np.asarray(actual, dtype=np.float64)
@@ -1485,7 +1485,7 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                     )
 
     def test_cariow_cariowa_rejects_dimensions_above_its_maximum(self) -> None:
-        """Reject Cariow--Cariowa above dimension 1024, even for empty batches."""
+        """Reject Cariow-Cariowa past dimension 1024, even for empty batches."""
 
         for dimension in (2048, 4096):
             algebra = fcd.Algebra(dimension=dimension)
@@ -1573,8 +1573,8 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
     def test_default_algorithm_names_the_automatic_selection(self) -> None:
         """Expose both automatic selections and reproduce operators bitwise."""
 
-        # Builds without the two-lane SIMD kernels, such as MSVC builds, serve
-        # batches from the single-product table, recognizable at dimension 16
+        # Without the paired SIMD kernels, as in MSVC builds, batches at
+        # dimension 16 take the single-product choice direct, not cariow_cariowa
         paired = fcd.Algebra(dimension=16).default_batch_algorithm == "cariow_cariowa"
         for dimension in ALGORITHM_DIMENSIONS:
             algebra = fcd.Algebra(dimension=dimension)
@@ -1648,7 +1648,7 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
             fcd.Algebra(dimension=4).default_batch_algorithm = "direct"
 
     def test_single_record_batches_use_the_single_product_selection(self) -> None:
-        """Route one-record batches through the single-product default."""
+        """Route one-element batches through the single-product default."""
 
         for dimension in ALGORITHM_DIMENSIONS:
             algebra = fcd.Algebra(dimension=dimension)
@@ -1731,7 +1731,7 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                 )
 
     def test_large_batches_use_every_algorithm_on_both_native_paths(self) -> None:
-        """Run batches past the GIL-release threshold on strided and packed paths."""
+        """Pass the GIL-release threshold on both strided and packed paths."""
 
         algebra = fcd.Algebra(dimension=4)
         rng = np.random.default_rng(0x61A)
@@ -1770,7 +1770,7 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                 )
 
     def test_simd_batches_and_odd_tail_match_scalar_products(self) -> None:
-        """Preserve scalar rounding with paired, strided, and broadcast inputs."""
+        """Keep scalar rounding with paired, strided, and broadcast inputs."""
 
         rng = np.random.default_rng(20260906)
         for dimension in (16, 32, 64, 128):
@@ -1786,8 +1786,8 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                         dimension=dimension, algorithm=name, broadcast=broadcast
                     ):
                         rhs = right[0] if broadcast else right
-                        # Batches of two or more records follow the batch
-                        # selection, which single products reproduce here
+                        # A batch under auto uses default_batch_algorithm,
+                        # so the expected single products name it explicitly
                         scalar_name = (
                             algebra.default_batch_algorithm
                             if name == "auto"
@@ -1820,7 +1820,7 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                             np.testing.assert_array_equal(storage[[0, -1]], 19.0)
 
     def test_validation_is_shared_by_every_algorithm(self) -> None:
-        """Apply parent, overlap, shape, and dtype validation for every algorithm."""
+        """Check parents, overlap, shapes, and dtypes for every algorithm."""
 
         algebra = fcd.Algebra(dimension=8)
         other = fcd.Algebra(dimension=4).one()
@@ -1860,13 +1860,13 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                     _ = left * right.coefficients
 
     def test_inputs_may_share_storage_when_records_never_conflict(self) -> None:
-        """Accept overlapping read-only views whose paired records never conflict."""
+        """Accept shared views whose paired elements never conflict."""
 
         algebra = fcd.Algebra(dimension=8)
         storage = np.arange(40, dtype=np.float64).reshape(5, 8)
         views = {
             "adjacent windows": (storage[:-1], storage[1:]),
-            "broadcast first record": (storage, storage[:1]),
+            "broadcast first element": (storage, storage[:1]),
             "reversed": (storage, storage[::-1]),
             "outer product": (storage[:, None, :], storage),
         }
@@ -2147,7 +2147,7 @@ class ElementArrayConstructionTests(FastCDTestCase):
         self.assertEqual(wrapped.coefficients.strides, empty.strides)
 
     def test_zero_batch_real_is_a_zero_dimensional_view(self) -> None:
-        """Expose scalar-batch real coordinates as a shared zero-dimensional view."""
+        """Expose the real part of a scalar batch as a zero-dimensional view."""
 
         source = np.arange(4, dtype=np.float64)
         wrapped = self.algebra.asarray(source, copy=False)
@@ -2595,8 +2595,8 @@ class OutAndUfuncTests(FastCDTestCase):
                 strided_left.coefficients, strided_right.coefficients
             )
         )
-        # Records pair as (0, 1) and (2, 2), each disjoint or identical, so the
-        # shared storage is accepted
+        # Elements pair as (0, 1) and (2, 2), each disjoint or identical, so
+        # the shared storage is accepted
         self.assertCoefficientsClose(
             self.algebra.multiply(strided_left, strided_right).coefficients,
             reference.multiply_batch(storage[:3:2], storage[1:3]),
@@ -2791,7 +2791,7 @@ class RemainingBranchTests(FastCDTestCase):
             batch.__array__(dtype=np.float32, copy=False)
 
     def test_setitem_rejects_foreign_parent(self) -> None:
-        """Refuse to assign records from another algebra."""
+        """Refuse to assign elements from another algebra."""
 
         algebra = fcd.Algebra(dimension=4)
         batch = algebra.array(np.zeros((2, 4)))
@@ -2827,7 +2827,7 @@ class RemainingBranchTests(FastCDTestCase):
             fcd.Algebra(dimension=4).array(Producer())
 
     def test_ufunc_dispatch_declines_extra_options(self) -> None:
-        """Return NotImplemented for ufunc keywords outside the supported set."""
+        """Return NotImplemented for unsupported ufunc keywords."""
 
         algebra = fcd.Algebra(dimension=4)
         for value in (algebra([1.0, 2.0, 3.0, 4.0]), algebra.array(np.ones((2, 4)))):
@@ -2877,7 +2877,7 @@ class FusedSumTests(unittest.TestCase):
         want = np.asarray(algebra.multiply(x, y)).sum(axis=0)
         arrays = algebra.multiply_sum(algebra.array(x), algebra.asarray(y))
         np.testing.assert_array_equal(np.asarray(arrays), want)
-        # A single record multiplies every record of the other operand
+        # A single element multiplies every element of the other operand
         single = algebra(x[0])
         repeated = np.broadcast_to(x[0], y.shape)
         want = np.asarray(algebra.multiply(repeated, y)).sum(axis=0)
@@ -2900,7 +2900,7 @@ class FusedSumTests(unittest.TestCase):
                     )
         self.assertEqual(algebra.default_sum_algorithm, "quasilinear")
         self.assertEqual(fcd.Algebra(dimension=8).default_sum_algorithm, "direct")
-        # A single record against an empty batch is an empty sum, in either order
+        # One element against an empty batch is an empty sum, in either order
         for a, b in ((single, np.empty((0, 16))), (np.empty((0, 16)), single)):
             self.assertEqual(algebra.multiply_sum(a, b), algebra.zero())
         one_row = algebra.multiply_sum(x[:1], y)
@@ -2941,7 +2941,7 @@ class FusedSumTests(unittest.TestCase):
             algebra.multiply_sum(x, np.ones((4, 8)))
         with self.assertRaises(ValueError):
             algebra.multiply_sum(x, np.ones((5, 4)))
-        # Batch shapes are compared before the records are flattened
+        # Batch shapes are compared before the elements are flattened
         with self.assertRaises(ValueError):
             algebra.multiply_sum(np.ones((2, 3, 8)), np.ones((3, 2, 8)))
         with self.assertRaises(ValueError):
@@ -3061,7 +3061,7 @@ class FusedSumTests(unittest.TestCase):
         )
         want = np.cov(z, w)[0, 1]
         np.testing.assert_allclose(np.asarray(got), [want.real, want.imag], rtol=1e-12)
-        # The complex128 coefficient parent is a different object
+        # A complex coefficient is a different algebra, which covariance rejects
         with self.assertRaises(TypeError):
             fcd.Algebra(dimension=1, char=0, deg=2).covariance(z, w)
 

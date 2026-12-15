@@ -1,6 +1,9 @@
-/* Reduction regressions across generated-leaf and recursive boundaries. The
- * oracle is a signed-XOR convolution from the defining doubling law, and
- * bounded dyadics make both the reference and production results exact. */
+/* Tests of balanced accumulation in balanced_sum.h and of the quasilinear
+ * products that use it. The accumulator and the block-sum functions must
+ * reproduce a recursive description of the summation tree bit for bit, and
+ * real and complex quasilinear products, single and batched, at dimensions on
+ * both sides of the generated-leaf cutoffs must match a reference that sums
+ * the signed products x[i] y[i XOR k] in long double. */
 #include "fastcd/complex.h"
 #include <float.h>
 #include <math.h>
@@ -37,9 +40,9 @@ static double sample(uint64_t* state) {
     return (double)((int)(*state >> 58) - 32) * 0.125;
 }
 
-/* Independent recursive description of the blocked summation tree, without the
- * binary counter, occupied slots or helper calls of balanced_sum.h. */
-// Sum blocks of FASTCD_SUM_BLOCK terms in sequence and combine halves recursively
+/* This recursive description of the summation tree shares no code with
+ * balanced_sum.h, which builds the same tree with a binary counter. */
+// Sum blocks of FASTCD_SUM_BLOCK terms in sequence and combine them recursively
 static double prior_block_tree(const double* terms, size_t length) {
     if (length == 0) return 0.0;
     if (length <= FASTCD_SUM_BLOCK) {
@@ -54,9 +57,11 @@ static double prior_block_tree(const double* terms, size_t length) {
             prior_block_tree(terms + split, length - split);
 }
 
-/* The whole-block entry points must reproduce the recursive tree exactly in
- * each stream, including incomplete blocks and signed-zero singletons. */
-// Check the one-, two- and three-stream block sums against the recursive tree
+/* For every length below the capacity, the block functions of balanced_sum.h,
+ * fed whole blocks and a partial last block, and sum3_arrays must reproduce
+ * the recursive tree bit for bit in each stream, including signed-zero
+ * singletons. */
+// Check the one-, two-, and three-stream block sums against the recursive tree
 static int whole_block_cases(const double* first, size_t capacity) {
     double second[2052], third[2052];
     CHECK(capacity == sizeof(second) / sizeof(second[0]));
@@ -105,8 +110,7 @@ static int whole_block_cases(const double* first, size_t capacity) {
     return 1;
 }
 
-// Check empty and singleton sums, incomplete blocks and every binary carry
-// boundary of the accumulator
+// Check the accumulator at every length through 2051, then the block sums
 static int accumulator_cases(void) {
     stability_BalancedSum sum;
     stability_sum_init(&sum);
@@ -144,8 +148,9 @@ static int accumulator_cases(void) {
     return 1;
 }
 
-/* Small dyadics keep every sum and product exact in families 0 to 7 and 9,
- * and the non-dyadic family 8 is measured against a long-double oracle. */
+/* Of the ten operand families, all but family 8 use small multiples of 1/8,
+ * which keep every sum and product exact, and the non-dyadic family 8 is
+ * compared with the long double reference within a tolerance. */
 // Fill n coefficients of x and y with one of the ten operand families
 static void fixture(FastCDComplexF64* x, FastCDComplexF64* y, size_t n,
         unsigned family, uint64_t* state) {
@@ -184,8 +189,8 @@ static void fixture(FastCDComplexF64* x, FastCDComplexF64* y, size_t n,
         }
     }
     if (family == 9) {
-        // Exact cancellation of the real scalar coefficient with 2, 4, ..., 512
-        // alternating unit terms, with complex phases that also catch conjugation
+        // The scalar coordinate cancels exactly over n alternating terms, and
+        // the complex phases would expose a conjugated coefficient
         for (size_t i = 0; i < n; i++) {
             x[i].real = 1;
             x[i].imag = 0.5;
@@ -197,7 +202,7 @@ static void fixture(FastCDComplexF64* x, FastCDComplexF64* y, size_t n,
     }
 }
 
-// Compare batched, single and reference products of every family at dimension n
+// Compare batched, single, and reference products of every family
 static int run_dimension(size_t n) {
     const size_t count = 3, stride = n + 2;
     FastCDComplexF64* data = calloc(4 * count * stride, sizeof(*data));
@@ -276,7 +281,7 @@ static int run_dimension(size_t n) {
         CHECK(cw[0] == 12345.5 && cw[clen + 1] == -98765.5);
         CHECK(rw[0] == 12345.5 && rw[rlen + 1] == -98765.5);
     }
-    // A short workspace or a forbidden output alias must leave the output intact
+    // A short workspace must leave the output intact, and an alias is rejected
     if (rlen) {
         real_work.length--;
         double before = ro[0];

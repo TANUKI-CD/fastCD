@@ -55,9 +55,9 @@ static void reference_conjugate(double* out, const double* x,
 }
 
 /*
- * Scratch holds 2N-2 doubles: at a call of size N the first N hold one
- * conjugated operand and one product, and the rest is scratch for the
- * recursive calls.
+ * Scratch holds 2N-2 doubles at a call of size N: the first N/2 hold a
+ * conjugated half of an operand, the next N/2 a half-size product, and the
+ * remaining N-2 serve the recursive calls.
  */
 // Evaluate (a,b)(c,d) = (ac - conjugate(d)b, da + b conjugate(c)) literally
 static void reference_multiply_recursive(double* out, const double* x,

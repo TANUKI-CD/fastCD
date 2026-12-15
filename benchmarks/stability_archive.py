@@ -1,10 +1,13 @@
-"""Layout, checksums, key figures and README of a stability study directory.
+"""Define the files of a stability study directory and generate its summaries.
 
-Published files sit at the top of the study directory and are distributed with
-the repository. Raw results, corpora and logs sit under raw/, stay on the
-machine that ran the study, and are excluded from Git and the source
-distributions. SHA256SUMS lists both. This module uses only the standard
-library, so tools/check_stability_archives.py can import it without NumPy.
+A study directory holds published files at its top level, which are
+distributed with the repository, and raw results, corpora, and logs under
+raw/, which stay on the machine that ran the study and are excluded from Git
+and the source distributions. This module names both sets of files, writes
+and reads SHA256SUMS, which covers both, computes the key figures and the
+README from the results, and extracts or replaces the delimited sections of
+docs/stability.md. It uses only the standard library, so that
+tools/check_stability_archives.py can import it without NumPy.
 """
 
 from __future__ import annotations
@@ -30,11 +33,11 @@ PUBLISHED = {
     "accuracy-summary.csv": "Error statistics for every domain, dimension, family and algorithm.",
     "ties.json": "Exact comparison of the cases whose sequential and balanced errors round to the same binary64 value.",
     "agreement.json": "Bitwise comparison of scalar, SIMD, single and batched products on every stored operand pair.",
-    "cc-accuracy-summary.json": "Cariow–Cariowa errors of the two builds: counts of improved, worsened and tied cases, and statistics by dimension and family.",
+    "cc-accuracy-summary.json": "Cariow-Cariowa errors of the two builds: counts of improved, worsened and tied cases, and statistics by dimension and family.",
     "speed-tables.md": "The timing table shown in docs/stability.md.",
     "speed-summary.csv": "Medians and paired ratios of the sequential and balanced timings.",
-    "cc-speed-tables.md": "Cariow–Cariowa timings of the two builds, with the direct control.",
-    "cc-speed-summary.csv": "Medians and paired ratios of the Cariow–Cariowa, quasilinear and direct timings of the two builds.",
+    "cc-speed-tables.md": "Cariow-Cariowa timings of the two builds, with the direct control.",
+    "cc-speed-summary.csv": "Medians and paired ratios of the Cariow-Cariowa, quasilinear and direct timings of the two builds.",
     "block-size-tables.md": "Quasilinear timings for balanced-accumulation block sizes 4, 8 and 16.",
     "block-size-summary.csv": "Medians and paired ratios of the block-size timings.",
     "PLOTS.md": "Description of the six charts and the command that drew them.",
@@ -55,21 +58,21 @@ STEPS = {
     "accuracy-tables": "Tabulate the accuracy results.",
     "ties": "Compare exactly the cases whose stored errors are equal.",
     "agreement": "Compare scalar, SIMD, single and batched products bit for bit.",
-    "cc-accuracy": "Compare the Cariow–Cariowa errors of the two builds.",
+    "cc-accuracy": "Compare the Cariow-Cariowa errors of the two builds.",
     "speed": "Time sequential and balanced accumulation.",
     "speed-tables": "Tabulate the timings.",
-    "cc-speed": "Time the Cariow–Cariowa products of the two builds.",
+    "cc-speed": "Time the Cariow-Cariowa products of the two builds.",
     "block-size": "Time block sizes 4, 8 and 16.",
     "plots": "Measure and draw the six charts.",
 }
 RAW_FILES = {
-    "accuracy.json": "Every case of the accuracy study: operand hashes, seeds, and the error measures of quasilinear multiplication with sequential and with balanced accumulation, direct multiplication and Cariow–Cariowa multiplication.",
+    "accuracy.json": "Every case of the accuracy study: operand hashes, seeds, and the error measures of quasilinear multiplication with sequential and with balanced accumulation, direct multiplication and Cariow-Cariowa multiplication.",
     "accuracy-corpus.npz": "The stored operands of the accuracy study.",
-    "cc-accuracy.json": "Every compared Cariow–Cariowa case.",
+    "cc-accuracy.json": "Every compared Cariow-Cariowa case.",
     "speed.json": "Every native timing observation of the sequential and balanced builds.",
     "speed-corpora/": "Operands of the sequential and balanced timings.",
-    "cc-speed.json": "Every native timing observation of the Cariow–Cariowa comparison.",
-    "cc-speed-corpora/": "Operands of the Cariow–Cariowa timings.",
+    "cc-speed.json": "Every native timing observation of the Cariow-Cariowa comparison.",
+    "cc-speed-corpora/": "Operands of the Cariow-Cariowa timings.",
     "block-size.json": "Every native timing observation of the block-size comparison.",
     "block-size-corpora/": "Operands of the block-size timings.",
     "plot-timings.json": "Every native timing observation behind the speed charts.",
@@ -316,7 +319,7 @@ def readme(directory: Path) -> str:
         "multiplication, which is measured alongside for comparison, and the accuracy study "
         "checks that the two builds give bit-for-bit identical direct products on every stored "
         "operand pair. Direct timings are therefore the control for noise between the two "
-        "builds. The study also compares the Cariow–Cariowa correction sums of the two commits "
+        "builds. The study also compares the Cariow-Cariowa correction sums of the two commits "
         "and times the balanced-accumulation block sizes 4, 8 and 16 at the measured commit.", "",
         "## Host and software", "",
         "| | |", "|:---|:---|",

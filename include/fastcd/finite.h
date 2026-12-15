@@ -11,21 +11,22 @@ extern "C" {
 #endif
 
 /*
- * Standard Cayley--Dickson algebras over odd-characteristic finite fields. At
- * level n >= 0, N = 2^n and an element has N coefficients. An extension
- * coefficient occupies d consecutive canonical uint32_t residues, lowest
- * polynomial power first. Lengths and strides count words, never bytes.
+ * Cayley-Dickson algebras over the finite fields F_(p^d) of odd
+ * characteristic. A field context (FastCDField) describes F_(p^d), and a plan
+ * (FastCDPlanFF) fixes a level n >= 0 over it, so that an element has
+ * N = 2^n coefficients. Each coefficient occupies d consecutive canonical
+ * uint32_t residues, lowest polynomial power first, and lengths, strides, and
+ * workspaces count these words, never bytes.
  *
- * Plans and field contexts are caller-owned values, immutable after
- * initialization, and separate workspaces allow concurrent products. No
- * arithmetic routine allocates memory or keeps caller buffer pointers. Unless
- * a declaration permits an alias, writable storage must be disjoint from every
- * active input, context, plan and workspace. Read-only operands may be the
- * same complete array; checked operations reject other input overlaps, and
- * the unchecked field operations do not support them. Every status error
- * leaves the outputs unchanged. Operands must have the documented lengths.
- * Initialized, unmodified plans and contexts, aligned buffers and canonical
- * residues are preconditions that arithmetic does not check again.
+ * The calling contract of fastcd.h applies, with words in place of doubles
+ * and FASTCD_FF_ statuses in place of FASTCD_ ones, and writable storage must
+ * also be disjoint from every context and plan that a call reads. Contexts
+ * and plans are caller-owned values that no arithmetic call modifies, so
+ * concurrent calls may share them as long as each has its own output and
+ * workspace. The scalar functions that return a value or nothing check
+ * nothing and support only the aliases they state. No function checks that
+ * contexts and plans are initialized and unmodified or that residues are
+ * canonical.
  */
 
 /* ---------- Definitions of enums and structs ---------- */
@@ -45,9 +46,12 @@ typedef enum {
     FASTCD_FF_INVALID_STRIDE
 } FastCDFFStatus;
 
+// Largest extension degree d of a field context
 #define FASTCD_FF_MAX_DEGREE 12
+// Lets clients test for the inline scalar functions declared below
 #define FASTCD_FF_HAVE_INLINE_FIELD_API 1
 
+// The field F_(p^d): prime, degree, and modulus, then reduction constants
 typedef struct FastCDField {
     uint32_t prime;
     uint32_t degree;
@@ -56,6 +60,7 @@ typedef struct FastCDField {
     uint64_t reciprocal;
 } FastCDField;
 
+// A Cayley-Dickson level over one field, with sizes and inverses of 2 and N
 typedef struct FastCDPlanFF {
     FastCDField field;
     size_t level;
@@ -68,16 +73,18 @@ typedef struct FastCDPlanFF {
 
 /* ---------- Field construction and scalar arithmetic ---------- */
 
-/* modulus has degree+1 entries and may be NULL for degree 1, which uses the
- * canonical modulus t. Setup needs no external arithmetic library. */
-// Validate a prime 2..INT32_MAX and a canonical monic irreducible modulus of
-// degree 1..12
+/* prime lies in 2..INT32_MAX and degree in 1..FASTCD_FF_MAX_DEGREE. modulus
+ * holds degree + 1 canonical residues, constant term first, with leading
+ * coefficient one, and may be NULL only at degree one, where it selects the
+ * modulus t. A prime of 2 is accepted here, but plans reject it. */
+// Initialize a field, testing that prime is prime and modulus irreducible
 FASTCD_API FastCDFFStatus fastcd_ff_field_init(
         FastCDField* field, uint32_t prime, uint32_t degree, const uint32_t* modulus);
 
-/* Never use this with unvalidated mathematical parameters. */
-// Run the same shape and range checks for a caller that has already
-// established primality and irreducibility
+/* Only for parameters whose primality and irreducibility the caller has
+ * already established, since this function makes the range and shape checks
+ * of fastcd_ff_field_init but skips those two tests. */
+// Initialize a field without testing primality or irreducibility
 FASTCD_API FastCDFFStatus fastcd_ff_field_init_trusted(
         FastCDField* field, uint32_t prime, uint32_t degree, const uint32_t* modulus);
 
@@ -89,21 +96,24 @@ FASTCD_API void fastcd_ff_field_add(
 FASTCD_API void fastcd_ff_field_sub(
         uint32_t* out, const uint32_t* x, const uint32_t* y, const FastCDField* field);
 
-/*
- * Small prime operations and the degree-one multiplication path are inline in
- * ordinary clients. The extension fallback stays out of line so that its
- * larger stack frame cannot burden a prime product. The library also exports
- * out-of-line symbols for C clients; define FASTCD_FF_FIELD_EXTERN_ONLY before
- * including this header to use those symbols explicitly.
- * FASTCD_FF_FIELD_INLINES_C is reserved for the library's symbol emitter.
- */
-
-/* Applications call fastcd_ff_field_mul. This entry needs degree 2..12 and the
- * scalar aliasing contract above. */
+/* Applications call fastcd_ff_field_mul instead, which handles degree one
+ * inline and calls this function for degrees 2 through FASTCD_FF_MAX_DEGREE,
+ * the only degrees this function supports. out may equal x or y, as for
+ * fastcd_ff_field_add. */
 // Multiply extension-field scalars for the inline fastcd_ff_field_mul
 FASTCD_API void fastcd_ff_field_mul_extension(
         uint32_t* out, const uint32_t* x, const uint32_t* y, const FastCDField* field);
 
+/*
+ * fastcd_ff_field_reduce64, fastcd_ff_prime_mul, and fastcd_ff_field_mul are
+ * inline functions in ordinary clients. For degree d > 1, fastcd_ff_field_mul
+ * calls the out-of-line fastcd_ff_field_mul_extension, so that its larger
+ * stack frame does not burden a prime product. The library also exports the
+ * three functions as symbols, and a client that defines
+ * FASTCD_FF_FIELD_EXTERN_ONLY before including this header calls those
+ * instead. FASTCD_FF_FIELD_INLINES_C is defined only by the library source
+ * that emits the exported symbols.
+ */
 #if defined(FASTCD_FF_FIELD_EXTERN_ONLY)
 FASTCD_API uint32_t fastcd_ff_field_reduce64(uint64_t x, const FastCDField* field);
 FASTCD_API uint32_t fastcd_ff_prime_mul(
@@ -117,10 +127,13 @@ FASTCD_API void fastcd_ff_field_mul(
 #define FASTCD_FF_FIELD_INLINE static inline
 #endif
 
-/* Keeping this local avoids per-coefficient PLT calls in shared-library
- * builds. */
-// Reduce a 64-bit value modulo the prime, shared by header clients and the
-// exported symbols
+/* The reduction behind the three inline functions below. The library calls
+ * it directly rather than through the exported fastcd_ff_field_reduce64,
+ * which in a shared library would be one call through the procedure linkage
+ * table per coefficient. With field->reciprocal = floor((2^64 - 1) / p), the
+ * estimated quotient q is floor(x / p) or one less, so one conditional
+ * subtraction gives the canonical residue. */
+// Reduce a 64-bit value modulo the prime
 static inline uint32_t fastcd_ff_detail_reduce64(uint64_t x, const FastCDField* field) {
 #if defined(__SIZEOF_INT128__)
     uint64_t q = (uint64_t)((__uint128_t)x * field->reciprocal >> 64);
@@ -135,26 +148,21 @@ static inline uint32_t fastcd_ff_detail_reduce64(uint64_t x, const FastCDField* 
     return (uint32_t)(r >= field->prime ? r - field->prime : r);
 }
 
-/* The reciprocal quotient underestimates floor(x/p) by at most one, so one
- * correction suffices. */
 // Return canonical x modulo field->prime for every uint64_t x
 FASTCD_FF_FIELD_INLINE uint32_t fastcd_ff_field_reduce64(
         uint64_t x, const FastCDField* field) {
     return fastcd_ff_detail_reduce64(x, field);
 }
 
-/* An extension context may supply its base prime, but this is not a product
- * of extension elements. Context and residue validity are caller
- * preconditions. */
+/* Only field->prime is used, so an extension context may be passed, but the
+ * result is then a product in F_p, not of extension elements. */
 // Multiply canonical prime residues and return the result by value
 FASTCD_FF_FIELD_INLINE uint32_t fastcd_ff_prime_mul(
         uint32_t a, uint32_t b, const FastCDField* field) {
     return fastcd_ff_detail_reduce64((uint64_t)a * b, field);
 }
 
-/* The degree-one path allocates nothing, validates nothing again and has no
- * hidden scalar dispatch. Other degrees use the shared out-of-line fallback. */
-// Multiply complete field elements, with exact in-place aliases supported
+// Multiply complete field scalars, with exact in-place aliases supported
 FASTCD_FF_FIELD_INLINE void fastcd_ff_field_mul(
         uint32_t* out, const uint32_t* x, const uint32_t* y, const FastCDField* field) {
     if (field->degree == 1) {
@@ -169,9 +177,10 @@ FASTCD_FF_FIELD_INLINE void fastcd_ff_field_mul(
 
 /* ---------- Finite-field plans and products ---------- */
 
-/* Characteristic 2 is rejected, and level zero is the coefficient field
- * itself. */
-// Precompute dimensions, workspace lengths and normalization scalars
+/* A plan accepts any level whose sizes fit size_t, including level zero, whose
+ * algebra is the coefficient field itself, and rejects characteristic 2 with
+ * FASTCD_FF_CHARACTERISTIC_TWO. */
+// Precompute the sizes, the workspace length, and the inverses of 2 and N
 FASTCD_API FastCDFFStatus fastcd_ff_plan_init(
         FastCDPlanFF* plan, const FastCDField* field, size_t level);
 
@@ -179,8 +188,7 @@ FASTCD_API FastCDFFStatus fastcd_ff_plan_init(
 FASTCD_API FastCDFFStatus fastcd_ff_cd_workspace_size(
         const FastCDPlanFF* plan, size_t* words);
 
-// Multiply N*d-word records with the quasilinear schedule in the standard
-// basis convention, whatever AUTO would select
+// Multiply two elements with the quasilinear algorithm, whatever AUTO selects
 FASTCD_API FastCDFFStatus fastcd_ff_cd_mul(uint32_t* out, const uint32_t* x,
         const uint32_t* y, const FastCDPlanFF* plan, uint32_t* workspace,
         size_t workspace_words);
@@ -190,21 +198,23 @@ FASTCD_API const char* fastcd_ff_status_string(FastCDFFStatus status);
 
 /* ---------- General coefficient and CD operations ---------- */
 
-/* No setup operation allocates memory. */
-// Validate an odd prime and explicit modulus, or choose a deterministic
-// monic irreducible modulus when modulus is NULL
+/* Unlike fastcd_ff_field_init, this function rejects p = 2 with
+ * FASTCD_FF_CHARACTERISTIC_TWO, and for degree > 1 a NULL modulus makes it
+ * choose a deterministic monic irreducible modulus, recorded in
+ * field->modulus. */
+// Initialize a field from an odd prime and a given or chosen modulus
 FASTCD_API FastCDFFStatus fastcd_field_init(
         FastCDField* field, uint32_t prime, uint32_t degree, const uint32_t* modulus);
 
-/* Inversion rejects zero with FASTCD_FF_ZERO_NORM before writing the
- * output. */
+/* fastcd_field_inv computes x^(p^d - 2) and returns FASTCD_FF_ZERO_NORM for
+ * x = 0. Like the scalar functions without a status, it checks no overlap. */
 // Invert or negate one degree-word scalar, with exact out == x aliases safe
 FASTCD_API FastCDFFStatus fastcd_field_inv(
         uint32_t* out, const uint32_t* x, const FastCDField* field);
 FASTCD_API void fastcd_field_neg(
         uint32_t* out, const uint32_t* x, const FastCDField* field);
 
-// Multiply one N*d-word record using AUTO, DIRECT, or QUASILINEAR
+// Multiply two elements of N*d words using AUTO, DIRECT, or QUASILINEAR
 FASTCD_API FastCDFFStatus fastcd_mul_with_algorithm_ff(uint32_t* out, const uint32_t* x,
         const uint32_t* y, const FastCDPlanFF* plan, FastCDAlgorithm algorithm,
         uint32_t* workspace, size_t workspace_words);
@@ -214,26 +224,25 @@ FASTCD_API FastCDFFStatus fastcd_mul_ff(uint32_t* out, const uint32_t* x,
         const uint32_t* y, const FastCDPlanFF* plan, uint32_t* workspace,
         size_t workspace_words);
 
-// Query scratch for a record operation, in uint32 words, including composites
+// Query the workspace of one fastcd_apply_ff operation, in uint32_t words
 FASTCD_API FastCDFFStatus fastcd_apply_workspace_size_ff(
         const FastCDPlanFF* plan, FastCDOperation operation, size_t* workspace_words);
 
-/* Coordinatewise operations, reciprocal and square allow an exact out == x
- * alias, and addition and subtraction also allow out == y. Every other output
- * must be disjoint from the inputs. */
-// Apply one record operation, where reductions write one degree-word coefficient
+// Apply one FastCDOperation to elements over the plan's field
 FASTCD_API FastCDFFStatus fastcd_apply_ff(uint32_t* out, const uint32_t* x,
         const uint32_t* y, const uint32_t* z, const FastCDPlanFF* plan,
         FastCDOperation operation, size_t basis_index, FastCDAlgorithm algorithm,
         uint32_t* workspace, size_t workspace_words);
 
-// Return Q(x)=sum_i x_i^2 in the same field, not the relative norm to F_p
+// Return Q(x) = sum_i x_i^2 in the same field, not the relative norm to F_p
 FASTCD_API FastCDFFStatus fastcd_quadratic_norm_ff(
         uint32_t* value, const uint32_t* x, const FastCDPlanFF* plan);
 
-/* A zero input stride broadcasts one complete record. Every span is validated
- * before any output is written. */
-// Multiply count records, with strides in uint32 words
+/* Element k of x starts at x + k * x_stride, and likewise for y and out; a
+ * zero input stride repeats one element. The rules for count, strides, and
+ * spans are those of fastcd_mul_batch_f64, with plan->words in place of
+ * dimension, except that plan must not be NULL even when count is zero. */
+// Multiply count pairs of elements, with strides in uint32_t words
 FASTCD_API FastCDFFStatus fastcd_mul_batch_ff(uint32_t* out, size_t out_stride,
         const uint32_t* x, size_t x_stride, const uint32_t* y, size_t y_stride,
         size_t count, const FastCDPlanFF* plan, FastCDAlgorithm algorithm,

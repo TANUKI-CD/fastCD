@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Mix point lanes and descendant lanes without padding every field to width L."""
+"""Generate the point-array products of the 32-bit Montgomery backends.
+
+For an extension field evaluated at 2d - 1 points, each coordinate occupies
+P adjacent lanes, one per point of a group of P points, and the other lanes
+of a vector hold further coordinates, so the points are padded to a
+multiple of P rather than to the vector width. point_width() chooses P.
+multi{L}.c gains, for each P below the width, a product built on the kernel
+nodes of value{L}.c and a Walsh-Hadamard transform, and entry points that
+run the product or the loop schedule on Montgomery-encoded point arrays.
+"""
 
 import subprocess
 

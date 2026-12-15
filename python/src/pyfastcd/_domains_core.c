@@ -9,17 +9,15 @@
 #include <string.h>
 
 /*
- * Buffer-protocol bridge for the arrays of explicitly selected complex and
- * finite-field parents. Real parents use the _core extension and never reach
- * this module, and _core also runs Element arithmetic over C and finite
- * fields with the contexts created here. No NumPy C API is required: Python
- * adapters select parents and combine differing batch shapes, and this module
- * validates layouts, repeats an operand that holds one record, and runs
+ * The _domains_core extension sets up complex and finite-field parents and
+ * runs their array arithmetic. field() builds a finite field, choosing its
+ * modulus or checking the one given, and context() builds the
+ * PyFastCDDomain of one parent over that field or over C. apply() runs one
+ * operation over whole batches that it reads and writes through the buffer
+ * protocol, so no NumPy C API is needed: the Python adapters convert
+ * operands and combine differing batch shapes, and apply() checks the
+ * layouts, repeats an input that has no batch axes, and runs the
  * coefficient loops.
- *
- * A context owns a copied finite plan or complex dimension, never an operand
- * pointer. Each call pins its buffers, validates the entire batch before
- * writing and owns separate scratch, including while the GIL is released.
  */
 typedef PyFastCDDomain Domain;
 
@@ -39,7 +37,7 @@ static int c_error(FastCDStatus s) {
     return pyfastcd_domain_complex_error(s);
 }
 
-// Construct a checked field and return its capsule plus actual immutable modulus
+// Construct a checked field and return its capsule and actual modulus
 static PyObject* field_new(PyObject* module, PyObject* args) {
     (void)module;
     unsigned long p, d;
@@ -144,7 +142,7 @@ static PyObject* context_new(PyObject* module, PyObject* args) {
         return NULL;
     }
     c->bytes = c->n * c->d * item;
-    // Count the complete trailing storage axes of one record
+    // Count the trailing storage axes that hold one element
     c->features = scalar ? (c->d > 1) : 1 + (c->d > 1);
     if (c->features == 2) {
         c->shape[0] = n;
@@ -156,7 +154,7 @@ static PyObject* context_new(PyObject* module, PyObject* args) {
     return cap;
 }
 
-// Pin native storage and validate record axes, alignment, and writable output
+// Pin native storage and validate element axes, alignment, and writable output
 static int get_view(Py_buffer* v, PyObject* obj, Domain* c, int scalar, int output) {
     if (PyObject_GetBuffer(
                 obj, v, PyBUF_FORMAT | PyBUF_STRIDES | (output ? PyBUF_WRITABLE : 0)))
@@ -184,8 +182,8 @@ static int get_view(Py_buffer* v, PyObject* obj, Domain* c, int scalar, int outp
         PyErr_SetString(PyExc_ValueError, "missing coefficient axes");
         return -1;
     }
-    // Record axes must be contiguous even when leading batch strides are
-    // negative or zero, and singleton axes need no particular physical stride
+    // Coefficient axes must have C-order strides, except axes of length one
+    // and empty buffers, whatever the strides of the batch axes
     Py_ssize_t stride = (Py_ssize_t)item;
     for (int j = features - 1; j >= 0; j--) {
         Py_ssize_t extent = scalar ? (Py_ssize_t)c->d : c->shape[j];
@@ -227,11 +225,11 @@ static int get_view(Py_buffer* v, PyObject* obj, Domain* c, int scalar, int outp
     return 0;
 }
 
-/* The record pointers of every active view at one C-order batch index. The
- * output fixes the batch shape. An input either has that shape or has no
- * batch axes, in which case its one record is reused at every index. Stepping
- * adds strides like an odometer, so broadcast and reversed layouts are
- * visited without any division. */
+/* The addresses of the current element in each of the first active views at
+ * one C-order batch index. The output fixes the batch shape, and an input
+ * either has that shape or has no batch axes, in which case it repeats its
+ * one element at every index. The cursor steps like PyFastCDCursor in
+ * _core.c. */
 typedef struct {
     char* at[4];
     const Py_ssize_t* strides[4];
@@ -240,10 +238,10 @@ typedef struct {
     Py_ssize_t index[PyBUF_MAX_NDIM];
 } Cursor;
 
-// Strides of an input that repeats one record along every batch axis
+// Strides of an input that repeats one element along every batch axis
 static const Py_ssize_t repeat_strides[PyBUF_MAX_NDIM] = {0};
 
-// Point a cursor at the first record of each validated view
+// Point a cursor at the first element of each validated view
 static void cursor_start(
         Cursor* cursor, Py_buffer* views, const int* single, int active, int rank) {
     cursor->shape = views[0].shape;
@@ -277,9 +275,7 @@ static int overlap(const void* a, size_t an, const void* b, size_t bn) {
     return an && bn && (x <= y ? y - x < an : x - y < bn);
 }
 
-/* A contiguous batch or one fully broadcast coefficient record can use the
- * public batch kernel, and general views use the validated strided loop. */
-// Find the record stride of a contiguous or fully broadcast view, if any
+// Find the element stride of a contiguous or fully broadcast view, if any
 static int flat_stride(
         Py_buffer* v, int rank, int single, size_t words, size_t* stride) {
     if (single) {
@@ -341,7 +337,7 @@ static PyObject* apply(PyObject* module, PyObject* args) {
         goto fail;
     if (binary && get_view(&views[2], objects[2], c, scale, 0)) goto fail;
     if (ternary && get_view(&views[3], objects[3], c, 0, 0)) goto fail;
-    // The output has every batch axis, and get_view checked its record axes
+    // The output has every batch axis, and get_view checked its element axes
     int rank = views[0].ndim - (reduction ? (c->d > 1) : c->features);
     size_t count = 1;
     for (int k = 0; k < rank; k++) {
@@ -359,7 +355,7 @@ static PyObject* apply(PyObject* module, PyObject* args) {
         int features = j == 0 && reduction ? (c->d > 1)
                 : j == 2 && scale          ? (c->d > 1)
                                            : c->features;
-        // An input without batch axes is one record broadcast over the batch
+        // An input without batch axes is one element broadcast over the batch
         single[j] = j > 0 && rank > 0 && views[j].ndim == features;
         if (!single[j] && views[j].ndim - features != rank) {
             PyErr_SetString(PyExc_ValueError, "batch rank mismatch");
@@ -380,15 +376,17 @@ static PyObject* apply(PyObject* module, PyObject* args) {
         for (int j = 0; j < active; j++) PyBuffer_Release(&views[j]);
         Py_RETURN_NONE;
     }
-    /* Validate every input record before the first output write: mutable
-     * uint32 arrays need canonical-residue checks on every call, not only at
-     * construction, and a failure late in a batch must leave all outputs
-     * intact.
+    /* Validate every input before the first output write, so that a failure
+     * late in a batch leaves the output intact. Finite-field arrays are
+     * mutable, so their residues are checked on every call, not only when
+     * the array is created.
      *
-     * Contiguous batches and single records admit the same checks on whole
-     * spans first. A clean result proves that every record would pass. Any
-     * other result, and every operation with a denominator, is left to the
-     * record loop, which reports the first failing record. */
+     * The fast pass checks whole spans: each input that is contiguous or one
+     * repeated element is checked at once for residues and for overlap with
+     * the output and, outside a scaling, with the other inputs. If every
+     * input passes, every element would pass. Otherwise, and for every
+     * operation with a denominator, the loop below checks element by element
+     * and reports the first failure. */
     int clean = op != FASTCD_OP_RECIPROCAL && op != FASTCD_OP_DIVIDE;
     size_t steps[4] = {0, 0, 0, 0}, spans[4] = {0, 0, 0, 0};
     for (int j = 1; clean && j < active; j++) {
@@ -403,7 +401,7 @@ static PyObject* apply(PyObject* module, PyObject* args) {
             clean = !invalid;
         }
     }
-    // Two inputs must be the same records throughout or share no storage
+    // Two inputs must be the same elements throughout or share no storage
     for (int j = 1; clean && !scale && j < active; j++)
         for (int k = j + 1; k < active; k++)
             if (!(views[j].buf == views[k].buf && steps[j] == steps[k]) &&
@@ -414,14 +412,14 @@ static PyObject* apply(PyObject* module, PyObject* args) {
     for (size_t i = 0; !clean && i < count; i++, cursor_next(&cursor)) {
         char** ptr = cursor.at;
         for (int j = 1; j < active; j++) {
-            // One broadcast record needs these checks only once
+            // One broadcast element needs these checks only once
             if (single[j] && i) continue;
             if (overlap(views[0].buf, count * lengths[0], ptr[j], lengths[j])) {
                 PyErr_SetString(PyExc_ValueError, "output overlaps an input");
                 goto fail;
             }
             if (c->finite) {
-                // Test a whole record without branching so the loop vectorizes
+                // Test a whole element without branching so the loop vectorizes
                 const uint32_t* a = (const uint32_t*)ptr[j];
                 uint32_t prime = c->plan.field.prime, invalid = 0;
                 for (size_t k = 0; k < lengths[j] / 4; k++) invalid |= a[k] >= prime;
@@ -438,7 +436,7 @@ static PyObject* apply(PyObject* module, PyObject* args) {
                     if (ptr[j] != ptr[k] &&
                             overlap(ptr[j], lengths[j], ptr[k], lengths[k])) {
                         PyErr_SetString(PyExc_ValueError,
-                                "partially overlapping input records");
+                                "partially overlapping input elements");
                         goto fail;
                     }
         if (op == FASTCD_OP_RECIPROCAL || op == FASTCD_OP_DIVIDE) {
@@ -470,8 +468,7 @@ static PyObject* apply(PyObject* module, PyObject* args) {
             }
         }
     }
-    // Finite queries count uint32 words and complex queries count doubles,
-    // and one allocation is reused across all records
+    // One scratch allocation for the batch, sized in uint32 words or doubles
     size_t need = 0;
     if (c->finite) {
         if (ff_error(fastcd_apply_workspace_size_ff(&c->plan, op, &need))) goto fail;
@@ -489,6 +486,10 @@ static PyObject* apply(PyObject* module, PyObject* args) {
     }
     int status = 0;
     FastCDWorkspaceF64 w = {scratch, need};
+    /* A batch of two or more products whose inputs are each contiguous or
+     * one repeated element runs as one call of the batch kernel, and every
+     * other operation and layout runs element by element in the loop
+     * below. */
     size_t record_words = c->finite ? c->n * c->d : c->n, xs = 0, ys = 0;
     int batch_product = count >= 2 && op == FASTCD_OP_MULTIPLY &&
             flat_stride(&views[1], rank, single[1], record_words, &xs) &&
@@ -554,7 +555,7 @@ static PyObject* canonical(PyObject* module, PyObject* args) {
     return PyBool_FromLong(!invalid);
 }
 
-// Report private dispatch metadata for validation and benchmark provenance
+// Report the name of the native backend that runs this context
 static PyObject* backend(PyObject* module, PyObject* cap) {
     (void)module;
     Domain* c = PyCapsule_GetPointer(cap, PYFASTCD_DOMAIN_CAPSULE);
@@ -597,7 +598,7 @@ static struct PyModuleDef module = {PyModuleDef_HEAD_INIT, "_domains_core",
         "Native finite and complex CD arithmetic.", -1, methods, NULL, NULL, NULL,
         NULL};
 
-// Initialize the private extension; the real _core module does not use it
+// Initialize the _domains_core extension module
 PyMODINIT_FUNC PyInit__domains_core(void) {
     return PyModule_Create(&module);
 }

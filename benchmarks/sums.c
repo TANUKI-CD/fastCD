@@ -18,18 +18,21 @@
 #define FASTCD_BENCHMARK_BUILD_ID "unknown"
 #endif
 
-/* Fused-sum benchmark runner. The corpus is a run of real-coefficient
- * elements cut into samples of `count` elements, and every task computes the
- * sum of products of each sample:
+/* Benchmark runner for the fused sums of products. The corpus is a run of
+ * real-coefficient elements cut into samples of `count` elements, and every
+ * task computes the sum of products of each sample. The fused sums read
+ * either the elements as stored, the N coefficients of each element together,
+ * or coordinate planes, which hold one coordinate of every element of a
+ * sample together:
  *
  *   products            one batch of products, then a sum over the products
- *   records             fastcd_mul_sum_f64 on the records
+ *   records             fastcd_mul_sum_f64 on the elements as stored
  *   planes_direct       fastcd_mul_sum_planes_with_algorithm_f64, direct
  *   planes_quasilinear  the same, quasilinear
  *   dgemm               the matrix of real cross moments by one dgemm of an
  *                       optional BLAS library, then its signed contraction
  *
- * Allocation, corpus I/O, the transposition into planes and verification
+ * Allocation, corpus input, the transposition into planes, and verification
  * happen outside timing, and each timed observation replays whole corpus
  * passes. Each block rotates the tasks to balance their positions and runs
  * at its own stack offset (see stack_offset.h). */
@@ -104,7 +107,7 @@ static int sample_sum(const Task* t, int task, size_t s, double* out) {
                            count, n, FASTCD_ALGORITHM_QUASILINEAR, &t->sum_work) ==
                    FASTCD_SUCCESS;
         default:
-            // G = X^T Y for records X, Y; then out[i ^ j] += sign(i, j) G[i][j]
+            // G = X^T Y, elements as rows; out[i ^ j] += sign(i, j) G[i][j]
             if (t->dgemm64)
                 t->dgemm64(101, 112, 111, (int64_t)n, (int64_t)n, (int64_t)count, 1.0,
                         x, (int64_t)n, y, (int64_t)n, 0.0, t->gram, (int64_t)n);
@@ -145,9 +148,9 @@ static int observe(void* context) {
     return 1;
 }
 
-// Hash output bytes after timing to keep results observable and record provenance
+// Hash the output bytes after timing to keep the results observable
 static uint64_t checksum(const Task* t) {
-    uint64_t hash = UINT64_C(1469598103934665603);
+    uint64_t hash = UINT64_C(14695981039346656037);
     const unsigned char* bytes = (const unsigned char*)t->out;
     for (size_t i = 0; i < t->samples * t->n * sizeof(double); i++) {
         hash ^= bytes[i];
@@ -156,10 +159,13 @@ static uint64_t checksum(const Task* t) {
     return hash;
 }
 
-/* Check every enabled task outside timing. The first `exact` samples are
- * compared with a long double contraction of the cross moments; on every
- * sample the two fused layouts must agree bit for bit when they run the same
- * algorithm, and every other task must agree with them within the bound. */
+/* Check every enabled task outside timing against the fused sum of the
+ * elements as stored, computed with automatic selection. On the first `exact`
+ * samples that sum must lie within the bound 64 DBL_EPSILON
+ * sum_p ||x_p|| ||y_p|| of a long double contraction of the cross moments.
+ * On every sample, a plane task that runs the automatically selected
+ * algorithm must match it bit for bit, and every other task must lie within
+ * twice the bound. */
 static int verify(const Task* t, const int* enabled, size_t exact, FastCDAlgorithm
         selected, long double* worst) {
     const size_t n = t->n, count = t->count;
@@ -228,6 +234,7 @@ static size_t parse(const char* value) {
     return (size_t)parsed;
 }
 
+// Set up, verify, calibrate, and time one dimension and sample size
 int main(int argc, char** argv) {
     if (argc == 2 && strcmp(argv[1], "--metadata") == 0) {
         printf("{\"schema\":\"fastcd-sums-1\",\"build_id\":\"%s\",\"version\":\"%s\","
@@ -288,7 +295,7 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
     t.samples = trials / t.count;
-    // Eight spare doubles keep rows a power of two apart out of one cache set
+    // Eight spare doubles avoid a power-of-two stride and its cache conflicts
     t.pitch = t.count + 8;
     if (blas) {
 #if defined(_WIN32)
@@ -323,8 +330,6 @@ int main(int argc, char** argv) {
         fprintf(stderr, "sum benchmark configuration is too large\n");
         return EXIT_FAILURE;
     }
-    // Corpus I/O and every allocation precede verification and timing, so no
-    // task allocates inside its timer
     t.x = malloc(trials * t.n * sizeof(double));
     t.y = malloc(trials * t.n * sizeof(double));
     t.px = calloc(t.samples * t.n * t.pitch, sizeof(double));
@@ -368,8 +373,8 @@ int main(int argc, char** argv) {
     int tasks = 0;
     for (int task = 0; task < TASKS; task++)
         if (enabled[task]) ids[tasks++] = task;
-    // Calibrate whole corpus passes independently for each task, so every
-    // observation covers the same samples
+    // Warm up each task, then double its pass count until the passes take
+    // at least --min-time-ms
     size_t passes[TASKS] = {1, 1, 1, 1, 1};
     for (int k = 0; k < tasks; k++) {
         for (size_t w = 0; w < warmup; w++)
@@ -393,9 +398,7 @@ int main(int argc, char** argv) {
             exact < t.samples ? exact : t.samples, (double)error,
             fastcd_algorithm_string(selected), blas ? "true" : "false", warmup,
             minimum);
-    // Rotate task positions between blocks and give each block its own stack
-    // offset, with serialization, checksums and flushing after each timer and
-    // never inside measured passes
+    // Time every task once per block, in rotated order, at the block's offset
     for (size_t block = 0; block < blocks; block++)
         for (int k = 0; k < tasks; k++) {
             int slot = (int)((block + (size_t)k) % (size_t)tasks);

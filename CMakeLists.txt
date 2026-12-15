@@ -1,9 +1,11 @@
 cmake_minimum_required(VERSION 3.18)
 
-# The version is defined once, in src/fastcd.c; pyproject.toml reads the same
-# define through scikit-build-core, so the three cannot drift apart.  CMake
-# uses the numeric MAJOR.MINOR.PATCH part; a PEP 440 pre-release suffix such
-# as "rc1" is kept only in the library's version string.
+# The version is defined once, in src/fastcd.c, and pyproject.toml reads the
+# same define through scikit-build-core, so the library and the Python
+# package cannot drift apart. CMake takes only the numeric MAJOR.MINOR.PATCH
+# part: a PEP 440 pre-release suffix such as "rc1" appears in the library's
+# version string and the wheel version, but not in the shared-library and
+# CMake package versions.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/fastcd.c")
 file(STRINGS src/fastcd.c FASTCD_VERSION_LINE REGEX "^#define FASTCD_VERSION \"")
@@ -15,7 +17,7 @@ endif()
 
 project(fastCD
     VERSION ${FASTCD_VERSION_STRING}
-    DESCRIPTION "Cayley--Dickson arithmetic over real, complex and finite fields"
+    DESCRIPTION "Cayley-Dickson arithmetic over real, complex and finite fields"
     LANGUAGES C)
 
 include(CTest)
@@ -32,8 +34,9 @@ if(FASTCD_BUILD_FLINT_BENCHMARK AND NOT FASTCD_BUILD_BENCHMARK)
     message(FATAL_ERROR "FASTCD_BUILD_FLINT_BENCHMARK requires FASTCD_BUILD_BENCHMARK=ON")
 endif()
 
-# Internal tuning macros (for example FASTCD_DIRECT_LEAF=32) used
-# while measuring kernel thresholds.  Production builds leave this empty.
+# Internal preprocessor definitions for measurement and test builds, such as
+# FASTCD_DIRECT_LEAF=32 to move a kernel threshold or FASTCD_DISABLE_SIMD=1
+# to build without SIMD kernels. Production builds leave this empty.
 set(FASTCD_TUNING_DEFINITIONS "" CACHE STRING
     "Semicolon-separated preprocessor definitions applied to the library")
 
@@ -113,8 +116,10 @@ if(NOT MSVC)
     target_link_libraries(fastcd PUBLIC m)
 endif()
 
-# Only these translation units are compiled with optional ISA flags. Portable
-# builds and the real-coefficient kernels use the default compiler flags.
+# The finite-field kernels have portable code and, on x86 with GCC or Clang,
+# SSE4.1, AVX2, and AVX-512 kernels chosen at run time. These generated files
+# and the fused-sum kernels below are the only sources compiled with ISA
+# flags.
 option(FASTCD_ENABLE_FINITE_SIMD "Runtime-dispatched finite x86 kernels" ON)
 set(FASTCD_HAVE_FINITE_SIMD OFF)
 if(FASTCD_ENABLE_FINITE_SIMD AND NOT FASTCD_TUNING_DEFINITIONS MATCHES "FASTCD_DISABLE_SIMD=1"
@@ -200,8 +205,8 @@ if(BUILD_TESTING)
     add_test(NAME fastcd.stability COMMAND fastcd_stability_tests)
     set_tests_properties(fastcd.stability PROPERTIES TIMEOUT 600)
 
-    # The kernels are compiled into the test as well, so that it can call
-    # each of them and compare their results bit for bit.
+    # The fused-sum kernels are compiled into the test as well, so that it can
+    # call each of them and compare their results bit for bit.
     add_executable(fastcd_sum_tests tests/test_fused_sum.c src/fused_sum.c)
     target_include_directories(fastcd_sum_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
     # Keep the comparison kernels distinct from those in the static library.
@@ -215,8 +220,9 @@ if(BUILD_TESTING)
     if(FASTCD_HAVE_SUM_SIMD)
         target_sources(fastcd_sum_tests PRIVATE src/fused_sum_avx2.c
             src/fused_sum_avx512.c)
-        # The test's portable kernel uses fma(), the model the x86 kernels
-        # must match; the library's portable kernel is tested without them.
+        # The test's copy of the portable kernel uses fma() and so rounds as
+        # the x86 kernels do; the library's copy is built without
+        # FASTCD_SUM_FORCE_FMA.
         target_compile_definitions(fastcd_sum_tests PRIVATE FASTCD_SUM_SIMD=1
             FASTCD_TEST_SUM_SIMD=1 FASTCD_SUM_FORCE_FMA=1)
     endif()
@@ -266,8 +272,10 @@ if(FASTCD_BUILD_BENCHMARK)
     add_executable(fastcd_sums_benchmark benchmarks/sums.c)
     target_link_libraries(fastcd_sums_benchmark PRIVATE fastcd::fastcd ${CMAKE_DL_LIBS})
     fastcd_configure_target(fastcd_sums_benchmark)
-    # FLINT is confined to this executable. The library, installed CMake
-    # target, Python package and default benchmark have no new dependency.
+    # FLINT (Fast Library for Number Theory), an independent exact-arithmetic
+    # C library, is linked only into this comparison runner, so the library,
+    # its installed CMake target, the Python package, and the other runners
+    # do not depend on it.
     if(FASTCD_BUILD_FLINT_BENCHMARK)
         find_package(PkgConfig QUIET)
         if(PkgConfig_FOUND)
@@ -317,7 +325,8 @@ if(FASTCD_BUILD_BENCHMARK)
             target_compile_options(${runner} PRIVATE ${fastcd_runner_options})
         endif()
     endforeach()
-    # Record the source contents and effective library options beside the runner.
+    # Give the runners a build ID that hashes the sources and the library's
+    # effective options, and write what was hashed beside them.
     file(GLOB_RECURSE fastcd_benchmark_sources CONFIGURE_DEPENDS
         src/*.c src/*.h include/*.h tests/reference_cd.* benchmarks/*.c benchmarks/*.h
         benchmarks/*.py tools/*.py tools/*.h)

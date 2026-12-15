@@ -1,10 +1,11 @@
 """Resolve the recorded ties of an accuracy study exactly.
 
-stability.py records a case as tied when the binary64 values of E_abs for
-quasilinear multiplication with sequential (S) and balanced (B) accumulation
-are equal. For each tied case this script recomputes both products. Identical
-outputs are exact ties; otherwise the exact squared errors decide which error
-is smaller, even when both round to the same binary64 norm.
+stability.py records a case as tied when the quasilinear products of the
+baseline library, with sequential accumulation, and of the measured library,
+with balanced accumulation, have absolute errors that round to the same
+binary64 value. For each tied case this script recomputes both products:
+identical outputs are exact ties, and otherwise the exact squared errors
+decide which product is more accurate.
 """
 
 from __future__ import annotations

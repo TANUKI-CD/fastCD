@@ -1,10 +1,14 @@
-"""Compare Cariow–Cariowa errors between the baseline and the measured library.
+"""Compare the Cariow-Cariowa errors of the baseline and measured libraries.
 
-stability.py records Cariow–Cariowa errors for the measured library on every
-real case through dimension 1024. This script evaluates the baseline library on
-the same stored operands, computes the same error measures, and classifies
-each case as improved, worsened or tied. Equal binary64 norms are resolved by
-comparing the outputs and, when they differ, their exact squared errors.
+In a stability study the measured library combines the block totals of long
+Cariow-Cariowa correction sums by balanced accumulation, so its products can
+differ from the baseline's. stability.py records the Cariow-Cariowa errors of
+the measured library for every real case through dimension 1024, and this
+script checks that the measured library reproduces them, multiplies the same
+stored operands with the baseline library, computes the same error measures,
+and classifies each case as improved, worsened, or tied. Equal binary64
+errors are resolved by comparing the outputs and, when they differ, their
+exact squared errors.
 """
 
 from __future__ import annotations
@@ -81,7 +85,7 @@ def compare(document: dict[str, Any], corpus: Any, baseline: study.Library,
         baseline_error = study.metric(first, reference, x, y, precision)
         recomputed = study.metric(second, reference, x, y, precision)
         if recomputed != recorded:
-            raise ValueError(f"measured Cariow–Cariowa output differs from the accuracy study: {row['key']}")
+            raise ValueError(f"measured Cariow-Cariowa output differs from the accuracy study: {row['key']}")
         status, method = classify(baseline_error, recorded, first, second, reference)
         samples.append({"key": row["key"], "dimension": row["dimension"], "family": row["family"],
                         "seed": row["seed"], "operands_sha256": row["operands_sha256"],

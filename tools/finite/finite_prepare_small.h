@@ -1,4 +1,6 @@
-/* Universal small-characteristic CRT maps, reduced for the field's polynomial. */
+/* The CRT maps of finite_maps.c for p = 3, 5, and 7 do not depend on the
+ * field polynomial, so fastcd_ff_prepare_small reduces them into the basis of
+ * the field before each product. */
 #include "finite_maps.h"
 
 // Scatter up to 32 packed 16-bit values down one column of a map matrix
@@ -16,7 +18,7 @@ static void scatter_map(
     }
 }
 
-// Reduce the universal small-prime CRT maps into the field basis and return the rank
+// Reduce the small-prime CRT maps into the field basis and return the rank
 size_t fastcd_ff_prepare_small(
         uint32_t input[48][12], uint32_t output[48][12], const FastCDField* f) {
     const FastCDFFSmallMap* maps = &fastcd_ff_small_maps[f->prime == 3 ? 0

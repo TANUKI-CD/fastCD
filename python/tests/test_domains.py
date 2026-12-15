@@ -1,4 +1,4 @@
-"""Independent exact arithmetic and unified-public-type regression tests."""
+"""Exact-arithmetic tests of the public types over C, finite fields, and R."""
 
 from __future__ import annotations
 
@@ -258,7 +258,7 @@ def test_quadratic_norm_and_zero_divisors():
             x.norm()
 
 
-def test_selection_validation_and_legacy_defaults():
+def test_selection_validation_and_real_defaults():
     assert fcd.Algebra(dimension=8) is fcd.Algebra(level=3, char=0, deg=1)
     with pytest.raises(TypeError):
         fcd.Algebra(dimension=8)(np.ones(8, dtype=complex))

@@ -16,7 +16,7 @@
 #                multiple of 12 for a balanced task order)
 # --modes        subset of batch,single (default both)
 # --dimensions   powers of two to time (default: the driver's 2..1024)
-# --max-cc-dimension  largest dimension at which Cariow–Cariowa is timed
+# --max-cc-dimension  largest dimension at which Cariow-Cariowa is timed
 #                (default: every supported dimension, 1024)
 #
 # Run from any directory; paths are resolved relative to the repository.

@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Compare fastCD finite-field arithmetic with FLINT (Fast Library for Number Theory).
+"""Compare fastCD's finite-field multiplication with FLINT's.
 
-Scalar multiplication uses the normal public fastCD and FLINT coefficient APIs.
-Complete CD products compare fastCD's quasilinear dispatcher with the maintained
-CD recurrence instantiated using FLINT coefficients. Each field uses identical
-polynomial-basis inputs and an explicit common defining polynomial. Results are
-reported separately for these two workloads; no Cariow--Cariowa is measured.
+FLINT (Fast Library for Number Theory) is an independent exact-arithmetic C
+library. For each finite field, the script writes, or reuses, a corpus of
+operands and runs the C runner fastcd_flint_benchmark once per workload and
+dimension, which verifies both backends and times them in blocks whose first
+backend alternates. The scalar workload multiplies field elements with the
+public field multiplication of fastCD and of FLINT. The cd workload multiplies
+Cayley-Dickson elements with fastcd_ff_cd_mul and, since FLINT has no
+Cayley-Dickson multiplication, with fastCD's quasilinear schedule
+instantiated on FLINT's field arithmetic. Both backends use the same operands
+and defining polynomial, and the two workloads of --workloads are reported
+separately.
 """
 
 from __future__ import annotations
@@ -133,7 +139,7 @@ def dependency_files(runner: Path) -> dict[str, str]:
 
 
 def preflight(args: argparse.Namespace) -> dict[str, Any]:
-    """Bind the runner, configured dependency and actual loaded library files."""
+    """Bind the runner, its configured FLINT, and the loaded library files."""
     for path in (
         args.output,
         args.output.with_suffix(".md"),
@@ -264,7 +270,7 @@ def report(path: Path, document: dict[str, Any]) -> None:
             lines.append(
                 f"| F({run['char']}^{run['deg']}) | {run['dimension']} | "
                 f"{means['fastcd']['mean']:.2f} | {means['flint']['mean']:.2f} | "
-                f"{ratio['geometric_mean']:.3f} ({lo:.3f}–{hi:.3f}) |"
+                f"{ratio['geometric_mean']:.3f} ({lo:.3f}-{hi:.3f}) |"
             )
         lines.append("")
     lines += [
@@ -359,8 +365,8 @@ def main(argv: list[str] | None = None) -> int:
                 partial.write_text(
                     json.dumps(document, indent=2, allow_nan=False) + "\n"
                 )
-    # Reject a run whose executable, source, build record or dependencies
-    # changed while observations were being collected
+    # Reject the run if the executable, source, build record, or dependencies
+    # changed while observations were collected
     if (
         common.provenance(args) != identity["provenance"]
         or dependency_files(args.runner) != identity["runtime_dependencies_sha256"]

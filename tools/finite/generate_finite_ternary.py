@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Ternary bit planes with the smallest usable coefficient mask width."""
+"""Generate the characteristic-3 backends on AVX-512BW from slicevec4.c.
+
+tri16.c, tri32.c, and tri64.c store each coefficient as two bit masks of 16,
+32, or 64 channels of the CRT tensor, so that a field can use the narrowest
+width that holds its channels.
+"""
 
 import subprocess
 

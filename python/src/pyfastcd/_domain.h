@@ -1,26 +1,34 @@
+/*
+ * The arithmetic context shared by the two extension modules. _domains_core
+ * creates one PyFastCDDomain for each complex or finite-field parent and
+ * stores it in a capsule that the parent keeps as _ctx, and _core reads that
+ * capsule to run Element arithmetic without leaving C. Both modules are
+ * built from one source tree, so they agree on this layout. A context is
+ * immutable after construction and every operation allocates its own
+ * scratch, so any number of operations may use one context at once. The
+ * header also holds the status translations and the zero-divisor message
+ * that both modules raise. Include Python.h before this header.
+ */
+
 #ifndef PYFASTCD_DOMAIN_H
 #define PYFASTCD_DOMAIN_H
 
 #include "fastcd/complex.h"
 #include "fastcd/finite.h"
 
-/*
- * Arithmetic context of a complex or finite-field parent. The _domains_core
- * module creates one context per parent and publishes it in a capsule, and
- * the _core module reads it to run Element arithmetic without leaving C.
- * Both modules are built from one source tree, so they agree on this layout.
- * A context is immutable after construction and owns no operand storage.
- * This header needs Python.h to be included first.
- */
+// Name of the capsule that holds the PyFastCDDomain of a parent
 #define PYFASTCD_DOMAIN_CAPSULE "pyfastcd.domain"
 
 // Message for a zero quadratic norm in a reciprocal or a zero scalar divisor
 #define PYFASTCD_ZERO_DIVISOR_MESSAGE "zero quadratic norm or scalar divisor"
 
-/* The features of a context are the complete trailing storage axes of one
- * record, never batch axes. Scalars of a prime field have none and scalars of
- * an extension field have (d,). Records of a Cayley--Dickson algebra have
- * (N,) over a prime field or over C, and (N,d) over an extension field. */
+/* The context of a parent of dimension n over a field of degree d, where
+ * d = 1 over C and over a prime field. The storage of one element has the
+ * trailing axes counted by features, with the extents in shape: (n,) or
+ * (n, d) for an algebra, and () or (d,) for a field scalar, whose context
+ * has n = 1 and field_scalar set. The size of that storage is bytes, finite
+ * distinguishes a finite field from C, and plan holds the finite-field
+ * arithmetic. */
 typedef struct {
     int finite, field_scalar, features;
     size_t n, d, bytes;

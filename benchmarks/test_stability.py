@@ -1,4 +1,4 @@
-"""Independent oracle and data-integrity checks for the optional stability study."""
+"""Checks of the independent oracle and the data of the stability study."""
 
 from fractions import Fraction
 

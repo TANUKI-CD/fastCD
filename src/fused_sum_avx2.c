@@ -71,7 +71,7 @@ static inline FastCDSumPair avx2_fnma(FastCDSumPair a, FastCDSumPair b,
             _mm256_fnmadd_pd(a.hi, b.hi, c.hi));
 }
 
-// Transpose coordinates c..c+3 of four records into four registers
+// Transpose coordinates c..c+3 of four elements into four registers
 static inline void avx2_transpose4(__m256d* o, const double* r, size_t stride,
         size_t c) {
     const __m256d r0 = _mm256_loadu_pd(r + c);
@@ -87,8 +87,7 @@ static inline void avx2_transpose4(__m256d* o, const double* r, size_t stride,
     o[3] = _mm256_permute2f128_pd(hi01, hi23, 0x31);
 }
 
-/* Transpose coordinates c..c+3 of eight records, stride apart: o[k] receives
- * coordinate c + k with record l in lane l. */
+// Transpose coordinates c..c+3 of eight elements, stride apart, into o[0..3]
 static inline void avx2_transpose(FastCDSumPair* o, const double* r,
         size_t stride, size_t c) {
     __m256d lo[4];

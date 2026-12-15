@@ -1,9 +1,14 @@
 """Time sequential against balanced accumulation in paired blocks.
 
-Each build is supplied twice: with the explicit SIMD kernels and as a scalar
-build (FASTCD_DISABLE_SIMD=1). In every paired block both builds time the same
-corpus; the order of the two builds alternates between blocks, and the order
-of the real algorithm/mode tasks rotates every two blocks.
+The sequential and balanced builds are each given twice, with the explicit
+SIMD kernels and as a scalar build (FASTCD_DISABLE_SIMD=1), and each kind is
+timed separately. A paired block times quasilinear and direct products of the
+same corpus with both builds, sequential first in even blocks and balanced
+first in odd blocks. Over R the four algorithm and mode tasks rotate every two
+blocks, so both build orders occur at every rotation, while over C the
+domains runner rotates its tasks itself. Direct arithmetic is the same in both
+builds, so its balanced/sequential ratio is the control for noise between
+builds.
 """
 
 from __future__ import annotations
@@ -111,7 +116,7 @@ def main() -> None:
                                 for (mode, algorithm), timing in times.items():
                                     values.setdefault((mode, algorithm, version), []).append(timing)
                                 continue
-                            # Both build orders occur at every rotation of the task order
+                            # Each rotation spans both build orders
                             shift = (block // 2) % len(REAL_TASKS)
                             for mode, algorithm in REAL_TASKS[shift:] + REAL_TASKS[:shift]:
                                 timing, raw = real_task(versions[version], path, n, trials, mode, algorithm,

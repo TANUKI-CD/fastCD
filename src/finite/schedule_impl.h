@@ -1,14 +1,18 @@
 /*
- * Shared exact quasilinear schedule, included once per fixed polynomial degree
- * with coefficient operations supplied by the including unit. Macros
- * instantiate one recursion, as in src/quasilinear_impl.h, with no run-time
- * function tables inside its arithmetic.
+ * The buffer schedule over F_(p^d) for one fixed degree: quasilinear
+ * multiplication cd() and the loop schedule loop(), with each coefficient an
+ * array of FASTCD_FF_STEP words of type FASTCD_FF_WORD in memory.
  *
- * FASTCD_FF_WORD is the storage word and FASTCD_FF_STEP the number of words per
- * coefficient. The supplied operations allow exact aliases and keep no
- * operands. Every temporary is a complete field coefficient, and the caller has
- * validated records and workspace, so the recursion performs no public checks.
- * The header has no include guard.
+ * The including unit supplies the coefficient operations FASTCD_FF_ADD,
+ * FASTCD_FF_SUB, FASTCD_FF_MUL, FASTCD_FF_SCALE, FASTCD_FF_COPY, and
+ * FASTCD_FF_ZERO, which act through pointers and allow an output to be one
+ * of the inputs. It also supplies the inverses of 2 and of the dimension,
+ * FASTCD_FF_INVERSE_TWO and FASTCD_FF_INVERSE_N, the context type
+ * FASTCD_FF_CONTEXT, the naming macro FASTCD_FF_NAME, and three statistics
+ * hooks: FASTCD_FF_STATS_DECL can append a parameter to pair_cross(), cd(),
+ * and loop(), FASTCD_FF_STATS_ARG passes it on in the calls they make, and
+ * FASTCD_FF_RECORD_NODE(n) runs at the start of each pair_cross() call. The
+ * file has no include guard.
  */
 
 // Recover a pair coefficient (p-q, w-p-q) by the three-product identity
@@ -20,7 +24,7 @@ static void FASTCD_FF_NAME(recover)(FASTCD_FF_WORD* real, FASTCD_FF_WORD* imag,
     FASTCD_FF_SUB(imag, imag, q, ctx);
 }
 
-// Evaluate one coordinate of the nonrecursive bilinear map B and its pairing term
+// Evaluate one coordinate of the nonrecursive map B and its pairing term
 static void FASTCD_FF_NAME(nonrecursive)(FASTCD_FF_WORD* first, FASTCD_FF_WORD* scalar,
         FASTCD_FF_WORD* second, const FASTCD_FF_WORD* u, const FASTCD_FF_WORD* v,
         const FASTCD_FF_WORD* s, const FASTCD_FF_WORD* t, const FASTCD_FF_WORD* gamma,
@@ -36,17 +40,16 @@ static void FASTCD_FF_NAME(nonrecursive)(FASTCD_FF_WORD* first, FASTCD_FF_WORD* 
     FASTCD_FF_SUB(second, second, tmp, ctx);
 }
 
-// Evaluate the alternating product over K[iota]/(iota^2+1) with two sequential children
+// Evaluate the alternating product C_k with coefficients a + iota b
 static void FASTCD_FF_NAME(pair_cross)(FASTCD_FF_WORD* out_real,
         FASTCD_FF_WORD* out_imag, const FASTCD_FF_WORD* xr, const FASTCD_FF_WORD* xi,
         const FASTCD_FF_WORD* yr, const FASTCD_FF_WORD* yi, size_t n,
         FASTCD_FF_WORD* workspace, FASTCD_FF_CONTEXT* ctx FASTCD_FF_STATS_DECL) {
     /*
-     * Planes hold the real and iota coefficients, and CD conjugation fixes
-     * iota. Index zero is ignored on input and returned as zero on both output
-     * planes. The pair algebra is an arithmetic device even when iota^2+1
-     * splits over the field, and odd characteristic supplies the halvings, so no
-     * square root of -1 or extra defining polynomial is needed.
+     * The planes hold the parts a and b of coefficients a + iota b in the ring
+     * F[iota]/(iota^2 + 1), and coordinate 0 of each input is ignored and
+     * returned as zero. The ring need not be a field: the recursion uses only
+     * ring operations and halvings, which odd characteristic provides.
      */
     FASTCD_FF_RECORD_NODE(n);
     const size_t h = n / 2, step = FASTCD_FF_STEP;
@@ -58,11 +61,13 @@ static void FASTCD_FF_NAME(pair_cross)(FASTCD_FF_WORD* out_real,
         return;
     }
     FASTCD_FF_WORD* nonrecursive = workspace;
-    // Above n = 4 the children fill the output halves and share the transformed
-    // operands and child scratch, while n = 4 uses the nonrecursive map alone
+    /*
+     * Above dimension 4, the transformed operands occupy four half-size planes
+     * after the 32 nonrecursive-map slots, followed by the workspace of the
+     * recursive calls. At dimension 4 the recursive products vanish, and the
+     * nonrecursive map alone gives the result.
+     */
     if (n > 4) {
-        // Leave 32 coefficients for nonrecursive maps, then four transformed
-        // half-size planes and one child scratch region used in sequence
         FASTCD_FF_WORD* axr = workspace + 32 * step;
         FASTCD_FF_WORD* axi = axr + h * step;
         FASTCD_FF_WORD* byr = axi + h * step;
@@ -72,8 +77,8 @@ static void FASTCD_FF_NAME(pair_cross)(FASTCD_FF_WORD* out_real,
         FASTCD_FF_ZERO(axi, ctx);
         FASTCD_FF_ZERO(byr, ctx);
         FASTCD_FF_ZERO(byi, ctx);
-        // Form u + iota*s and v + iota*t, keeping the scalar input coordinates zero
-        // so both children stay in their imaginary CD subspaces
+        // Form u + iota s and v + iota t from x = (u, gamma + s) and
+        // y = (v, delta + t)
         for (size_t i = 1; i < h; i++) {
             size_t k = i * step, l = (h + i) * step;
             FASTCD_FF_SUB(axr + k, xr + k, xi + l, ctx);
@@ -84,7 +89,7 @@ static void FASTCD_FF_NAME(pair_cross)(FASTCD_FF_WORD* out_real,
         // Z_plus fills the lower halves, after which the input planes are free
         FASTCD_FF_NAME(pair_cross)
         (out_real, out_imag, axr, axi, byr, byi, h, child, ctx FASTCD_FF_STATS_ARG);
-        // Reuse those planes for u - iota*s and v - iota*t
+        // Reuse those planes for u - iota s and v - iota t
         for (size_t i = 1; i < h; i++) {
             size_t k = i * step, l = (h + i) * step;
             FASTCD_FF_ADD(axr + k, xr + k, xi + l, ctx);
@@ -104,11 +109,12 @@ static void FASTCD_FF_NAME(pair_cross)(FASTCD_FF_WORD* out_real,
     }
 #define T(j) (nonrecursive + (j) * step)
     /*
-     * Nonrecursive slots 0..2 accumulate the scalar pairings, 3..4 hold the
-     * gamma and delta sums, 5..18 hold the p, q, w maps and their shared input
-     * sums, and 19..26 hold the recovered map coordinates and the recombined
-     * recursive outputs. Slots below 32 never overlap a live transformed input
-     * plane, and the p, q, w maps share their three scalar pairing accumulators.
+     * Slots of the nonrecursive map, for p = B(real parts), q = B(imaginary
+     * parts), and w = B(sums of parts): 0..2 accumulate the scalar pairings of
+     * p, q, and w, 3..4 hold the sums of the two parts of gamma and delta,
+     * 5..7, 9..11, and 16..18 the three outputs of p, q, and w, 8 a product
+     * temporary, 12..15 the input sums for w, 19..22 the recovered first and
+     * second outputs, and 23..26 the recombined recursive outputs.
      */
     FASTCD_FF_ZERO(T(0), ctx);
     FASTCD_FF_ZERO(T(1), ctx);
@@ -117,8 +123,8 @@ static void FASTCD_FF_NAME(pair_cross)(FASTCD_FF_WORD* out_real,
     FASTCD_FF_ADD(T(4), yr + h * step, yi + h * step, ctx);
     for (size_t i = 1; i < h; i++) {
         size_t k = i * step, l = (h + i) * step;
-        // Three real-coefficient evaluations of B recover the pair value, including
-        // the scalar pairing, without forming iota in the field
+        // Three evaluations of B over F give B on coefficients a + iota b as
+        // (p - q) + iota (w - p - q), so iota itself is never formed
         FASTCD_FF_NAME(nonrecursive)
         (T(5), T(6), T(7), xr + k, yr + k, xr + l, yr + l, xr + h * step, yr + h * step,
                 T(8), ctx);
@@ -136,7 +142,7 @@ static void FASTCD_FF_NAME(pair_cross)(FASTCD_FF_WORD* out_real,
         FASTCD_FF_ADD(T(2), T(2), T(17), ctx);
         FASTCD_FF_NAME(recover)(T(19), T(20), T(5), T(9), T(16), ctx);
         FASTCD_FF_NAME(recover)(T(21), T(22), T(7), T(11), T(18), ctx);
-        // The first half gets (Z+ + Z-)/2 and the second iota*(Z+ - Z-)/2
+        // Lower: (Z_plus + Z_minus)/2, upper: iota (Z_plus - Z_minus)/2
         FASTCD_FF_ADD(T(23), out_real + k, out_real + l, ctx);
         FASTCD_FF_ADD(T(24), out_imag + k, out_imag + l, ctx);
         FASTCD_FF_SUB(T(25), out_real + k, out_real + l, ctx);
@@ -150,7 +156,7 @@ static void FASTCD_FF_NAME(pair_cross)(FASTCD_FF_WORD* out_real,
         FASTCD_FF_ADD(out_real + l, T(21), T(26), ctx);
         FASTCD_FF_ADD(out_imag + l, T(22), T(25), ctx);
     }
-    // Restore the zero scalar coordinates and the central lambda coordinate
+    // Set the zero scalar coordinates and the central lambda coordinate
     FASTCD_FF_ZERO(out_real, ctx);
     FASTCD_FF_ZERO(out_imag, ctx);
     FASTCD_FF_NAME(recover)
@@ -158,14 +164,14 @@ static void FASTCD_FF_NAME(pair_cross)(FASTCD_FF_WORD* out_real,
 #undef T
 }
 
-// Multiply records: one-call root over K, then scalar--imaginary reconstruction
+// Multiply elements: the one-call root, then the scalar and imaginary terms
 static void FASTCD_FF_NAME(cd)(FASTCD_FF_WORD* out, const FASTCD_FF_WORD* x,
         const FASTCD_FF_WORD* y, size_t n, FASTCD_FF_WORD* workspace,
         FASTCD_FF_CONTEXT* ctx FASTCD_FF_STATS_DECL) {
     size_t h = n / 2, step = FASTCD_FF_STEP;
     FASTCD_FF_WORD* tmp = workspace;
     if (n >= 8) {
-        // At the coefficient-field root one pair child supplies both halves
+        // One-call root: one pair_cross() call on the halves of x and y
         FASTCD_FF_NAME(pair_cross)
         (out, out + h * step, x, x + h * step, y, y + h * step, h, workspace,
                 ctx FASTCD_FF_STATS_ARG);
@@ -173,7 +179,7 @@ static void FASTCD_FF_NAME(cd)(FASTCD_FF_WORD* out, const FASTCD_FF_WORD* x,
         for (size_t i = 0; i < n; i++) FASTCD_FF_ZERO(out + i * step, ctx);
     }
     if (n >= 4) {
-        // Add the root nonrecursive map, whose second half reverses the child's sign
+        // Add the root's nonrecursive map, subtracting the child's second half
         FASTCD_FF_ZERO(tmp, ctx);
         for (size_t i = 1; i < h; i++) {
             size_t k = i * step, l = (h + i) * step;
@@ -186,8 +192,8 @@ static void FASTCD_FF_NAME(cd)(FASTCD_FF_WORD* out, const FASTCD_FF_WORD* x,
         }
         FASTCD_FF_COPY(out + h * step, tmp, ctx);
     }
-    // Reconstruct xy from X cross Y, alpha*Y+beta*X and alpha*beta-<X,Y>,
-    // keeping every field coordinate canonical
+    /* With x = alpha + X and y = beta + Y, complete
+     * xy = (alpha beta - <X,Y>) + alpha Y + beta X + X cross Y. */
     FASTCD_FF_MUL(tmp, x, y, ctx);
     for (size_t i = 1; i < n; i++) {
         size_t k = i * step;
@@ -201,7 +207,7 @@ static void FASTCD_FF_NAME(cd)(FASTCD_FF_WORD* out, const FASTCD_FF_WORD* x,
     FASTCD_FF_COPY(out, tmp, ctx);
 }
 
-// Apply an unnormalized Walsh--Hadamard transform in place with canonical butterflies
+// Apply the unnormalized Walsh-Hadamard transform in place
 static void FASTCD_FF_NAME(hadamard)(
         FASTCD_FF_WORD* a, size_t n, FASTCD_FF_WORD* tmp, FASTCD_FF_CONTEXT* ctx) {
     size_t step = FASTCD_FF_STEP;
@@ -218,13 +224,20 @@ static void FASTCD_FF_NAME(hadamard)(
     }
 }
 
-// Evaluate the loop component of the private template with one CD scratch region
+// Multiply in the loop schedule, on operands of 2n coefficients
 static void FASTCD_FF_NAME(loop)(FASTCD_FF_WORD* out, const FASTCD_FF_WORD* x,
         const FASTCD_FF_WORD* y, size_t n, FASTCD_FF_WORD* workspace,
         FASTCD_FF_CONTEXT* ctx FASTCD_FF_STATS_DECL) {
     /*
-     * The public CD API never calls this loop. It stays beside its Hadamard map
-     * so the template instances share one arithmetic definition.
+     * Each operand is a pair of halves of n coefficients, x = (x0, x1) and
+     * y = (y0, y1). The sums x0 + x1 and y0 + y1 are multiplied by the
+     * unsigned XOR convolution, which adds the product of coefficients i and
+     * j of the two factors into coefficient i XOR j of the result. It is
+     * computed with three Walsh-Hadamard transforms and the factor
+     * FASTCD_FF_INVERSE_N, which must be 1/n. The differences x0 - x1 and
+     * y0 - y1 are multiplied by cd(), and the output halves are half the sum
+     * and half the difference of the two products. The workspace holds five
+     * arrays of n coefficients, followed by the scratch of cd().
      */
     size_t step = FASTCD_FF_STEP, size = n * step;
     FASTCD_FF_WORD* c = workspace;

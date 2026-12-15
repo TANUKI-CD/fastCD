@@ -1,6 +1,14 @@
-/* Arithmetic shared by the scalar and two-product SIMD instantiations.
- * It is included twice, with FASTCD_REAL, FASTCD_ZERO, and FASTCD_NAME
- * supplied by the owning translation unit. */
+/* The quasilinear recursion of docs/mathematics.md, in its notation: the
+ * kernel C_k (complex_cross), the alternating product X cross Y of two real
+ * elements by the one-call root (ql_cross_recursive), and the complete
+ * product (ql_mul_recursive). The kernel stores each coefficient a + iota b
+ * of an operand as a in a real plane and b in an imaginary plane. The file
+ * is included once for each instantiation, after the generated leaves, with
+ * FASTCD_REAL, FASTCD_ZERO, and FASTCD_NAME selecting the coefficient type
+ * and the prefix of the names: quasilinear.c instantiates it for doubles and
+ * for FastCDPair, whose two lanes belong to two independent products, and
+ * complex.c for doubles, to run the kernel on complex coefficients with iota
+ * taken as i. */
 
 #include "balanced_sum.h"
 
@@ -36,7 +44,7 @@ typedef struct FASTCD_NAME(FastCDNonrecursive) {
     FASTCD_REAL second;
 } FASTCD_NAME(FastCDNonrecursive);
 
-// One coordinate of B: (gamma t - delta s, s v - t u, delta u - gamma v)
+// One coordinate of B_k: (gamma t - delta s, s v - t u, delta u - gamma v)
 static inline FASTCD_NAME(FastCDNonrecursive) FASTCD_NAME(nonrecursive_bilinear)(
         FASTCD_REAL u, FASTCD_REAL v, FASTCD_REAL s, FASTCD_REAL t,
         FASTCD_REAL gamma, FASTCD_REAL delta) {
@@ -53,14 +61,11 @@ static inline FASTCD_NAME(FastCDComplex) FASTCD_NAME(complex_half)(
 }
 
 /*
- * Compute the complex-bilinear imaginary alternating product.  Index zero of
- * every input plane is ignored.  Four transformed half-size input planes
- * occupy 2K real scratch slots; the two recursive calls run in sequence into
- * the lower and upper halves of the output planes, reusing those input planes
- * and one scratch area for the calls below them.
- * Paper notation: AltC_n, with dimension = 2^n.  The real/imag planes are
- * coefficients over C; iota is the auxiliary complex unit, not a CD basis
- * unit.  gamma and delta are complex scalars in the half-dimensional algebra.
+ * The kernel C_k, with K = 2^k, ignores coordinate 0 of every input plane,
+ * which lets ql_cross_recursive pass the halves of a real element as the
+ * planes. Above the leaves a call uses 2K scratch coefficients for the
+ * operands of its two recursive calls, which run one after the other and
+ * share the scratch that follows.
  */
 // Compute the complex alternating product of dimension K without validation
 static void FASTCD_NAME(complex_cross)(FASTCD_REAL* restrict out_real,
@@ -69,7 +74,7 @@ static void FASTCD_NAME(complex_cross)(FASTCD_REAL* restrict out_real,
         const FASTCD_REAL* y_real, const FASTCD_REAL* y_imag, size_t dimension,
         FASTCD_REAL* restrict workspace);
 
-// Compute one call of the complex kernel above the leaves, outside the leaf frame
+// Compute one call of the kernel above the leaves, in its own stack frame
 static FASTCD_NOINLINE void FASTCD_NAME(complex_cross_node)(FASTCD_REAL* restrict out_real,
         FASTCD_REAL* restrict out_imag,
         const FASTCD_REAL* x_real, const FASTCD_REAL* x_imag,
@@ -86,15 +91,16 @@ static FASTCD_NOINLINE void FASTCD_NAME(complex_cross_node)(FASTCD_REAL* restric
     FASTCD_REAL gamma_sum;
     FASTCD_REAL delta_sum;
 
-    // Reserve four half-dimensional input planes and scratch for AltC_{n-1}
+    // Reserve four half-dimensional operand planes and scratch for C_(k-1)
     half = dimension >> 1;
     transformed_x_real = workspace;
     transformed_x_imag = workspace + half;
     transformed_y_real = workspace + dimension;
     transformed_y_imag = workspace + dimension + half;
     child_workspace = workspace + 2 * dimension;
-    /* Write X = (u, gamma + s), Y = (v, delta + t); u, v, s, t have zero CD
-     * scalar coordinate. Extract gamma and delta from the upper halves. */
+    /* Split X = (u, gamma + s) and Y = (v, delta + t) in each plane: u and v
+     * are coordinates 1 to half - 1, gamma and delta coordinate half, and s
+     * and t coordinates half + 1 to dimension - 1. */
     gamma.real = x_real[half];
     gamma.imag = x_imag[half];
     delta.real = y_real[half];
@@ -102,19 +108,19 @@ static FASTCD_NOINLINE void FASTCD_NAME(complex_cross_node)(FASTCD_REAL* restric
     gamma_sum = gamma.real + gamma.imag;
     delta_sum = delta.real + delta.imag;
 
-    // Keep the transformed operands in V_{n-1}^C: their scalar coordinate is 0
+    // The operands of C_(k-1) are imaginary: their scalar coordinate is 0
     transformed_x_real[0] = FASTCD_ZERO;
     transformed_x_imag[0] = FASTCD_ZERO;
     transformed_y_real[0] = FASTCD_ZERO;
     transformed_y_imag[0] = FASTCD_ZERO;
-    // Form u + iota s and v + iota t in separate complex coefficient planes
+    // Form u + iota s and v + iota t in separate real and imaginary planes
     for (size_t i = 1; i < half; i++) {
         transformed_x_real[i] = x_real[i] - x_imag[half + i];
         transformed_x_imag[i] = x_imag[i] + x_real[half + i];
         transformed_y_real[i] = y_real[i] - y_imag[half + i];
         transformed_y_imag[i] = y_imag[i] + y_real[half + i];
     }
-    // Z_+ = AltC_{n-1}(u + iota s, v + iota t); store in the lower halves
+    // Z_+ = C_(k-1)(u + iota s, v + iota t), in the lower halves of out
     FASTCD_NAME(complex_cross)(out_real, out_imag, transformed_x_real,
             transformed_x_imag, transformed_y_real, transformed_y_imag, half,
             child_workspace);
@@ -126,21 +132,21 @@ static FASTCD_NOINLINE void FASTCD_NAME(complex_cross_node)(FASTCD_REAL* restric
         transformed_y_real[i] = y_real[i] + y_imag[half + i];
         transformed_y_imag[i] = y_imag[i] - y_real[half + i];
     }
-    // Z_- = AltC_{n-1}(u - iota s, v - iota t); store in the upper halves
+    // Z_- = C_(k-1)(u - iota s, v - iota t), in the upper halves of out
     FASTCD_NAME(complex_cross)(out_real + half, out_imag + half, transformed_x_real,
             transformed_x_imag, transformed_y_real, transformed_y_imag, half,
             child_workspace);
 
-    // Accumulate lambda and assemble the non-scalar coordinates of F and G
+    // Assemble the halves (F, G) of C_k(X, Y) apart from their coordinate 0
     for (size_t i = 1; i < half; i++) {
-        // Read coordinate i of u, v, s, t and the recursive results Z_+, Z_-
+        // Read coordinate i of u, v, s, and t and of the results Z_+ and Z_-
         FASTCD_NAME(FastCDComplex) u = {x_real[i], x_imag[i]};
         FASTCD_NAME(FastCDComplex) v = {y_real[i], y_imag[i]};
         FASTCD_NAME(FastCDComplex) s = {x_real[half + i], x_imag[half + i]};
         FASTCD_NAME(FastCDComplex) t = {y_real[half + i], y_imag[half + i]};
         FASTCD_NAME(FastCDComplex) plus = {out_real[i], out_imag[i]};
         FASTCD_NAME(FastCDComplex) minus = {out_real[half + i], out_imag[half + i]};
-        // Fuse B across its products and reductions before complex recovery
+        // Evaluate B_k as a whole on the real parts, imaginary parts, and sums
         FASTCD_NAME(FastCDNonrecursive) p = FASTCD_NAME(nonrecursive_bilinear)(
                 u.real, v.real, s.real, t.real, gamma.real, delta.real);
         FASTCD_NAME(FastCDNonrecursive) q = FASTCD_NAME(nonrecursive_bilinear)(
@@ -156,24 +162,24 @@ static FASTCD_NOINLINE void FASTCD_NAME(complex_cross_node)(FASTCD_REAL* restric
         FASTCD_NAME(FastCDComplex) difference = FASTCD_NAME(complex_half)(
                 FASTCD_NAME(complex_sub)(plus, minus));
         FASTCD_NAME(FastCDComplex) mixed = {-difference.imag, difference.real};
-        // Accumulate three real pairings; reconstruct lambda once below
+        // Keep the terms of lambda from Delta, Omega, and W for one sum below
         transformed_x_real[i] = p.scalar;
         transformed_x_imag[i] = q.scalar;
         transformed_y_real[i] = w.scalar;
         first = FASTCD_NAME(complex_add)(FASTCD_NAME(complex_half)(
                     FASTCD_NAME(complex_add)(plus, minus)), first);
         second = FASTCD_NAME(complex_add)(second, mixed);
-        // Replace Z_+, Z_- with coordinate i of F, G in the output halves
+        // Replace Z_+ and Z_- with coordinate i of F and G
         out_real[i] = first.real;
         out_imag[i] = first.imag;
         out_real[half + i] = second.real;
         out_imag[half + i] = second.imag;
     }
-    // The recursive inputs are dead; their planes temporarily hold the three sums
+    // Sum the three arrays of lambda terms, held in the dead operand planes
     FASTCD_NAME(Sum3) scalars = FASTCD_NAME(sum3_arrays)(
             transformed_x_real + 1, transformed_x_imag + 1,
             transformed_y_real + 1, half - 1);
-    // Return (F,G): F has scalar coordinate 0 and G has scalar coordinate lambda
+    // F has scalar coordinate 0 and G has scalar coordinate lambda
     out_real[0] = FASTCD_ZERO;
     out_imag[0] = FASTCD_ZERO;
     FASTCD_NAME(FastCDComplex) scalar = FASTCD_NAME(complex_recover)(
@@ -182,15 +188,15 @@ static FASTCD_NOINLINE void FASTCD_NAME(complex_cross_node)(FASTCD_REAL* restric
     out_imag[half] = scalar.imag;
 }
 
-// Dispatch small complex products to the leaves before entering the recursion
+// Send small calls of the kernel to the leaves and larger ones to the recursion
 static void FASTCD_NAME(complex_cross)(FASTCD_REAL* restrict out_real,
         FASTCD_REAL* restrict out_imag,
         const FASTCD_REAL* x_real, const FASTCD_REAL* x_imag,
         const FASTCD_REAL* y_real, const FASTCD_REAL* y_imag, size_t dimension,
         FASTCD_REAL* restrict workspace) {
-    /* AltC_1 = 0 (dimension 2); dimension 1 is also zero. Dimension 4 uses the
-     * fused nonrecursive map, dimension 8 the octonion leaf, and dimension 16
-     * unrolls the fused recurrence above that leaf when the cutoff allows it. */
+    /* The kernel is zero at dimensions 1 and 2, the nonrecursive map alone at
+     * dimension 4, and the octonion leaf at dimension 8. Dimension 16 is
+     * unrolled when FASTCD_QL_COMPLEX_LEAF is 16. */
     switch (dimension) {
         case 1:
             out_real[0] = FASTCD_ZERO;
@@ -222,12 +228,7 @@ static void FASTCD_NAME(complex_cross)(FASTCD_REAL* restrict out_real,
             y_real, y_imag, dimension, workspace);
 }
 
-/*
- * The one-call root makes one complex call: the operand halves are its
- * real and imaginary planes, and the two output halves hold the complex
- * result until recombination.
- */
-// Compute the alternating product with the quasilinear recursion, without validation
+// Compute the alternating product by the one-call root, without validation
 static void FASTCD_NAME(ql_cross_recursive)(FASTCD_REAL* restrict out,
         const FASTCD_REAL* x, const FASTCD_REAL* y, size_t dimension,
         FASTCD_REAL* restrict workspace) {
@@ -236,8 +237,6 @@ static void FASTCD_NAME(ql_cross_recursive)(FASTCD_REAL* restrict out,
     FASTCD_REAL delta;
     FASTCD_NAME(BalancedSum) scalar;
 
-    /* AltR_1 = 0 (dimension 2); dimension 1 is also zero. Larger leaves expand
-     * the same AltR recurrence into generated straight-line code. */
     switch (dimension) {
         case 1:
             out[0] = FASTCD_ZERO;
@@ -266,18 +265,24 @@ static void FASTCD_NAME(ql_cross_recursive)(FASTCD_REAL* restrict out,
             break;
     }
 
-    // AltR_n: write X = (u, gamma + s), Y = (v, delta + t)
+    // Write X = (u, gamma + s) and Y = (v, delta + t)
     half = dimension >> 1;
     gamma = x[half];
     delta = y[half];
-    /* Z = AltC_{n-1}(u + iota s, v + iota t). The input halves supply the
-     * complex planes; ignored index 0 omits gamma, delta and x[0], y[0]. Store
-     * Re_C Z in the lower output half and Im_C Z in the upper half. */
+    /* The one-call root: Z = C_(n-1)(u + iota s, v + iota t) is one call of
+     * the kernel whose real planes are the lower halves of x and y and whose
+     * imaginary planes are the upper halves, since the kernel ignores
+     * coordinate 0 of each, which holds x[0], gamma, y[0], or delta. Re_C Z
+     * goes to the lower half of out and Im_C Z to the upper half. */
     FASTCD_NAME(complex_cross)(out, out + half, x, x + half, y, y + half, half,
             workspace);
     FASTCD_NAME(sum_init)(&scalar);
-    /* lambda = <s,v> - <t,u>; F = Re_C Z + gamma t - delta s; the non-scalar
-     * part of G is delta u - gamma v - Im_C Z. */
+    /* Complete the halves (F, G) = (Re_C Z + f, lambda + g - Im_C Z) of the
+     * result in place, where (f, lambda, g) is the nonrecursive map
+     * B_n((u, gamma, s), (v, delta, t)) of docs/mathematics.md. Each pair of
+     * coordinates i and half + i is finished in one pass, and the terms of
+     * lambda = <s, v> - <t, u> are added in blocks of FASTCD_SUM_BLOCK, which
+     * the balanced sum of balanced_sum.h combines. */
     for (size_t base = 1; base < half; base += FASTCD_SUM_BLOCK) {
         size_t count = half - base < FASTCD_SUM_BLOCK ? half - base : FASTCD_SUM_BLOCK;
         FASTCD_REAL total = FASTCD_ZERO;
@@ -298,12 +303,12 @@ static void FASTCD_NAME(ql_cross_recursive)(FASTCD_REAL* restrict out,
             scalar.used = (unsigned)count;
         }
     }
-    // Return (F,G), placing lambda in the scalar coordinate of G
+    // F has scalar coordinate 0 and G has scalar coordinate lambda
     out[0] = FASTCD_ZERO;
     out[half] = FASTCD_NAME(sum_finish)(&scalar);
 }
 
-// Reduce imaginary-coordinate products in complete blocks with one carry each
+// Return the pairing <X, Y> of the imaginary parts by the balanced sum
 static inline FASTCD_REAL FASTCD_NAME(imaginary_dot)(const FASTCD_REAL* x,
         const FASTCD_REAL* y, size_t dimension) {
     FASTCD_NAME(BalancedSum) dot;
@@ -325,12 +330,13 @@ static inline FASTCD_REAL FASTCD_NAME(imaginary_dot)(const FASTCD_REAL* x,
 // Add the scalar and imaginary terms to a completed alternating product
 static void FASTCD_NAME(reconstruct)(FASTCD_REAL* restrict out,
         const FASTCD_REAL* x, const FASTCD_REAL* y, size_t dimension) {
-    /* Mul_n: alpha = RePart(x), beta = RePart(y); coordinates 1..N-1 hold
-     * X = ImPart(x) and Y = ImPart(y). out already contains Z = AltR_n(X,Y). */
+    /* With x = alpha + X and y = beta + Y, the product is
+     * (alpha beta - <X, Y>) + alpha Y + beta X + X cross Y, and out already
+     * holds X cross Y, whose scalar coordinate is zero. */
     FASTCD_REAL alpha = x[0];
     FASTCD_REAL beta = y[0];
     out[0] = alpha * beta - FASTCD_NAME(imaginary_dot)(x, y, dimension);
-    // Complete the imaginary part Z + alpha Y + beta X
+    // Complete the imaginary part X cross Y + alpha Y + beta X
     for (size_t i = 1; i < dimension; i++) {
         out[i] = out[i] + (alpha * y[i] + beta * x[i]);
     }
@@ -340,8 +346,6 @@ static void FASTCD_NAME(reconstruct)(FASTCD_REAL* restrict out,
 static void FASTCD_NAME(ql_mul_recursive)(FASTCD_REAL* restrict out,
         const FASTCD_REAL* x, const FASTCD_REAL* y, size_t dimension,
         FASTCD_REAL* restrict workspace) {
-    /* Mul_0 is ordinary real multiplication (dimension 1); larger leaves
-     * evaluate the complete Mul_n formula in generated straight-line code. */
     switch (dimension) {
         case 1:
             FASTCD_NAME(ql_mul_1)(out, x, y);
@@ -368,8 +372,8 @@ static void FASTCD_NAME(ql_mul_recursive)(FASTCD_REAL* restrict out,
         default:
             break;
     }
-    // Z = AltR_n(ImPart(x), ImPart(y)); the alternating product ignores x[0], y[0]
+    // out = X cross Y; the alternating product ignores x[0] and y[0]
     FASTCD_NAME(ql_cross_recursive)(out, x, y, dimension, workspace);
-    // Return (alpha beta - <X,Y>) + alpha Y + beta X + Z
+    // Add alpha beta - <X, Y> and alpha Y + beta X to X cross Y
     FASTCD_NAME(reconstruct)(out, x, y, dimension);
 }

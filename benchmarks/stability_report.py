@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Render the accuracy tables and CSV summary from stability.py results.
 
-S is quasilinear multiplication with sequential accumulation (the baseline
-library), B is quasilinear multiplication with balanced accumulation (the
-measured library) and D is direct multiplication. The same tables are written
-to the archive (--tables) and, with --document, into the delimited accuracy
-section of docs/stability.md.
+The tables compare three products of the same stored operands: S, quasilinear
+multiplication with sequential accumulation (the baseline library); B,
+quasilinear multiplication with balanced accumulation (the measured library);
+and D, direct multiplication. The tables are written to --tables and, with
+--document, also into the delimited accuracy section of docs/stability.md,
+and the CSV summary to --csv.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ FOOTER = (
 
 
 def fmt(value: Any) -> str:
+    # The em dash matches the archived tables, which --full re-renders exactly
     return "—" if value is None else f"{value:.3g}"
 
 

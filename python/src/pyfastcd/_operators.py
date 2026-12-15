@@ -1,4 +1,4 @@
-"""Private NumPy ufunc dispatch for pyfastcd scalar and array objects."""
+"""Private NumPy ufunc dispatch for real Elements and ElementArrays."""
 
 from __future__ import annotations
 

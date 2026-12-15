@@ -5,13 +5,14 @@
 #include "fused_sum.h"
 
 /*
- * The portable kernel of the fused sums and the selection of a kernel. The
- * portable vector is eight doubles. Where the target has a fused multiply-add
- * instruction (the compiler then defines FP_FAST_FMA), the kernel uses fma()
- * and returns the same bits as the x86 kernels. Elsewhere fma() is a library
- * call many times slower than the arithmetic it replaces, so the kernel
- * rounds the product and the addition separately; its results then differ
- * from those of the other kernels in the last bits.
+ * The portable kernel of the fused sums, on a vector of eight doubles, and the
+ * choice of a kernel at run time. Where the target has a fused multiply-add
+ * instruction (the compiler then defines FP_FAST_FMA), or when
+ * FASTCD_SUM_FORCE_FMA is defined, the portable kernel uses fma() and rounds
+ * each multiply-add once, as the x86 kernels do. Elsewhere fma() is a library
+ * call much slower than the arithmetic it replaces, so the kernel rounds the
+ * product and the sum separately, and its results can differ from those of
+ * the other kernels in the last bits.
  */
 
 #if defined(FP_FAST_FMA) || defined(FASTCD_SUM_FORCE_FMA)
@@ -114,6 +115,7 @@ static inline FastCDSumVector portable_fnma(FastCDSumVector a, FastCDSumVector b
 #define FASTCD_SUM_MAX_KERNEL 3
 #endif
 
+// Return the best kernel this processor runs, at most FASTCD_SUM_MAX_KERNEL
 int fastcd_fused_sum_kernels(void) {
 #if defined(FASTCD_SUM_SIMD)
     if (FASTCD_SUM_MAX_KERNEL >= 3 && __builtin_cpu_supports("avx512f")) return 3;
@@ -125,11 +127,13 @@ int fastcd_fused_sum_kernels(void) {
     return 1;
 }
 
+// Return the scratch length of a fused sum of either schedule
 size_t fastcd_fused_sum_workspace(size_t dimension) {
     // Seven doubles of slack align the kernel's storage to 64 bytes
     return fastcd_sum_kernel_doubles(dimension) + 7;
 }
 
+// Evaluate one validated fused sum with the fastest kernel of this processor
 void fastcd_fused_sum(double* restrict out, const FastCDSumJob* job,
         double* restrict workspace) {
     const uintptr_t address = (uintptr_t)workspace;

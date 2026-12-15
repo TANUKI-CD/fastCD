@@ -11,8 +11,11 @@
 #define FASTCD_FF_UNUSED
 #endif
 
-/* Packed backends. Public buffers hold canonical polynomial-basis uint32_t
- * coefficients and need only 4-byte alignment. */
+/* The packed backends that fastcd_ff_finite_select can choose, each named
+ * after the generated file that implements and describes it, except that
+ * SMALL means finite_shuffle_*.c, EXT the extension entries of
+ * finite_mont_*.c, and SHORT_PRIME the prime entry of finite_short_32.c.
+ * GENERIC means that none applies and the portable schedules run. */
 typedef enum {
     FASTCD_FF_FINITE_GENERIC,
     FASTCD_FF_FINITE_BYTE_PRIME,
@@ -41,16 +44,17 @@ typedef enum {
     FASTCD_FF_FINITE_SHORT32
 } FastCDFFBackend;
 
-// Arithmetic schedule a backend evaluates: the CD root, the private loop
-// component of the shared templates, or the defining direct recursion
+/* The schedule a backend evaluates: quasilinear multiplication (CD), the loop
+ * schedule loop() of finite_value.h and schedule_impl.h, whose operands are
+ * two elements long (LOOP), or direct multiplication (DIRECT). The generated
+ * entry points receive the value as their int loop argument. */
 typedef enum {
     FASTCD_FF_SCHEDULE_CD,
     FASTCD_FF_SCHEDULE_LOOP,
     FASTCD_FF_SCHEDULE_DIRECT
 } FastCDFFSchedule;
 
-/* Smallest dimension any packed backend serves. Below it, direct products skip
- * backend selection and run the scalar recursion. */
+// Smallest dimension that any packed backend serves
 #define FASTCD_FF_PACKED_MIN_DIMENSION 16
 
 // Hide private backend symbols from the shared library
@@ -60,11 +64,10 @@ typedef enum {
 #define FASTCD_FF_PRIVATE
 #endif
 
-// Choose a backend from field parameters, dimension and CPU features, and report
-// its scratch in uint32 words
+// Choose a backend for a plan and report its scratch in uint32 words
 FASTCD_FF_PRIVATE FastCDFFBackend fastcd_ff_finite_select(
         const FastCDPlanFF*, int, size_t*);
-// Execute selected arithmetic after validation; zero requests the buffer fallback
+// Run the selected backend after validation; zero means the caller falls back
 FASTCD_FF_PRIVATE int fastcd_ff_finite_execute(uint32_t*, const uint32_t*,
         const uint32_t*, const FastCDPlanFF*, uint32_t*, FastCDFFSchedule);
 
@@ -78,9 +81,10 @@ static inline FastCDAlgorithm fastcd_domain_auto_algorithm(size_t dimension) {
 FASTCD_FF_PRIVATE void fastcd_ff_finite_prime_scalar(uint32_t*, const uint32_t*,
         const uint32_t*, const FastCDPlanFF*, uint32_t*, int);
 
-/* Packed extension entries share one rank-channel interface. The matching input
- * and output matrices are per-call evaluation and projection setup, never public
- * coefficient representations or pointers kept after the call. */
+/* Entry points that take the CRT tensor of finite_backend.c: its rank, input
+ * rows that turn a coefficient into channels, and output rows that project
+ * channels back to the field basis, with 48 rows to match RANK_LIMIT. The
+ * prime-field and ternary entries share this type and receive NULL maps. */
 typedef void (*FastCDFFProduct)(uint32_t*, const uint32_t*, const uint32_t*,
         const FastCDPlanFF*, uint32_t*, int, size_t, const uint32_t[48][12],
         const uint32_t[48][12]);

@@ -2,15 +2,16 @@
 #include "pair.h"
 
 /*
- * Direct multiplication by the defining Cayley--Dickson doubling recursion
- *
- *     (a,b)(c,d) = (ac - conjugate(d)b, da + b conjugate(c)),
- *
- * with four half-dimensional products per level and N^2 real multiplications
- * in total. Products up to dimension FASTCD_DIRECT_LEAF are generated
- * straight-line code with hardcoded basis signs. Above that, a recursion level
- * of dimension n uses n scratch doubles for one conjugated operand and one
- * partial product.
+ * Direct multiplication of real elements, single and in batches, and its
+ * scratch length. Products through FASTCD_DIRECT_LEAF run generated
+ * straight-line leaves, and larger ones the recursion of direct_impl.h, in
+ * which a level of dimension K uses K scratch coefficients. Because the
+ * leaves add the terms of each coordinate in one chain rather than by the
+ * recursion, FASTCD_DIRECT_LEAF can change the last bits of a result. In
+ * builds with the two-lane SIMD type, batches of two or more products at
+ * dimensions 64 through FASTCD_PAIR_MAX_DIMENSION evaluate two products at a
+ * time, one per lane, with the same arithmetic in each lane as a single
+ * product.
  */
 
 #ifndef FASTCD_DIRECT_LEAF
@@ -47,7 +48,8 @@ void fastcd_direct_mul(double* restrict out, const double* x, const double* y,
 }
 
 #if FASTCD_HAVE_PAIR
-// Keep SIMD packing storage out of the scalar batch function's stack frame
+// Multiply a batch two products at a time, out of line so that its 40 KiB
+// of packing storage stays out of the frame of fastcd_direct_mul_batch
 static __attribute__((noinline)) void direct_pair_batch(
         double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,

@@ -1,33 +1,36 @@
 #!/usr/bin/env python3
 """Compare fastCD's three multiplication algorithms and report the crossover.
 
-The script generates (or reuses) one deterministic corpus of random operand
-pairs per dimension, then drives the C runner ``fastcd_benchmark`` in fresh
-subprocesses.  Every algorithm is timed in two modes over the same pairs:
-``batch`` (one validated batch call per corpus pass, which uses the paired
-SIMD kernels where the build supports them) and ``single`` (one validated
-single-product call per pair).  Each block runs every (algorithm, mode) task
-once in a rotated order, so every task occupies every position equally often.
-Block observations are summarized with means, two-sided 95% Student-t
-intervals, paired ratios against the quasilinear algorithm, and the paired
-single/batch ratio of each algorithm.  All pairs are verified against the
-independent oracle in the first block of each task.  Complete order balance
-requires a block count divisible by the task count (six where all three
-algorithms are available, four above the Cariow--Cariowa limit); the default
-of 24 blocks satisfies both, and multiples of 12 keep that property.
+The script writes, or reuses, one deterministic corpus of random operand pairs
+per dimension and times every algorithm over it in two modes with the C runner
+fastcd_benchmark, starting a new runner process for every observation. Batch
+mode makes one batch call per corpus pass, which uses the two-lane SIMD
+kernels where the build has them, and single mode makes one single-product
+call per pair. Each block times every (algorithm, mode) task once, in an order
+shuffled once and then rotated by one position per block, and the first block
+of each task also verifies the pairs, all of them by default, against the
+recursive oracle of tests/reference_cd.h.
+
+The rotation gives every task each position equally often when the block count
+is divisible by the number of tasks, which is six where both modes of all three
+algorithms are timed, and four where Cariow-Cariowa is not. The default of 24
+blocks satisfies both, as does every multiple of 12. The observations are
+summarized with means, two-sided 95% Student-t intervals, paired ratios against
+the quasilinear algorithm, and the paired single/batch ratio of each algorithm.
 
 Example (from a configured build directory ``build``):
 
     python3 benchmarks/benchmark.py --runner build/fastcd_benchmark \
         --output benchmark-results/results-current.json --cpu 0
 
-The default protocol remains this real experiment. Explicit ``--protocol``
-choices add complex/finite direct-versus-quasilinear measurements (domains),
-comparisons with FLINT, the Fast Library for Number Theory (flint), or all
-three independent protocols (all). The FLINT runner is an optional build.
-``--protocol sums`` measures the fused sums of products against a batch of
-products and, with ``--blas``, against a matrix product; it is not part of
-``all``.
+The option ``--protocol`` selects another benchmark, run by protocols.py:
+``domains`` times direct against quasilinear multiplication over C and odd
+finite fields, ``flint`` compares fastCD with FLINT (Fast Library for Number
+Theory), an independent exact-arithmetic C library, using a runner built only
+when FASTCD_BUILD_FLINT_BENCHMARK is on, and ``all`` runs the real benchmark
+followed by those two. ``sums`` times the fused sums of products against a
+batch of products and, with ``--blas``, against a matrix product; it is not
+part of ``all``.
 """
 
 from __future__ import annotations
@@ -51,13 +54,11 @@ ALGORITHMS = ("direct", "cariow_cariowa", "quasilinear")
 MODES = ("batch", "single")
 BASELINE = "quasilinear"
 CC_MAX_DIMENSION = 1024
-# Cariow--Cariowa is timed at every supported dimension by default, although
-# above 64 its table-driven kernel measures gathered sign corrections more than
-# the operation count (see docs/benchmark.md) and --max-cc-dimension limits it
+# Default --max-cc-dimension: every dimension Cariow-Cariowa supports
 CC_TIMING_CAP = CC_MAX_DIMENSION
 
-# Two-sided 95% Student-t critical values t(0.975, df) for df = 1..30, with the
-# df = 30 value used for larger degrees of freedom, which is slightly conservative
+# Two-sided 95% Student-t values t(0.975, df) for df = 1..30, with the
+# slightly conservative df = 30 value used for larger df
 T95 = (
     float("nan"), 12.7062047364, 4.30265272975, 3.18244630528, 2.77644510520,
     2.57058183564, 2.44691185114, 2.36462425101, 2.30600413503, 2.26215716285,
@@ -121,7 +122,7 @@ def parse_arguments() -> argparse.Namespace:
                         help="largest dimension at which the quadratic direct product "
                              "is timed (default: 1024; sums: 64)")
     parser.add_argument("--max-cc-dimension", type=int, default=CC_TIMING_CAP,
-                        help="largest dimension at which Cariow--Cariowa is timed "
+                        help="largest dimension at which Cariow-Cariowa is timed "
                              "(default: every dimension the library supports)")
     parser.add_argument("--verify-trials", type=int, default=None,
                         help="pairs verified in the first block (default: all)")
@@ -156,7 +157,7 @@ def parse_arguments() -> argparse.Namespace:
 
 
 def cpu_state(cpu: int | None) -> dict[str, Any]:
-    """Record frequency-scaling and SMT settings that affect timing, when exposed."""
+    """Record sysfs frequency-scaling and SMT settings that affect timing."""
 
     base = Path("/sys/devices/system/cpu")
     files: dict[str, Path | None] = {
@@ -201,10 +202,11 @@ def sha256_file(path: Path) -> str:
 
 
 def git_state(root: Path) -> dict[str, Any]:
-    """Return the checked-out commit and whether tracked files differ from it.
+    """Return the checked-out commit, its describe name, and a dirty flag.
 
-    Every field is None when *root* is not inside a git checkout or git is
-    unavailable, so that runs from an extracted source archive still work.
+    ``dirty`` is true when tracked files differ from the commit. Every field
+    is None when *root* is not inside a git checkout or git is unavailable,
+    so that runs from an extracted source archive still work.
     """
 
     def run(*args: str) -> str | None:
@@ -260,7 +262,7 @@ def provenance(arguments: argparse.Namespace) -> dict[str, Any]:
 
 def generate_corpus(path: Path, dimension: int, trials: int, seed: list[int],
                     norm_min: float, norm_max: float) -> dict[str, Any]:
-    """Write native float64 [3][trials][dimension]: operands x, y, and a spare."""
+    """Write native float64 [3][trials][dimension]: x, y, and a spare block."""
 
     rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence(seed)))
     values = rng.uniform(-1.0, 1.0, size=(3, trials, dimension))
@@ -326,7 +328,7 @@ def run_json(command: list[str], timeout: float | None = None) -> dict[str, Any]
 
 def available_algorithms(dimension: int, arguments: argparse.Namespace,
                          cc_limit: int = CC_MAX_DIMENSION) -> list[str]:
-    """Return the algorithms timed at *dimension*; cc_limit comes from the runner."""
+    """List the algorithms timed at *dimension* under the runner's cc_limit."""
 
     names = []
     for name in ALGORITHMS:
@@ -350,7 +352,7 @@ def absent_status(name: str, dimension: int, arguments: argparse.Namespace,
     if name == "cariow_cariowa" and dimension > cc_limit:
         return "unavailable", f"not supported above dimension {cc_limit}"
     if name == "cariow_cariowa":
-        return "not_timed", ("available, but above the Cariow--Cariowa timing cap "
+        return "not_timed", ("available, but above the Cariow-Cariowa timing cap "
                              "(--max-cc-dimension)")
     return "not_timed", "available, but above the direct timing cap (--max-direct-dimension)"
 
@@ -400,10 +402,11 @@ def format_ci(summary: dict[str, Any]) -> str:
 
 
 def fastest_label(results: dict[str, Any]) -> str:
-    """Name the lowest verified mean, or a tie when the runner-up is not separable.
+    """Name the algorithm with the lowest verified mean, or a tie.
 
-    Two algorithms tie when the 95% interval of their paired per-block ratio
-    contains one, so the label never claims a winner the data cannot support.
+    The fastest two algorithms tie when the 95% interval of their paired
+    per-block ratio contains one, so the label never claims a winner the data
+    cannot support.
     """
 
     verified = sorted((r for r in results.values() if r["status"] == "ok"),
@@ -421,7 +424,7 @@ def fastest_label(results: dict[str, Any]) -> str:
 
 
 def mode_table(document: dict[str, Any], mode: str) -> list[str]:
-    """Render the timing table of one mode with its fastest and default columns."""
+    """Render one mode's timing table with its fastest and default columns."""
 
     default_key = "default_batch_algorithm" if mode == "batch" else "default_algorithm"
     lines = ["| N | direct | cariow_cariowa | quasilinear | fastest mean | default |",
@@ -468,7 +471,7 @@ def timing_cap_notes(document: dict[str, Any]) -> list[str]:
     notes = []
     cc_cap = min(cc_limit, protocol["max_cc_dimension"])
     if any(d > cc_cap for d in dimensions) and cc_limit > cc_cap:
-        notes.append(f"Cariow–Cariowa was timed only through dimension {cc_cap}, although "
+        notes.append(f"Cariow-Cariowa was timed only through dimension {cc_cap}, although "
                      f"the library supports it through {cc_limit}. Above 64 its kernel is "
                      "table-driven and this implementation does not vectorize its sparse "
                      "sign corrections within a product, so timings there reflect its "
@@ -652,7 +655,7 @@ def main() -> int:
                     entry["single_over_batch"][name] = paired_ratio(
                         observations[(name, "single")], observations[(name, "batch")])
         results_list.append(entry)
-        # Keep finished dimensions on disk so an interrupted run keeps its results
+        # Save finished dimensions so an interrupted run keeps its results
         partial_path.parent.mkdir(parents=True, exist_ok=True)
         partial_path.write_text(json.dumps(
             {"schema": "fastcd-benchmark-results-2-partial", "results": results_list},

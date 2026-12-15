@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Packed uint16 arithmetic: canonical Barrett for p<256, Montgomery p<2^15."""
+"""Generate 16-bit-lane arithmetic, with Barrett reduction for p < 256 or
+Montgomery reduction for p < 2^15.
+"""
 
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WORK = ROOT / ".private/finite-optimization/representations"
+WORK = ROOT / "build/finite-generators"
 
 
 def generate(lanes, bits, prefix, flags, mont, build=True):

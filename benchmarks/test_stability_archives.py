@@ -26,11 +26,11 @@ def git(root: Path, *arguments: str) -> str:
 
 @pytest.fixture
 def repository(tmp_path: Path) -> tuple[Path, Path]:
-    """A repository with one source file, a measured commit and a study of it."""
+    """A git repository with two source files in one commit, and its study."""
     root = tmp_path / "repo"
     (root / "src").mkdir(parents=True)
     (root / "include").mkdir()
-    # LF bytes, committed unconverted, so the blobs match the recorded hashes on Windows
+    # LF bytes, committed as written, so blobs match the file hashes on Windows
     (root / "src" / "kernel.c").write_text("int kernel(void) { return 1; }\n", newline="\n")
     (root / "include" / "api.h").write_text("int kernel(void);\n", newline="\n")
     git(root, "init", "-q")

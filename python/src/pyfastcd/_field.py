@@ -13,7 +13,7 @@ _UINT32 = np.dtype(np.uint32)
 
 
 def _integer(value: Any, name: str) -> int:
-    """Validate a selector with the integer protocol while rejecting booleans."""
+    """Validate a selector with the integer protocol, rejecting booleans."""
 
     if isinstance(value, (bool, np.bool_)):
         raise TypeError(f"{name} must be an integer, not bool")
@@ -30,7 +30,7 @@ class FiniteField:
     Parameters
     ----------
     char : int
-        Odd prime in ``3..2**31-1``. Boolean values are rejected.
+        Odd prime in ``3..2**31-1``.
     deg : int, optional
         Extension degree in ``1..12``, defaulting to the prime field.
         This is independent of a containing algebra's CD level.
@@ -40,9 +40,10 @@ class FiniteField:
     char, deg : int
         The characteristic and extension degree.
     order : int
-        Exact Python integer ``char**deg``, without a machine-word limit.
+        The field order ``char**deg``, as an exact Python integer.
     modulus : tuple[int, ...]
-        Actual monic irreducible polynomial, constant coefficient first.
+        The monic irreducible polynomial that defines the basis, constant
+        coefficient first.
     dtype : numpy.dtype
         Native ``uint32`` storage for canonical prime-field coordinates.
     coefficient_shape : tuple[int, ...]
@@ -58,17 +59,19 @@ class FiniteField:
 
     Notes
     -----
-    The constructor chooses a deterministic polynomial basis. Use
-    :meth:`from_modulus` for an explicit presentation. Parents are cached by
-    their actual defining polynomial: isomorphic fields with different
-    presentations do not coerce implicitly. Pickles record that polynomial.
+    The constructor chooses a deterministic modulus, and
+    :meth:`from_modulus` accepts an explicit one. Fields are cached by
+    characteristic and modulus, so each presentation is one object, and
+    pickles store the modulus. Isomorphic fields with different moduli are
+    different parents, and their elements never convert implicitly.
 
-    Scalars and arrays are ``Element`` and ``ElementArray`` objects, as for
-    algebras. Integers embed in the prime subfield and reduce before storage
-    conversion; floating-point coefficients are rejected. For extensions,
-    pass all ``deg`` polynomial coordinates explicitly when constructing a
-    non-prime-subfield value. ``quadratic_norm()`` on a scalar c is c*c;
-    it is not the relative field norm from this field to its prime subfield.
+    Calling the field constructs a scalar, an ``Element`` whose parent is
+    the field, and :meth:`array` and :meth:`asarray` construct
+    ``ElementArray`` objects of scalars. An integer is reduced modulo
+    ``char`` and embeds in the prime subfield, while floats are rejected;
+    any other scalar of an extension is given by its ``deg`` polynomial
+    coordinates. ``quadratic_norm()`` of a scalar ``c`` is ``c*c``, not the
+    norm from this field to its prime subfield.
 
     Examples
     --------
@@ -90,7 +93,7 @@ class FiniteField:
     _defaults: dict[tuple[int, int], FiniteField] = {}
 
     def __new__(cls, *, char: Any, deg: Any = 1) -> FiniteField:
-        """Validate selectors and retrieve the cached polynomial presentation."""
+        """Validate selectors and return the cached default field."""
 
         if cls is not FiniteField:
             raise TypeError("FiniteField cannot be subclassed")
@@ -112,7 +115,7 @@ class FiniteField:
         raise TypeError("FiniteField cannot be subclassed")
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Reject mutation of a field shared by scalars and containing algebras."""
+        """Reject mutation of a field that scalars and algebras share."""
 
         raise AttributeError("FiniteField objects are immutable")
 
@@ -123,18 +126,17 @@ class FiniteField:
 
     @classmethod
     def from_modulus(cls, *, char: Any, modulus: Any) -> FiniteField:
-        """Validate an explicit polynomial presentation, constant term first.
+        """Return the field defined by an explicit modulus, constant term first.
 
-        ``modulus`` is an ordered integer sequence of length ``deg+1``;
-        entries reduce modulo ``char`` and the leading coefficient must be
-        one. The characteristic and derived degree have the same bounds as
-        the default constructor. Reducibility raises ``ValueError``.
-
-        The returned cached parent records the actual polynomial, even when
-        it also equals the automatically selected presentation. No implicit
-        isomorphism is installed between different extension presentations.
-        Degree-one monic moduli all select the canonical prime parent with
-        modulus (0, 1), since its scalar coordinates do not depend on the root.
+        ``modulus`` is an ordered integer sequence of ``deg + 1``
+        coefficients, which are reduced modulo ``char``, and its leading
+        coefficient must be one. ``char`` and ``deg`` have the bounds of the
+        default constructor, and a reducible modulus raises ``ValueError``.
+        The result is the cached field of that modulus, which is
+        ``FiniteField(char=char, deg=deg)`` itself when the default
+        constructor chooses the same modulus. Every monic linear modulus
+        gives the prime field ``FiniteField(char=char)``, since coordinates
+        over a prime field do not depend on the modulus.
         """
 
         p = _integer(char, "char")
@@ -148,8 +150,6 @@ class FiniteField:
         if len(mod) == 2:
             if mod[1] != 1:
                 raise ValueError("modulus must be monic")
-            # Linear moduli do not change degree-one coordinates or arithmetic,
-            # so every such presentation maps to the one canonical prime parent
             return cls(char=p)
         return _make_field(p, len(mod) - 1, mod)
 
@@ -184,16 +184,16 @@ class FiniteField:
         return self
 
     def __repr__(self) -> str:
-        """Show the selectors or explicit polynomial needed to recreate this parent."""
+        """Show the constructor call that recreates this field."""
 
-        # Default status depends on the polynomial rather than construction history,
-        # so the cached default resolves lazily and pickles keep the polynomial
+        # A field made by from_modulus with the default modulus is the
+        # default field itself and prints as the constructor call
         if self is FiniteField(char=self.char, deg=self.deg):
             return f"FiniteField(char={self.char}, deg={self.deg})"
         return f"FiniteField.from_modulus(char={self.char}, modulus={self.modulus!r})"
 
     def __reduce__(self) -> Any:
-        """Serialize the actual polynomial rather than rerunning default selection."""
+        """Pickle the modulus itself rather than rerun default selection."""
 
         return (_restore_field, (self.char, self.modulus))
 
@@ -226,10 +226,11 @@ class FiniteField:
         """Construct a field array under the requested copy policy.
 
         ``copy=None`` shares compatible native canonical storage, ``True``
-        always copies, and ``False`` requires sharing or raises ``ValueError``.
-        Extension polynomial axes stay contiguous; only leading batch axes
-        may be broadcast or strided. Shared mutable storage is checked again
-        for canonical residues before native arithmetic.
+        always copies, and ``False`` requires sharing or raises
+        ``ValueError``. Only leading batch axes may be broadcast or strided,
+        and the polynomial axis of an extension stays contiguous. Arithmetic
+        on shared storage raises ``ValueError`` if the storage no longer
+        holds canonical residues.
         """
 
         return _domains.array(self, values, copy=copy)
@@ -238,20 +239,21 @@ class FiniteField:
         """Multiply field scalars or broadcast field arrays.
 
         Return an ``Element`` for scalar operands, otherwise an
-        ``ElementArray``. ``out`` follows the algebra multiplication contract:
-        exact broadcast shape, native writable contiguous storage, and no
-        overlap with inputs. A supplied ``ElementArray`` is itself returned.
+        ``ElementArray``. ``out`` must have the exact broadcast shape and
+        writable, native, C-contiguous storage that overlaps no input, and a
+        supplied ``ElementArray`` is itself returned.
         """
 
         return _domains.multiply(self, x, y, out=out)
 
 
 def _make_field(p: int, d: int, mod: tuple[int, ...] | None) -> FiniteField:
-    """Publish one immutable parent per validated polynomial presentation.
+    """Return the one field object for a characteristic and modulus.
 
-    Native setup chooses or checks the polynomial before cache lookup. The
-    field-scalar context copies that state, so every product can use its own
-    scratch without changing the shared parent.
+    Fields are cached by characteristic and modulus, so parents can be
+    compared by identity. With ``mod`` None the native code chooses the
+    default modulus first; an explicit modulus is looked up before the
+    native code validates it, so only a new presentation is validated.
     """
 
     if mod is not None and (p, mod) in FiniteField._cache:

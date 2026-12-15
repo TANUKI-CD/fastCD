@@ -140,7 +140,7 @@ int main(void) {
 The program prints
 
 ```text
-conjugate: Invalid Cayley--Dickson dimension
+conjugate: Invalid Cayley-Dickson dimension
 reciprocal: Element has zero Euclidean norm
 ```
 

@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Sixty-four canonical F_3 byte lanes, using AVX-512BW (no VBMI)."""
+"""Generate the F_3 and F_9 backend, with residues modulo 3 in byte lanes.
+
+Each of the 64 byte lanes of an AVX-512BW vector holds one canonical
+residue, and byte shuffles of small tables do the arithmetic, so the code
+needs no AVX-512VBMI.
+"""
 
 import subprocess
 

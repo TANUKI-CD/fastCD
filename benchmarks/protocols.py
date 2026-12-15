@@ -1,5 +1,11 @@
-"""Run the finite-field, FLINT and fused-sum protocols, alone or, for the first
-two, with the real-coefficient run."""
+"""Run the domains, flint, sums, and all protocols of benchmark.py --protocol.
+
+Each protocol runs its own script, domains.py, flint.py, or sums.py, in a
+subprocess, after every runner and output path has been checked. The protocol
+all runs benchmark.py itself and then domains.py and flint.py, each writing
+its own report, and finally writes an index in JSON and Markdown that links
+the reports.
+"""
 
 from __future__ import annotations
 
@@ -21,7 +27,11 @@ except ImportError:
 
 
 def commands(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
-    """Keep all outputs distinct, and make omitted sibling runners explicit."""
+    """Build the command line of the script of each selected protocol.
+
+    Under all, each script gets its own output path, and a runner that is not
+    given is taken from the directory of --runner.
+    """
     directory = Path(__file__).resolve().parent
     selected = (
         ("real", "domains", "flint") if args.protocol == "all" else (args.protocol,)
@@ -163,7 +173,7 @@ def commands(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
 
 
 def preflight(args: argparse.Namespace, selected: list[tuple[str, list[str]]]) -> None:
-    """Check every runner/dependency/output before an all run spends time timing."""
+    """Check every runner, build, and output before any timing starts."""
     if args.protocol == "all":
         for path in (
             args.output,
@@ -257,7 +267,7 @@ def run(args: argparse.Namespace) -> int:
             "",
             "Each protocol has its own JSON observations and Markdown report.",
             "",
-            "The real protocol preserves the real direct/Cariow–Cariowa/quasilinear "
+            "The real protocol preserves the real direct/Cariow-Cariowa/quasilinear "
             "experiment. Domains compares direct and quasilinear over complex and "
             "finite fields. FLINT (Fast Library for Number Theory) supplies the "
             "independent coefficient arithmetic used in the optional scalar and "

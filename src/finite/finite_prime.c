@@ -1,5 +1,7 @@
-/* Portable register-value arithmetic for prime fields, with no representation
- * conversion. Extension fields use the degree-specialized buffer schedule. */
+/* The register-value schedule of finite_value.h on canonical prime residues,
+ * with no encoding, for the prime fields that no packed backend serves.
+ * Extension fields that no backend serves use the buffer schedule of
+ * schedule_impl.h instead. */
 #include "finite_backend.h"
 #include "field_internal.h"
 // Value types and operations for the shared register-value schedule

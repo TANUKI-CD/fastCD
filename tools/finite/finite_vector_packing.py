@@ -1,4 +1,10 @@
-"""Explicit SIMD transforms and sign-lane interleaving for CD descendants."""
+"""Vectorize the node loops that form the children's input planes.
+
+optimize_nodes() rewrites the scalar loop of each node{batch} that forms the
+input planes of the two children, u + iota s and u - iota s and likewise for
+v and t, into vector additions and subtractions whose results are interleaved
+so that the two children occupy adjacent groups of batch lanes.
+"""
 
 
 def optimize_nodes(text, name, lanes, bits, prefix, scalar_bits):

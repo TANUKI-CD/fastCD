@@ -9,15 +9,15 @@ from typing import Any
 
 import numpy as np
 
-# Messages shared verbatim with the C extension (python/src/pyfastcd/_core.c),
-# so both layers report identical conditions identically
+# Error messages that must match the C side: the PYFASTCD_*_MESSAGE macros in
+# _core.c and, for INVALID_COUNT_MESSAGE, the library's status string
 DIFFERENT_ALGEBRA_MESSAGE = "operands belong to different algebras"
 COMPLEX_SCALAR_MESSAGE = "complex scalars are not supported"
 INVALID_COUNT_MESSAGE = "Invalid element count"
 MODULAR_POWER_MESSAGE = (
-    "modular exponentiation is not defined for Cayley--Dickson elements"
+    "modular exponentiation is not defined for Cayley-Dickson elements"
 )
-INTEGER_EXPONENT_MESSAGE = "Cayley--Dickson powers require an integer exponent"
+INTEGER_EXPONENT_MESSAGE = "Cayley-Dickson powers require an integer exponent"
 
 _MAX_ELEMENT_DIMENSION = sys.maxsize // struct.calcsize("d")
 

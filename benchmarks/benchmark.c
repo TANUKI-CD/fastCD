@@ -25,14 +25,18 @@
 #endif
 
 /*
- * fastCD multiplication benchmark runner. Each invocation times one algorithm
- * at one dimension over one corpus and prints a single JSON document.
+ * Benchmark runner for real-coefficient multiplication. Each invocation times
+ * one algorithm in one mode at one dimension over one corpus of operand pairs
+ * and prints one JSON document, and benchmarks/benchmark.py runs it once for
+ * every observation and aggregates the documents.
  *
- * Corpus I/O, allocation, warmup, calibration and verification are outside
- * the recorded timing. Each observation times whole passes over the corpus,
- * either as one validated batch call (mode batch) or as one validated
- * single-product call per pair (mode single). benchmarks/benchmark.py drives
- * this program and aggregates its output.
+ * An observation times whole passes over the corpus: one batch call per pass
+ * in mode batch, and one single-product call per pair in mode single. Corpus
+ * input, allocation, warmup, calibration of the pass count, and verification
+ * against the recursive oracle of reference_cd.h lie outside the
+ * observations. Because benchmark.py starts a new process for every
+ * observation, this runner, unlike the other runners, needs no stack offsets
+ * (see stack_offset.h).
  */
 
 typedef struct BenchmarkConfig {

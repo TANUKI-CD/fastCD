@@ -23,14 +23,13 @@
 #define FS_LANES(v, d) _mm512_storeu_pd(d, v)
 #define FS_TRANSPOSE 1
 
-// Load coordinates c..c+3 of the records p and q into one register
+// Load four doubles at p and four at q into the halves of one register
 static inline __m512d avx512_pair(const double* p, const double* q) {
     return _mm512_insertf64x4(_mm512_castpd256_pd512(_mm256_loadu_pd(p)),
             _mm256_loadu_pd(q), 1);
 }
 
-/* Transpose coordinates c..c+3 of eight records, stride apart: o[k] receives
- * coordinate c + k with record l in lane l. */
+// Transpose coordinates c..c+3 of eight elements, stride apart, into o[0..3]
 static inline void avx512_transpose(__m512d* o, const double* r, size_t stride,
         size_t c) {
     const __m512d a = avx512_pair(r + c, r + 2 * stride + c);
