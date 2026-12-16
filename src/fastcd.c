@@ -16,7 +16,7 @@
 #include "fused_sum.h"
 #include "simd.h"
 
-#define FASTCD_VERSION "1.5.1"
+#define FASTCD_VERSION "1.6.0"
 
 /* ---------- Definitions of private structs ---------- */
 
