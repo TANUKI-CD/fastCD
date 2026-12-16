@@ -2,7 +2,7 @@
 #include <string.h>
 
 #include "fastcd_internal.h"
-#include "pair.h"
+#include "simd.h"
 #include "generated/cariow_cariowa_masks.h"
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -36,16 +36,18 @@
  * generated bit masks and adding the terms of S_k in interleaved chains
  * rather than one, so FASTCD_CC_LEAF can change the last bits of a result.
  *
- * In builds with the two-lane SIMD type, batches of two or more products at
- * dimensions 16 through FASTCD_PAIR_MAX_DIMENSION evaluate two products at a
- * time, one per lane, with the same arithmetic in each lane as a single
- * product. Single products run a scalar kernel, because the corrections of
- * adjacent outputs use different subsets of the terms and cannot share
- * lanes. The optional build FASTCD_CC_DOUBLING=1 instead evaluates
- * dimensions 16 through 64, single products included, by one doubling step
- * whose four half-dimensional products run two per lane (cc_doubling_mul);
- * it is a different arithmetic schedule from the method above and is off by
- * default.
+ * In builds with SIMD kernels, batches of two or more products from
+ * dimension 16 put a different product in each lane of the kernels of
+ * cariow_cariowa_simd.h, with the same arithmetic in each lane as a single
+ * product. They run with as many lanes as the packing storage of
+ * fastcd_simd_batch holds, which is 2 at dimension 512 and none at 1024,
+ * where the batch is scalar. Single products run a scalar kernel, because
+ * the corrections of adjacent outputs use different subsets of the terms
+ * and cannot share lanes. The optional build FASTCD_CC_DOUBLING=1 instead
+ * evaluates dimensions 16 through 64, single products included, by one
+ * doubling step whose four half-dimensional products run two per lane
+ * (cc_doubling_mul); it is a different arithmetic schedule from the method
+ * above and is off by default.
  */
 
 #if FASTCD_CC_LEAF != 8 && FASTCD_CC_LEAF != 16 && FASTCD_CC_LEAF != 32 \
@@ -55,7 +57,7 @@
 #ifndef FASTCD_CC_DOUBLING
 #define FASTCD_CC_DOUBLING 0
 #endif
-#if FASTCD_CC_DOUBLING && !FASTCD_HAVE_PAIR
+#if FASTCD_CC_DOUBLING && !FASTCD_HAVE_SIMD
 #error "FASTCD_CC_DOUBLING requires the two-lane SIMD type"
 #endif
 #if FASTCD_CC_DOUBLING
@@ -70,23 +72,8 @@ static FASTCD_NOINLINE void cc_table_batch(double* restrict out,
         size_t y_stride, size_t count, size_t dimension,
         double* restrict workspace);
 
-// Expand one row word into the positions of its set bits without branches
-static inline size_t cc_expand_word(uint64_t bits, uint8_t* positions) {
-    size_t count = 0;
-
-    /* For each byte, copy all eight table entries and advance by the byte's
-     * population count, so that the next byte overwrites the unused ones. */
-    for (size_t b = 0; b < 8; b++) {
-        uint8_t byte = (uint8_t)(bits >> (8 * b));
-
-        memcpy(positions + count, fastcd_cc_byte_positions[b][byte], 8);
-        count += fastcd_cc_byte_popcount[byte];
-    }
-    return count;
-}
-
 // Return the sign-correction table of a dimension from 16 through 1024
-static const uint64_t* cc_mask_table(size_t dimension) {
+const uint64_t* fastcd_cc_mask_table(size_t dimension) {
     // Row k encodes M_k, with basis signs evaluated by the generator
     switch (dimension) {
         case 16: return &fastcd_cc_mask_16[0][0];
@@ -109,12 +96,14 @@ static const uint64_t* cc_mask_table(size_t dimension) {
 #undef FASTCD_ZERO
 #undef FASTCD_REAL
 
-#if FASTCD_HAVE_PAIR
+#if FASTCD_CC_DOUBLING
+// Two doubles, one per lane, for the two products of a doubling step
+typedef double FastCDPair __attribute__((vector_size(16)));
+
 #define FASTCD_REAL FastCDPair
 #define FASTCD_ZERO ((FastCDPair){0.0, 0.0})
 #define FASTCD_NAME(name) fastcd_pair_##name
 #include "generated/cariow_cariowa_kernels.h"
-#include "cariow_cariowa_impl.h"
 #undef FASTCD_NAME
 #undef FASTCD_ZERO
 #undef FASTCD_REAL
@@ -150,25 +139,16 @@ void fastcd_cc_mul(double* restrict out, const double* x, const double* y,
     }
 }
 
-#if FASTCD_HAVE_PAIR
+#if FASTCD_CC_DOUBLING
 // Evaluate two independent products in the lanes of the generated SIMD kernel
 static void cc_pair_mul(FastCDPair* restrict out, const FastCDPair* x,
-        const FastCDPair* y, size_t dimension, FastCDPair* restrict workspace) {
-    (void)workspace;
+        const FastCDPair* y, size_t dimension) {
     switch (dimension) {
         case 8: fastcd_pair_cc_mul_8(out, x, y); return;
         case 16: fastcd_pair_cc_mul_16(out, x, y); return;
         case 32: fastcd_pair_cc_mul_32(out, x, y); return;
-        case 64: fastcd_pair_cc_mul_64(out, x, y); return;
         default: return;
     }
-}
-
-// Evaluate two independent table-driven products in the SIMD lanes
-static void cc_pair_table_mul(FastCDPair* restrict out, const FastCDPair* x,
-        const FastCDPair* y, size_t dimension, FastCDPair* restrict workspace) {
-    fastcd_pair_cc_table_mul(out, x, y, dimension, cc_mask_table(dimension),
-            workspace);
 }
 #endif
 
@@ -180,7 +160,7 @@ static void cc_pair_table_mul(FastCDPair* restrict out, const FastCDPair* x,
 static FASTCD_NOINLINE void cc_table_single(double* restrict out,
         const double* x, const double* y, size_t dimension,
         double* restrict workspace) {
-    fastcd_cc_table_mul(out, x, y, dimension, cc_mask_table(dimension),
+    fastcd_cc_table_mul(out, x, y, dimension, fastcd_cc_mask_table(dimension),
             workspace);
 }
 
@@ -189,20 +169,8 @@ static FASTCD_NOINLINE void cc_table_batch(double* restrict out,
         size_t out_stride, const double* x, size_t x_stride, const double* y,
         size_t y_stride, size_t count, size_t dimension,
         double* restrict workspace) {
-    const uint64_t* masks = cc_mask_table(dimension);
+    const uint64_t* masks = fastcd_cc_mask_table(dimension);
 
-#if FASTCD_HAVE_PAIR
-    if (count >= 2 && dimension <= FASTCD_PAIR_MAX_DIMENSION) {
-        size_t paired = fastcd_pair_batch(out, out_stride, x, x_stride, y,
-                y_stride, count, dimension, cc_pair_table_mul);
-
-        if (paired == count) return;
-        out += paired * out_stride;
-        x += paired * x_stride;
-        y += paired * y_stride;
-        count -= paired;
-    }
-#endif
     for (size_t i = 0; i < count; i++) {
         fastcd_cc_table_mul(out + i * out_stride, x + i * x_stride,
                 y + i * y_stride, dimension, masks, workspace);
@@ -246,8 +214,8 @@ static void cc_doubling_mul(double* restrict out, const double* x,
         right_second[i] = (FastCDPair){b[i], -c[i]};
     }
     // Evaluate the four half-dimensional products in two paired calls
-    cc_pair_mul(first, left_first, right_first, half, NULL);
-    cc_pair_mul(second, left_second, right_second, half, NULL);
+    cc_pair_mul(first, left_first, right_first, half);
+    cc_pair_mul(second, left_second, right_second, half);
     // Return (ac - conjugate(d) b, da + b conjugate(c))
     for (size_t i = 0; i < half; i++) {
         out[i] = first[i][0] - second[i][0];
@@ -256,40 +224,19 @@ static void cc_doubling_mul(double* restrict out, const double* x,
 }
 #endif
 
-// Evaluate a validated strided batch of Cariow-Cariowa products
-void fastcd_cc_mul_batch(double* restrict out, size_t out_stride,
+// Evaluate a validated batch with the scalar kernels, out of line in SIMD
+// builds so the loop's register allocation stays independent of SIMD dispatch
+#if FASTCD_HAVE_SIMD
+__attribute__((noinline))
+#endif
+static void cc_scalar_batch(double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,
         size_t count, size_t dimension, double* restrict workspace) {
-#if FASTCD_CC_DOUBLING
-    // Each product follows the single-product schedule, so batches match it
-    if (dimension >= 16 && dimension <= 64) {
-        for (size_t i = 0; i < count; i++) {
-            cc_doubling_mul(out + i * out_stride, x + i * x_stride,
-                    y + i * y_stride, dimension);
-        }
-        return;
-    }
-#endif
     if (dimension > FASTCD_CC_LEAF) {
         cc_table_batch(out, out_stride, x, x_stride, y, y_stride, count,
                 dimension, workspace);
         return;
     }
-    (void)workspace;
-#if FASTCD_HAVE_PAIR
-#define FASTCD_CC_PAIR_BATCH(n) \
-    if (count >= 2) { \
-        size_t paired = fastcd_pair_batch(out, out_stride, x, x_stride, y, \
-                y_stride, count, n, cc_pair_mul); \
-        if (paired == count) return; \
-        out += paired * out_stride; \
-        x += paired * x_stride; \
-        y += paired * y_stride; \
-        count = 1; \
-    }
-#else
-#define FASTCD_CC_PAIR_BATCH(n)
-#endif
 #define FASTCD_CC_BATCH(kernel) \
     for (size_t i = 0; i < count; i++) { \
         kernel(out + i * out_stride, x + i * x_stride, y + i * y_stride); \
@@ -300,17 +247,37 @@ void fastcd_cc_mul_batch(double* restrict out, size_t out_stride,
         case 2: FASTCD_CC_BATCH(fastcd_cc_mul_2);
         case 4: FASTCD_CC_BATCH(fastcd_cc_mul_4);
         case 8: FASTCD_CC_BATCH(fastcd_cc_mul_8);
-        case 16:
-            FASTCD_CC_PAIR_BATCH(16);
-            FASTCD_CC_BATCH(fastcd_cc_mul_16);
-        case 32:
-            FASTCD_CC_PAIR_BATCH(32);
-            FASTCD_CC_BATCH(fastcd_cc_mul_32);
-        case 64:
-            FASTCD_CC_PAIR_BATCH(64);
-            FASTCD_CC_BATCH(fastcd_cc_mul_64);
+        case 16: FASTCD_CC_BATCH(fastcd_cc_mul_16);
+        case 32: FASTCD_CC_BATCH(fastcd_cc_mul_32);
+        case 64: FASTCD_CC_BATCH(fastcd_cc_mul_64);
         default: return;
     }
 #undef FASTCD_CC_BATCH
-#undef FASTCD_CC_PAIR_BATCH
+}
+
+/* Outside the optional doubling build, the SIMD kernels take the leading
+ * products in whole groups, one product per lane, and cc_scalar_batch
+ * evaluates whatever they leave. */
+// Evaluate a validated strided batch of Cariow-Cariowa products
+void fastcd_cc_mul_batch(double* restrict out, size_t out_stride,
+        const double* x, size_t x_stride, const double* y, size_t y_stride,
+        size_t count, size_t dimension, double* restrict workspace) {
+    size_t done;
+
+#if FASTCD_CC_DOUBLING
+    // Each product follows the single-product schedule, so batches match it
+    if (dimension >= 16 && dimension <= 64) {
+        for (size_t i = 0; i < count; i++) {
+            cc_doubling_mul(out + i * out_stride, x + i * x_stride,
+                    y + i * y_stride, dimension);
+        }
+        return;
+    }
+#endif
+    done = fastcd_simd_batch(FASTCD_SIMD_CC_BATCH, out, out_stride, x, x_stride,
+            y, y_stride, count, dimension, workspace);
+    if (done == count) return;
+    cc_scalar_batch(out + done * out_stride, out_stride, x + done * x_stride,
+            x_stride, y + done * y_stride, y_stride, count - done, dimension,
+            workspace);
 }

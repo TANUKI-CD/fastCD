@@ -346,9 +346,22 @@ static int validation(void) {
     return 1;
 }
 
+#if defined(FASTCD_TEST_SIMD_LIMIT)
+// Use kernels with at most lanes lanes from now on (src/simd.h)
+void fastcd_simd_set_limit(size_t lanes);
+#endif
+
+/* In a static build, an argument is the largest lane count of the SIMD
+ * kernels to use for the products over C, and 1 selects the scalar code. */
 // Cover every extension degree and representative dimensions and primes
-int main(void) {
+int main(int argc, char** argv) {
     const uint32_t primes[] = {3, 5, 13, 65521, 2147483647};
+#if defined(FASTCD_TEST_SIMD_LIMIT)
+    if (argc > 1) fastcd_simd_set_limit((size_t)strtoul(argv[1], NULL, 10));
+#else
+    (void)argc;
+    (void)argv;
+#endif
     for (size_t i = 0; i < sizeof(primes) / sizeof(primes[0]); i++)
         for (uint32_t d = 1; d <= 12; d++)
             if (!finite_case(primes[i], d, 6)) return EXIT_FAILURE;

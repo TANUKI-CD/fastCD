@@ -649,9 +649,9 @@ static void test_algorithm_selection(void) {
                 dimension);
         {
             /* These tables restate the rules of "Algorithm selection" in
-             * docs/c-api.md for N = 1 through 16. Builds without the
-             * two-lane SIMD kernels use the single-product rule for batches,
-             * and such a build is recognized by its batch choice at N = 16. */
+             * docs/c-api.md for N = 1 through 16. Builds without SIMD
+             * kernels use the single-product rule for batches, and such a
+             * build is recognized by its batch choice at N = 16. */
             static const FastCDAlgorithm documented_single[] = {
                 FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_QUASILINEAR,
                 FASTCD_ALGORITHM_DIRECT, FASTCD_ALGORITHM_DIRECT,
@@ -3744,10 +3744,25 @@ static void test_reference_oracle(void) {
     }
 }
 
+#if defined(FASTCD_TEST_SIMD_LIMIT)
+// Use kernels with at most lanes lanes from now on (src/simd.h)
+void fastcd_simd_set_limit(size_t lanes);
+#endif
+
+/* In a static build, an argument is the largest lane count of the SIMD
+ * kernels to use, and 1 selects the scalar code, so that the suite can run
+ * once for every lane count on one processor. */
 // Run the complete fastCD test suite
-int main(void) {
+int main(int argc, char** argv) {
     clock_t start = clock();
     double elapsed;
+
+#if defined(FASTCD_TEST_SIMD_LIMIT)
+    if (argc > 1) fastcd_simd_set_limit((size_t)strtoul(argv[1], NULL, 10));
+#else
+    (void)argc;
+    (void)argv;
+#endif
 
     printf("fastCD automated test suite (library %s)\n",
             fastcd_version_string());

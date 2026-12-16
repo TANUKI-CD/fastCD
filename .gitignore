@@ -41,10 +41,10 @@ htmlcov/
 *.swp
 *~
 
-# Benchmark corpora and results
+# Benchmark corpora
 /benchmark-corpora/
 
-# Stability studies: raw results, corpora and logs stay on the machine that ran them.
+# Raw stability results, corpora, and logs stay on the measuring machine
 benchmark-results/stability-*/raw/
 
 .work*

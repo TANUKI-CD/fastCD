@@ -13,9 +13,17 @@
  * adds the other terms of xy in complex arithmetic. The one-call root of the
  * real product needs real halves, so it does not apply, and the kernel makes
  * both recursive calls at every level.
+ *
+ * This file holds the scalar code, which every build has. In builds with
+ * SIMD kernels, a quasilinear product from dimension FASTCD_SIMD_C128_MIN
+ * and the batches of dimensions FASTCD_SIMD_BATCH_MIN through
+ * FASTCD_SIMD_C128_BATCH_MAX run the kernels of complex_simd.h, which
+ * perform the operations of product() in each lane and so return its
+ * result. Direct products are scalar in every build.
  */
 #include "fastcd/complex.h"
 #include "finite_backend.h"
+#include "simd.h"
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -188,6 +196,16 @@ static void product(
         direct(out, x, y, n, (C*)work);
         return;
     }
+    // The SIMD kernel takes the coefficients as pairs of doubles
+    if (n >= FASTCD_SIMD_C128_MIN) {
+        FastCDSimdProduct* kernel = fastcd_simd_product(FASTCD_SIMD_C128_MUL, n);
+
+        if (kernel != NULL) {
+            kernel((double*)(void*)out, (const double*)(const void*)x,
+                    (const double*)(const void*)y, n, work);
+            return;
+        }
+    }
     /* The workspace holds x and y split into planes of real and imaginary
      * parts, then two result planes and the scratch of c128_complex_cross.
      * The kernel never reads coordinate 0 of its inputs, so it computes
@@ -227,18 +245,23 @@ FastCDStatus fastcd_workspace_size_c128(size_t n, FastCDOperation op, size_t* le
     if (!fastcd_valid_dimension(n)) return FASTCD_INVALID_DIMENSION;
     if (op < FASTCD_OP_MULTIPLY || op > FASTCD_OP_RIGHT_OPERATOR_COMMUTATOR)
         return FASTCD_UNSUPPORTED_ALGORITHM;
-    if (n > (SIZE_MAX / sizeof(double) - 64) / 14) return FASTCD_SIZE_OVERFLOW;
-    /* The quasilinear product uses six planes of N doubles and less than 4N
-     * doubles of recursion scratch, and the direct product less than 4N, so
-     * 10N doubles cover either. The composites also hold two intermediate
-     * elements, 4N more doubles. The 64 extra doubles are a margin that
-     * neither algorithm uses. */
+    if (n > (SIZE_MAX / sizeof(double) - 71) / 32) return FASTCD_SIZE_OVERFLOW;
+    /* The scalar quasilinear product uses six planes of N doubles and less
+     * than 4N doubles of recursion scratch, and the direct product less than
+     * 4N, so 10N doubles cover either, and the 64 extra doubles are a margin
+     * that neither uses. A build with SIMD kernels asks for the larger of
+     * that and the scratch of the single-product kernel, at most 28N + 7
+     * doubles, so that one length serves whichever code runs. The composites
+     * also hold two intermediate elements, 4N more doubles. */
     int composite = op == FASTCD_OP_ASSOCIATOR ||
             op == FASTCD_OP_LEFT_OPERATOR_COMMUTATOR ||
             op == FASTCD_OP_RIGHT_OPERATOR_COMMUTATOR;
+    size_t product_length = 10 * n + 64;
+    size_t simd_length = fastcd_simd_product_workspace(FASTCD_SIMD_C128_MUL, n);
+    if (simd_length > product_length) product_length = simd_length;
     *length = (op == FASTCD_OP_MULTIPLY || op == FASTCD_OP_IMAG_CROSS ||
                       op == FASTCD_OP_COMMUTATOR || composite)
-            ? (composite ? 14 : 10) * n + 64
+            ? product_length + (composite ? 4 * n : 0)
             : 0;
     return FASTCD_SUCCESS;
 }
@@ -441,7 +464,16 @@ FastCDStatus fastcd_mul_batch_c128(C* out, size_t os, const C* x, size_t xs, con
         if (x + i * xs != y + i * ys &&
                 overlap(x + i * xs, n * sizeof(C), y + i * ys, n * sizeof(C)))
             return FASTCD_OVERLAPPING_BUFFERS;
-    for (size_t i = 0; i < count; i++)
+    /* The SIMD kernels take the leading quasilinear products in whole
+     * groups, one product per lane, and product() evaluates the rest. */
+    size_t done = 0;
+    if (alg == FASTCD_ALGORITHM_QUASILINEAR ||
+            (alg == FASTCD_ALGORITHM_AUTO &&
+                    fastcd_domain_auto_algorithm(n) == FASTCD_ALGORITHM_QUASILINEAR))
+        done = fastcd_simd_batch(FASTCD_SIMD_C128_BATCH, (double*)(void*)out, os,
+                (const double*)(const void*)x, xs, (const double*)(const void*)y,
+                ys, count, n, w->data);
+    for (size_t i = done; i < count; i++)
         product(out + i * os, x + i * xs, y + i * ys, n, alg, w->data);
     return FASTCD_SUCCESS;
 }

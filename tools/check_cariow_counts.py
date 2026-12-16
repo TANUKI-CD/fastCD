@@ -66,12 +66,6 @@ static Number operator*(Number a, Number b) {
 }
 
 
-static size_t cc_expand_word(uint64_t bits, uint8_t* positions) {
-    size_t count = 0;
-    for (unsigned b = 0; b < 64; b++)
-        if ((bits >> b) & 1) positions[count++] = (uint8_t)b;
-    return count;
-}
 #define restrict __restrict
 #define FASTCD_REAL Number
 #define FASTCD_ZERO Number(0.0)

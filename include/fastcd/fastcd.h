@@ -138,6 +138,23 @@ FASTCD_API const char* fastcd_status_string(FastCDStatus status);
 // Return the static lowercase name of a FastCDAlgorithm value
 FASTCD_API const char* fastcd_algorithm_string(FastCDAlgorithm algorithm);
 
+/*
+ * The SIMD kernels of real and complex multiplication carry several
+ * independent computations in the lanes of each instruction: 2 with SSE2 or
+ * AArch64 SIMD, 4 with AVX2, and 8 with AVX-512. A build that has them
+ * selects the widest that the processor runs, and every lane count returns
+ * the result of the scalar code, so the two functions below describe the
+ * speed of a product and never its value. They report 1 and "scalar" when
+ * the build has no SIMD kernels, and otherwise the lane count in use and one
+ * of "sse2", "neon", "avx2", and "avx512". The fused sums and the
+ * finite-field kernels select their instruction sets separately.
+ */
+// Return the lane count of the multiplication kernels in use
+FASTCD_API int fastcd_simd_lanes(void);
+
+// Return the static lowercase name of their instruction set
+FASTCD_API const char* fastcd_simd_name(void);
+
 /* ---------- Dimension utilities ---------- */
 
 // Check whether dimension is a nonzero power of two
@@ -156,8 +173,8 @@ FASTCD_API FastCDStatus fastcd_default_algorithm(size_t dimension,
         FastCDAlgorithm* algorithm);
 
 /* fastcd_mul_batch_f64 uses this choice for two or more products and the
- * single-product choice for one. The two can differ only in builds with the
- * two-lane SIMD kernels, and only through dimension 512. */
+ * single-product choice for one. The two can differ only in builds with SIMD
+ * kernels, and only below dimension 32. */
 // Write the algorithm that FASTCD_ALGORITHM_AUTO selects for a batch
 FASTCD_API FastCDStatus fastcd_default_batch_algorithm(size_t dimension,
         FastCDAlgorithm* algorithm);

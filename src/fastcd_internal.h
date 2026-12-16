@@ -3,8 +3,10 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "fastcd/fastcd.h"
+#include "simd.h"
 
 /*
  * Private kernel interfaces shared by the fastCD translation units. Every
@@ -43,6 +45,9 @@ void fastcd_quasilinear_cross(double* restrict out, const double* x,
 
 // Report whether a Cariow-Cariowa kernel exists for a valid dimension
 bool fastcd_cc_supported(size_t dimension);
+
+// Return the sign-correction table of a dimension from 16 through 1024
+const uint64_t* fastcd_cc_mask_table(size_t dimension);
 
 // Return the scratch length used by the Cariow-Cariowa product
 static inline size_t fastcd_cc_workspace(size_t dimension) {

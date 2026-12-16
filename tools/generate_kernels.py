@@ -8,8 +8,11 @@ writes five headers:
 - quasilinear_kernels.h: quasilinear products at dimensions 1 through 32,
   alternating products at 4 through 32, and the kernel C_k on coefficients
   a + iota b at 2 through 16, with the octonion leaf at 8, following the
-  recursion of src/quasilinear_impl.h, which uses them as its base cases;
-- direct_kernels.h: direct products at dimensions 1 through 32;
+  recursion of src/quasilinear_impl.h, which uses them as its base cases,
+  and the octonion leaf again in the adjacent layout of
+  src/quasilinear_simd.h;
+- direct_kernels.h: direct products at dimensions 1 through 32, with the
+  output coordinates advancing eight at a time;
 - cariow_cariowa_kernels.h: Cariow-Cariowa products at dimensions 1 through
   64;
 - cariow_cariowa_masks.h: the sign-correction tables of the table-driven
@@ -31,6 +34,7 @@ from functools import cache
 from pathlib import Path
 
 DIRECT_DIMS = (1, 2, 4, 8, 16, 32)
+DIRECT_OUTPUTS = 8
 CC_DIMS = (1, 2, 4, 8, 16, 32, 64)
 CC_MASK_DIMS = (16, 32, 64, 128, 256, 512, 1024)
 QL_MUL_DIMS = (1, 2, 4, 8, 16, 32)
@@ -51,6 +55,13 @@ QL_HEADER = """/*
  * Coordinate 0 of an input to an alternating product or to the kernel is
  * never read, so callers may pass arrays that hold other data there.
  *
+ * ql_adjacent_cross_8 is the octonion leaf with the same operations on the
+ * adjacent layout of src/quasilinear_simd.h, in which coordinate j of both
+ * operands is the four values operands[4j] to operands[4j + 3], the real and
+ * imaginary parts of x and then of y, and coordinate j of the result is
+ * out[2j] and out[2j + 1]. It is compiled only when the includer defines
+ * FASTCD_QL_ADJACENT_LEAF.
+ *
  * This header has no include guard, because a translation unit may include
  * it more than once, with FASTCD_REAL, FASTCD_ZERO, and FASTCD_NAME selecting
  * the coefficient type and the prefix of the function names each time.
@@ -63,7 +74,9 @@ DIRECT_HEADER = """/*
  * Straight-line direct products of dimension 1 through 32, the leaves of the
  * recursion in src/direct_impl.h. Each output coordinate k is the signed sum
  * of the products x_i y_(i xor k), with the basis signs fixed in the code,
- * added in one chain in increasing order of i.
+ * added in one chain in increasing order of i. The chains of eight output
+ * coordinates advance together, one term each in turn, which keeps eight
+ * independent sums in progress without changing the order of any of them.
  *
  * This header has no include guard, because a translation unit may include
  * it more than once, with FASTCD_REAL, FASTCD_ZERO, and FASTCD_NAME selecting
@@ -435,13 +448,18 @@ def reconstruct(e: Emitter, out: Ptr, x: Ptr, y: Ptr, dim: int) -> None:
 # Direct schedule: signed coordinate sum with hardcoded basis signs
 # ---------------------------------------------------------------------------
 def direct_mul(e: Emitter, out: Ptr, x: Ptr, y: Ptr, dim: int) -> None:
-    for k in range(dim):
-        acc = e.mul(rd(x, 0), rd(y, k))
+    # Advance the chains of DIRECT_OUTPUTS output coordinates together
+    for base in range(0, dim, DIRECT_OUTPUTS):
+        block = range(base, min(base + DIRECT_OUTPUTS, dim))
+        acc = {k: e.mul(rd(x, 0), rd(y, k)) for k in block}
         for i in range(1, dim):
-            j = i ^ k
-            term = e.mul(rd(x, i), rd(y, j))
-            acc = e.add(acc, term) if sign(dim, i, j) > 0 else e.sub(acc, term)
-        wr(out, k, acc)
+            for k in block:
+                j = i ^ k
+                term = e.mul(rd(x, i), rd(y, j))
+                acc[k] = (e.add(acc[k], term) if sign(dim, i, j) > 0
+                          else e.sub(acc[k], term))
+        for k in block:
+            wr(out, k, acc[k])
 
 
 # ---------------------------------------------------------------------------
@@ -576,6 +594,27 @@ def emit_ql_complex(k: int) -> list[str]:
                     ["x_real", "x_imag", "y_real", "y_imag"], e, [], outputs)
 
 
+def emit_ql_adjacent(k: int) -> list[str]:
+    e = Emitter()
+    xr: Ptr = ({i: f"operands[{4 * i}]" for i in range(k)}, 0)
+    xi: Ptr = ({i: f"operands[{4 * i + 1}]" for i in range(k)}, 0)
+    yr: Ptr = ({i: f"operands[{4 * i + 2}]" for i in range(k)}, 0)
+    yi: Ptr = ({i: f"operands[{4 * i + 3}]" for i in range(k)}, 0)
+    o_r: Ptr = ({}, 0)
+    o_i: Ptr = ({}, 0)
+    ws: Ptr = ({}, 0)
+    complex_cross(e, o_r, o_i, xr, xi, yr, yi, k, ws)
+    outputs = []
+    for i in range(k):
+        outputs.append(f"    out[{2 * i}] = {o_r[0][i]};")
+        outputs.append(f"    out[{2 * i + 1}] = {o_i[0][i]};")
+    comment = (f"// Compute the kernel C_{k.bit_length() - 1} of dimension {k} "
+               "on the adjacent layout")
+    return [comment] + assemble(f"static inline void fastcd_ql_adjacent_cross_{k}("
+                    "double* restrict out, const double* operands) {",
+                    ["operands"], e, [], outputs)
+
+
 def emit_direct(n: int) -> list[str]:
     e = Emitter()
     x, y = input_ptr("x", n), input_ptr("y", n)
@@ -615,7 +654,9 @@ MASK_HEADER = """/*
  * kernel looks up each of its eight bytes in two tables: for the byte value v
  * in byte b of a word, fastcd_cc_byte_positions[b][v] lists the positions
  * 8b + j of the set bits j of v, padded with zeros to eight entries, and
- * fastcd_cc_byte_popcount[v] is the number of set bits of v.
+ * fastcd_cc_byte_popcount[v] is the number of set bits of v. An includer
+ * that defines FASTCD_CC_BYTE_TABLES_ONLY receives the two byte tables
+ * without the masks.
  */
 #ifndef FASTCD_CARIOW_CARIOWA_MASKS_H
 #define FASTCD_CARIOW_CARIOWA_MASKS_H
@@ -818,6 +859,7 @@ def main() -> int:
         ql += emit_ql_cross(n) + [""]
     for n in QL_MUL_DIMS:
         ql += emit_ql_mul(n) + [""]
+    ql += ["#ifdef FASTCD_QL_ADJACENT_LEAF"] + emit_ql_adjacent(8) + ["#endif", ""]
     (directory / "quasilinear_kernels.h").write_text(
         "\n".join(parameterize(ql)).rstrip() + "\n")
 
@@ -834,9 +876,10 @@ def main() -> int:
         "\n".join(parameterize(cc)).rstrip() + "\n")
 
     masks = [MASK_HEADER] + emit_cc_byte_tables() + [""]
+    masks += ["#ifndef FASTCD_CC_BYTE_TABLES_ONLY"]
     for n in CC_MASK_DIMS:
         masks += emit_cc_masks(n) + [""]
-    masks.append("#endif")
+    masks += ["#endif", "", "#endif"]
     (directory / "cariow_cariowa_masks.h").write_text(
         "\n".join(masks).rstrip() + "\n")
     sums = [SUM_HEADER, "#include <stddef.h>", ""]

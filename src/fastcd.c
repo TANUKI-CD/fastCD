@@ -14,7 +14,7 @@
 #include "fastcd/fastcd.h"
 #include "fastcd_internal.h"
 #include "fused_sum.h"
-#include "pair.h"
+#include "simd.h"
 
 #define FASTCD_VERSION "1.5.1"
 
@@ -223,10 +223,12 @@ static bool valid_algorithm(FastCDAlgorithm algorithm) {
 /*
  * Algorithms selected by FASTCD_ALGORITHM_AUTO for dimension 2^level, the last
  * entry of each table applying to every larger dimension. Batches of two or
- * more products have their own table because, in builds with the two-lane
- * SIMD kernels, they rank the algorithms differently below dimension 32. Both
- * tables come from benchmarks/benchmark.py, in single and batch modes, and are
- * what to edit when a new run reorders the algorithms.
+ * more products have their own table because, in builds with SIMD kernels,
+ * they rank the algorithms differently below dimension 32. The tables do not
+ * depend on the lane count that a processor selects, so the same call runs
+ * the same algorithm, and returns the same result, wherever one build runs.
+ * Both tables come from benchmarks/benchmark.py, in single and batch modes,
+ * and are what to edit when a new run reorders the algorithms.
  */
 static const FastCDAlgorithm auto_single_by_level[] = {
     FASTCD_ALGORITHM_QUASILINEAR,   /* 1 */
@@ -237,6 +239,7 @@ static const FastCDAlgorithm auto_single_by_level[] = {
     FASTCD_ALGORITHM_QUASILINEAR    /* 32 and above */
 };
 
+#if FASTCD_HAVE_SIMD
 static const FastCDAlgorithm auto_batch_by_level[] = {
     FASTCD_ALGORITHM_QUASILINEAR,   /* 1 */
     FASTCD_ALGORITHM_QUASILINEAR,   /* 2 */
@@ -245,6 +248,7 @@ static const FastCDAlgorithm auto_batch_by_level[] = {
     FASTCD_ALGORITHM_CARIOW_CARIOWA,/* 16 */
     FASTCD_ALGORITHM_QUASILINEAR    /* 32 and above */
 };
+#endif
 
 // Look up a per-level table for a valid dimension
 static FastCDAlgorithm table_algorithm(const FastCDAlgorithm* table,
@@ -267,13 +271,14 @@ static FastCDAlgorithm default_algorithm_unchecked(size_t dimension) {
 
 // Return the algorithm that AUTO selects for a batch at a valid dimension
 static FastCDAlgorithm default_batch_algorithm_unchecked(size_t dimension) {
-    // Outside the pairing range of this build, batches use the single table
-    if (!FASTCD_HAVE_PAIR || dimension > FASTCD_PAIR_MAX_DIMENSION) {
-        return default_algorithm_unchecked(dimension);
-    }
+#if FASTCD_HAVE_SIMD
     return table_algorithm(auto_batch_by_level,
             sizeof(auto_batch_by_level) / sizeof(auto_batch_by_level[0]),
             dimension);
+#else
+    // Builds without SIMD kernels use the single table for batches
+    return default_algorithm_unchecked(dimension);
+#endif
 }
 
 // Return whether a resolved algorithm supports a valid dimension

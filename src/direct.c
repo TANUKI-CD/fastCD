@@ -1,5 +1,5 @@
 #include "fastcd_internal.h"
-#include "pair.h"
+#include "simd.h"
 
 /*
  * Direct multiplication of real elements, single and in batches, and its
@@ -7,11 +7,13 @@
  * straight-line leaves, and larger ones the recursion of direct_impl.h, in
  * which a level of dimension K uses K scratch coefficients. Because the
  * leaves add the terms of each coordinate in one chain rather than by the
- * recursion, FASTCD_DIRECT_LEAF can change the last bits of a result. In
- * builds with the two-lane SIMD type, batches of two or more products at
- * dimensions 64 through FASTCD_PAIR_MAX_DIMENSION evaluate two products at a
- * time, one per lane, with the same arithmetic in each lane as a single
- * product.
+ * recursion, FASTCD_DIRECT_LEAF can change the last bits of a result.
+ *
+ * This file holds the scalar code, which every build has. In builds with
+ * SIMD kernels, batches of two or more products from dimension
+ * FASTCD_SIMD_BATCH_MIN, or FASTCD_SIMD_DIRECT_PAIR_MIN where the kernels
+ * have 2 lanes, put a different product in each lane of the kernels of
+ * direct_simd.h, with the same arithmetic in each lane as a single product.
  */
 
 #ifndef FASTCD_DIRECT_LEAF
@@ -30,43 +32,15 @@
 #undef FASTCD_ZERO
 #undef FASTCD_REAL
 
-#if FASTCD_HAVE_PAIR
-#define FASTCD_REAL FastCDPair
-#define FASTCD_ZERO ((FastCDPair){0.0, 0.0})
-#define FASTCD_NAME(name) fastcd_pair_##name
-#include "generated/direct_kernels.h"
-#include "direct_impl.h"
-#undef FASTCD_NAME
-#undef FASTCD_ZERO
-#undef FASTCD_REAL
-#endif
-
 // Evaluate one direct product after validation
 void fastcd_direct_mul(double* restrict out, const double* x, const double* y,
         size_t dimension, double* restrict workspace) {
     fastcd_direct_recursive(out, x, y, dimension, workspace);
 }
 
-#if FASTCD_HAVE_PAIR
-// Multiply a batch two products at a time, out of line so that its 40 KiB
-// of packing storage stays out of the frame of fastcd_direct_mul_batch
-static __attribute__((noinline)) void direct_pair_batch(
-        double* restrict out, size_t out_stride,
-        const double* x, size_t x_stride, const double* y, size_t y_stride,
-        size_t count, size_t dimension, double* restrict workspace) {
-    size_t paired = fastcd_pair_batch(out, out_stride, x, x_stride, y,
-            y_stride, count, dimension, fastcd_pair_direct_recursive);
-
-    if (paired != count) {
-        fastcd_direct_mul(out + paired * out_stride, x + paired * x_stride,
-                y + paired * y_stride, dimension, workspace);
-    }
-}
-#endif
-
 // Multiply a validated batch with the scalar kernels, out of line in SIMD
 // builds so the loop's register allocation stays independent of SIMD dispatch
-#if FASTCD_HAVE_PAIR
+#if FASTCD_HAVE_SIMD
 __attribute__((noinline))
 #endif
 static void direct_scalar_batch(double* restrict out, size_t out_stride,
@@ -99,30 +73,35 @@ static void direct_scalar_batch(double* restrict out, size_t out_stride,
     }
 }
 
+/* The SIMD kernels take the leading products in whole groups, one product
+ * per lane, and direct_scalar_batch evaluates whatever they leave, which is
+ * the whole batch below their dimensions. */
 // Evaluate a validated strided batch of direct products
 void fastcd_direct_mul_batch(double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,
         size_t count, size_t dimension, double* restrict workspace) {
-#if FASTCD_HAVE_PAIR
-    // Paired SIMD kernels from dimension 64 up to the pairing limit
-    if (count >= 2 && dimension >= 64
-            && dimension <= FASTCD_PAIR_MAX_DIMENSION) {
-        direct_pair_batch(out, out_stride, x, x_stride, y, y_stride, count,
-                dimension, workspace);
-        return;
-    }
-#endif
-    direct_scalar_batch(out, out_stride, x, x_stride, y, y_stride, count,
-            dimension, workspace);
+    size_t done = fastcd_simd_batch(FASTCD_SIMD_DIRECT_BATCH, out, out_stride,
+            x, x_stride, y, y_stride, count, dimension, workspace);
+
+    if (done == count) return;
+    direct_scalar_batch(out + done * out_stride, out_stride,
+            x + done * x_stride, x_stride, y + done * y_stride, y_stride,
+            count - done, dimension, workspace);
 }
 
+/* The recursion needs K scratch coefficients at each level of dimension K
+ * above the leaves. A build with SIMD kernels asks for the larger of that
+ * and the packing storage of a batch kernel that exceeds its stack buffer,
+ * so that one length serves single products and batches. */
 // Return the scratch length used by the direct product
 size_t fastcd_direct_workspace(size_t dimension) {
+    size_t simd = fastcd_simd_batch_workspace(FASTCD_SIMD_DIRECT_BATCH,
+            dimension);
     size_t total = 0;
 
     while (dimension > FASTCD_DIRECT_LEAF) {
         total += dimension;
         dimension >>= 1;
     }
-    return total;
+    return simd > total ? simd : total;
 }

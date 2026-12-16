@@ -4,12 +4,12 @@
 The script writes, or reuses, one deterministic corpus of random operand pairs
 per dimension and times every algorithm over it in two modes with the C runner
 fastcd_benchmark, starting a new runner process for every observation. Batch
-mode makes one batch call per corpus pass, which uses the two-lane SIMD
-kernels where the build has them, and single mode makes one single-product
-call per pair. Each block times every (algorithm, mode) task once, in an order
-shuffled once and then rotated by one position per block, and the first block
-of each task also verifies the pairs, all of them by default, against the
-recursive oracle of tests/reference_cd.h.
+mode makes one batch call per corpus pass, which uses the SIMD kernels where
+the build has them, and single mode makes one single-product call per pair.
+Each block times every (algorithm, mode) task once, in an order shuffled once
+and then rotated by one position per block, and the first block of each task
+also verifies the pairs, all of them by default, against the recursive oracle
+of tests/reference_cd.h.
 
 The rotation gives every task each position equally often when the block count
 is divisible by the number of tasks, which is six where both modes of all three
