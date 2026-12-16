@@ -18,66 +18,72 @@ import statistics
 from pathlib import Path
 from typing import Any
 
+import report as layout
+
 RAW = "raw"
+# The format of the generated tables and README. A study records the format it
+# was written in, and the checker regenerates the tables only of studies in
+# the current format, since the files of an older study must not change.
+REPORT_FORMAT = 2
 ACCURACY_SECTION = "STABILITY ACCURACY"
 SPEED_SECTION = "STABILITY SPEED PERFORMANCE"
 SECTION_FILES = {ACCURACY_SECTION: "accuracy-tables.md", SPEED_SECTION: "speed-tables.md"}
 
 PUBLISHED = {
     "README.md": "This description, generated from the results.",
-    "SHA256SUMS": "SHA-256 of every file in the study, including the raw files.",
+    "SHA256SUMS": "The SHA-256 of every file of the study, the raw files included.",
     "study.json": "The two commits, the command, the host and software, the source hashes of the measured commit, and every step with its duration.",
-    "builds.json": "Configure and build commands, build records, and the SHA-256 of every library and benchmark runner.",
-    "key-figures.json": "The figures quoted in docs/stability.md, computed from the results.",
-    "accuracy-tables.md": "The accuracy tables shown in docs/stability.md.",
-    "accuracy-summary.csv": "Error statistics for every domain, dimension, family and algorithm.",
-    "ties.json": "Exact comparison of the cases whose sequential and balanced errors round to the same binary64 value.",
-    "agreement.json": "Bitwise comparison of scalar, SIMD, single and batched products on every stored operand pair.",
-    "cc-accuracy-summary.json": "Cariow-Cariowa errors of the two builds: counts of improved, worsened and tied cases, and statistics by dimension and family.",
-    "speed-tables.md": "The timing table shown in docs/stability.md.",
-    "speed-summary.csv": "Medians and paired ratios of the sequential and balanced timings.",
-    "cc-speed-tables.md": "Cariow-Cariowa timings of the two builds, with the direct control.",
-    "cc-speed-summary.csv": "Medians and paired ratios of the Cariow-Cariowa, quasilinear and direct timings of the two builds.",
-    "block-size-tables.md": "Quasilinear timings for balanced-accumulation block sizes 4, 8 and 16.",
-    "block-size-summary.csv": "Medians and paired ratios of the block-size timings.",
-    "PLOTS.md": "Description of the six charts and the command that drew them.",
-    "plot-data.json": "Every plotted value, with sample keys, counts and bootstrap intervals.",
-    "plot-data.csv": "Every plotted value in tabular form.",
+    "builds.json": "The configure and build commands, the build records, the kernels that each library selects, and the SHA-256 of every library and runner.",
+    "key-figures.json": "The figures that docs/stability.md quotes, computed from the results.",
+    "accuracy-tables.md": "The accuracy tables that docs/stability.md shows.",
+    "accuracy-summary.csv": "The error statistics of every domain, dimension, family, and algorithm.",
+    "ties.json": "The exact comparison of the cases whose errors round to the same binary64 value in both builds.",
+    "agreement.json": "The bitwise comparison of scalar, SIMD, single, and batched products, with the kernels that ran.",
+    "cc-accuracy-summary.json": "The Cariow-Cariowa errors of the two builds: the counts of improved, worsened, and tied cases, and statistics by dimension and family.",
+    "speed-tables.md": "The times of the quasilinear product in the two builds.",
+    "speed-summary.csv": "The medians and paired ratios behind that table.",
+    "cc-speed-tables.md": "The times of the Cariow-Cariowa products in the two builds.",
+    "cc-speed-summary.csv": "The medians and paired ratios of the Cariow-Cariowa, quasilinear, and direct times.",
+    "block-size-tables.md": "The times of the quasilinear product with blocks of 4, 8, and 16 terms.",
+    "block-size-summary.csv": "The medians and paired ratios behind that table.",
+    "PLOTS.md": "The description of the six charts and the command that drew them.",
+    "plot-data.json": "Every plotted value, with its cases, its count, and its bootstrap interval.",
+    "plot-data.csv": "Every plotted value as a table.",
 }
 FIGURES = ("relative-error-real", "relative-error-complex", "speed-real-single", "speed-real-batch",
            "speed-complex-single", "speed-complex-batch")
 FIGURE_FORMATS = ("svg", "pdf", "png")
 STEPS = {
     "build-baseline-simd": "Build the baseline library.",
-    "build-baseline-scalar": "Build the baseline library without the explicit SIMD kernels.",
+    "build-baseline-scalar": "Build the baseline library without the SIMD kernels.",
     "build-balanced-simd": "Build the measured library.",
-    "build-balanced-scalar": "Build the measured library without the explicit SIMD kernels.",
-    "build-block-4": "Build the measured library with block size 4.",
-    "build-block-16": "Build the measured library with block size 16.",
-    "accuracy": "Measure every error against the exact product.",
-    "accuracy-tables": "Tabulate the accuracy results.",
-    "ties": "Compare exactly the cases whose stored errors are equal.",
-    "agreement": "Compare scalar, SIMD, single and batched products bit for bit.",
+    "build-balanced-scalar": "Build the measured library without the SIMD kernels.",
+    "build-block-4": "Build the measured library with blocks of 4 terms, without the SIMD kernels.",
+    "build-block-16": "Build the measured library with blocks of 16 terms, without the SIMD kernels.",
+    "accuracy": "Measure the error of every case against the exact product.",
+    "accuracy-tables": "Write the accuracy tables and their CSV summary.",
+    "ties": "Compare exactly the cases whose recorded errors are equal.",
+    "agreement": "Compare scalar, SIMD, single, and batched products bit for bit.",
     "cc-accuracy": "Compare the Cariow-Cariowa errors of the two builds.",
-    "speed": "Time sequential and balanced accumulation.",
-    "speed-tables": "Tabulate the timings.",
+    "speed": "Time the quasilinear product of the two builds.",
+    "speed-tables": "Write the timing table and its CSV summary.",
     "cc-speed": "Time the Cariow-Cariowa products of the two builds.",
-    "block-size": "Time block sizes 4, 8 and 16.",
-    "plots": "Measure and draw the six charts.",
+    "block-size": "Time the quasilinear product with blocks of 4, 8, and 16 terms.",
+    "plots": "Time the algorithms of the measured build and draw the six charts.",
 }
 RAW_FILES = {
-    "accuracy.json": "Every case of the accuracy study: operand hashes, seeds, and the error measures of quasilinear multiplication with sequential and with balanced accumulation, direct multiplication and Cariow-Cariowa multiplication.",
-    "accuracy-corpus.npz": "The stored operands of the accuracy study.",
+    "accuracy.json": "Every case of the accuracy measurements: the operand hashes, the seeds, and the error measures of each product.",
+    "accuracy-corpus.npz": "The stored operands of the accuracy measurements.",
     "cc-accuracy.json": "Every compared Cariow-Cariowa case.",
-    "speed.json": "Every native timing observation of the sequential and balanced builds.",
-    "speed-corpora/": "Operands of the sequential and balanced timings.",
-    "cc-speed.json": "Every native timing observation of the Cariow-Cariowa comparison.",
-    "cc-speed-corpora/": "Operands of the Cariow-Cariowa timings.",
-    "block-size.json": "Every native timing observation of the block-size comparison.",
-    "block-size-corpora/": "Operands of the block-size timings.",
-    "plot-timings.json": "Every native timing observation behind the speed charts.",
-    "plot-corpora/": "Operands of the chart timings.",
-    "logs/": "The study log and the output of every step and build.",
+    "speed.json": "Every timing observation of the quasilinear product in the two builds.",
+    "speed-corpora/": "The operands of those timings.",
+    "cc-speed.json": "Every timing observation of the Cariow-Cariowa comparison.",
+    "cc-speed-corpora/": "The operands of the Cariow-Cariowa timings.",
+    "block-size.json": "Every timing observation of the block sizes.",
+    "block-size-corpora/": "The operands of the block-size timings.",
+    "plot-timings.json": "Every timing observation behind the speed charts.",
+    "plot-corpora/": "The operands of the chart timings.",
+    "logs/": "The log of the study and the output of every step and build.",
 }
 
 
@@ -232,6 +238,7 @@ def speed_figures(result: dict[str, Any]) -> dict[str, Any]:
         "direct_control_complex": span([r for r in rows if r["domain"] == "complex"], "direct_control"),
         "direct_over_balanced_real_largest": None if largest_real is None else
         {"dimension": largest_real, **{r["mode"]: r["direct_over_balanced"] for r in pick("real", "simd", n=largest_real)}},
+        "backends": sorted({r["backend"] for r in rows}),
     }
 
 
@@ -279,7 +286,8 @@ def key_figures(directory: Path) -> dict[str, Any]:
         "speed": speed_figures(load(f"{RAW}/speed.json")),
         "cc_speed": cc_speed_figures(load(f"{RAW}/cc-speed.json")),
         "block_size": block_size_figures(load(f"{RAW}/block-size.json")),
-        "agreement": {"counts": agreement["counts"], "mismatches": len(agreement["mismatches"])},
+        "agreement": {"counts": agreement["counts"], "mismatches": len(agreement["mismatches"]),
+                      "kernels": agreement.get("kernels")},
     }
 
 
@@ -303,71 +311,109 @@ def readme(directory: Path) -> str:
     builds = json.loads((directory / "builds.json").read_text())
     environment = study["environment"]
     record = builds["builds"]["balanced-simd"]["build_record"]
+    selected = builds["builds"]["balanced-simd"].get("kernels")
     flags = " ".join(part for part in (_build_line(record, "configuration_flags"), _build_line(record, "options")) if part)
-    baseline, measured = study["baseline_commit"], study["commit"]
-    lines = [f"# Stability study, {study['date']}", ""]
+    accuracy_cpu = study["accuracy_cpu"] if study["accuracy_cpu"] is not None else "not pinned"
+    scripts = ("the scripts of the measured commit" if study["tools"] == "measured commit"
+               else f"the scripts in `{study['tools']}` instead of those of the measured commit")
+    lines = [f"# Stability study of {study['date']}", ""]
     if study["profile"] != "full":
-        lines += [f"This is a **{study['profile']}** run, made to test the tooling. Its numbers are not results.", ""]
-    lines += [
-        "This directory holds the measurements behind "
-        "[docs/stability.md](../../docs/stability.md), which defines the error measures "
-        "and interprets the results.", "",
-        "## What was compared", "",
-        f"- **Sequential accumulation:** commit `{baseline}`, the baseline.",
-        f"- **Balanced accumulation:** commit `{measured}`, the measured commit.", "",
-        "Errors are measured against the exact product. Both commits contain the same direct "
-        "multiplication, which is measured alongside for comparison, and the accuracy study "
-        "checks that the two builds give bit-for-bit identical direct products on every stored "
-        "operand pair. Direct timings are therefore the control for noise between the two "
-        "builds. The study also compares the Cariow-Cariowa correction sums of the two commits "
-        "and times the balanced-accumulation block sizes 4, 8 and 16 at the measured commit.", "",
-        "## Host and software", "",
-        "| | |", "|:---|:---|",
-        f"| CPU | {environment['cpu_model']} |",
-        f"| Operating system | {environment['platform']} |",
-        f"| Compiler | {environment.get('compiler') or _build_line(record, 'version')} (`{_build_line(record, 'compiler')}`) |",
-        f"| Library flags | `{flags}` |",
-        f"| Python | {environment['python'].split()[0]} |",
-        f"| NumPy, gmpy2, MPFR | {environment['numpy']}, {environment['gmpy2']}, {environment['mpfr']} |",
-        f"| Matplotlib | {environment['matplotlib']} |",
-        f"| Logical CPU for the timings | {study['timing_cpu']} |",
-        f"| Logical CPU for the accuracy study | {study['accuracy_cpu'] if study['accuracy_cpu'] is not None else 'not pinned'} |",
-        "",
-        "## How it was produced", "",
-        "`benchmarks/stability_study.py` built both commits from clean detached worktrees "
-        "and ran every step below with "
-        + ("the scripts of the measured commit." if study["tools"] == "measured commit"
-           else f"the scripts in `{study['tools']}` rather than those of the measured commit."), "",
+        lines += layout.paragraph(f"**This is a {study['profile']} run, made to test the tooling,",
+                                  "and its numbers are not results.**")
+    lines += [*layout.paragraph(
+        "fastCD adds the long sums of the quasilinear product by balanced accumulation, in",
+        "blocks of eight terms whose totals are combined pairwise, instead of adding them in",
+        "sequence. This study measures what that order does to the error of a product and what",
+        "it costs in time, by comparing two builds of the library that differ in it.",
+        "[docs/stability.md](../../docs/stability.md) defines the error measures and",
+        "interprets the results."),
+        "## The two builds", "",
+        *layout.item("Baseline", f"commit `{study['baseline_commit']}`, which adds the long sums "
+                                 "in sequence."),
+        *layout.item("Measured", f"commit `{study['commit']}`, which adds them by balanced "
+                                 "accumulation."),
+        "", *layout.paragraph(
+            "Both commits contain the same direct multiplication, and the study checks that the",
+            "two builds return identical direct products on every stored operand pair. Direct",
+            "multiplication therefore serves twice: its error is the one that the quasilinear",
+            "errors are compared with, and the ratio of its times in the two builds shows the",
+            "noise between them."),
+        "## What the study measures", "",
+        *layout.item("Accuracy", "the error of the quasilinear product of both builds and of the "
+                                 "direct product, against the exact product, on every case "
+                                 "(`accuracy-tables.md`, `accuracy-summary.csv`)."),
+        *layout.item("Ties", "an exact comparison of the cases in which the errors of the two "
+                             "builds round to the same binary64 value (`ties.json`)."),
+        *layout.item("Agreement", "a check that the scalar code, the SIMD kernels, single "
+                                  "products, and batches return identical bits on every stored "
+                                  "operand pair (`agreement.json`)."),
+        *layout.item("Cariow-Cariowa", "the errors and the times of Cariow-Cariowa products in "
+                                       "the two builds, whose correction sums also differ in "
+                                       "their order (`cc-accuracy-summary.json`, "
+                                       "`cc-speed-tables.md`)."),
+        *layout.item("Cost", "the times of the quasilinear product in the two builds "
+                             "(`speed-tables.md`)."),
+        *layout.item("Block size", "the times of the quasilinear product of the measured commit "
+                                   "with blocks of 4, 8, and 16 terms (`block-size-tables.md`)."),
+        *layout.item("Charts", "the median relative error and the speed of each algorithm of the "
+                               "measured build (`PLOTS.md`)."),
+        "", *layout.paragraph(
+            "The accuracy measurements use the default builds, whose SIMD kernels return the bits",
+            "of the scalar code, as the agreement check confirms. The timings that compare two",
+            "builds use builds without the SIMD kernels of multiplication",
+            "(`FASTCD_DISABLE_SIMD=1`), because the two commits can differ in those kernels as",
+            "well as in the order of their sums, and because the kernels of the quasilinear",
+            "product exist only for blocks of 8."),
+        "## Host and software", "", *layout.facts([
+            ("Processor", environment["cpu_model"]),
+            ("Operating system", environment["platform"]),
+            ("Compiler", f"{environment.get('compiler') or _build_line(record, 'version')} "
+                         f"(`{_build_line(record, 'compiler')}`)"),
+            ("Library flags", f"`{flags}`"),
+            ("Multiplication kernels", f"{selected['name']}, {selected['lanes']} lanes"
+                                       if selected else None),
+            ("Python", environment["python"].split()[0]),
+            ("NumPy, gmpy2, and MPFR", f"{environment['numpy']}, {environment['gmpy2']}, and "
+                                       f"{environment['mpfr'].removeprefix('MPFR ')}"),
+            ("Matplotlib", environment["matplotlib"]),
+            ("Logical CPU of the timings", str(study["timing_cpu"])),
+            ("Logical CPU of the accuracy measurements", str(accuracy_cpu)),
+        ]),
+        "## How it was produced", "", *layout.paragraph(
+            "`benchmarks/stability_study.py` checked out both commits as clean worktrees, built",
+            f"them, and ran the steps below with {scripts}."),
         "```sh", study["command_line"], "```", "",
         "| Step | What it does | Duration |", "|:---|:---|---:|",
     ]
     for name, step in study["steps"].items():
         lines.append(f"| {name} | {STEPS.get(name, '')} | {_duration(step['seconds'])} |")
     lines += ["", "## Published files", "",
-              "These files are part of the repository and the source distributions.", "",
+              "These files are part of the repository and of the source distributions.", "",
               "| File | Contents |", "|:---|:---|"]
     for name, description in PUBLISHED.items():
         # README.md and SHA256SUMS are written after this text is generated
         if name in ("README.md", "SHA256SUMS") or (directory / name).exists():
             lines.append(f"| `{name}` | {description} |")
     if all((directory / f"{name}.{extension}").exists() for name in FIGURES for extension in FIGURE_FORMATS):
-        lines.append("| `relative-error-*.{svg,pdf,png}`, `speed-*.{svg,pdf,png}` | "
-                     "The six charts described in PLOTS.md, in three formats. |")
-    lines += ["", "## Raw files", "",
-              f"Files under `{RAW}/` stay on the machine that ran the study. They are not "
-              "included in Git or in the source distributions, but SHA256SUMS lists them.", "",
-              "| Path | Contents |", "|:---|:---|"]
+        lines.append("| `relative-error-*`, `speed-*` | The six charts that PLOTS.md describes, "
+                     "each as SVG, PDF, and PNG. |")
+    lines += ["", "## Raw files", "", *layout.paragraph(
+        f"The files under `{RAW}/` stay on the machine that ran the study. Git and the source",
+        "distributions leave them out, and `SHA256SUMS` lists them, so a copy can be checked."),
+        "| Path | Contents |", "|:---|:---|"]
     for name, description in RAW_FILES.items():
         if (directory / RAW / name.rstrip("/")).exists():
             lines.append(f"| `{RAW}/{name}` | {description} |")
-    lines += ["", "## Verification", "",
+    lines += ["", "## Checking the study", "",
               "From the repository root:", "",
               "```sh", "python3 tools/check_stability_archives.py", "```", "",
-              "The checker compares every published file with SHA256SUMS, checks that the "
-              "tables in docs/stability.md are the tables in this directory, and, when the git "
-              "history is available, checks that the measured commit contains exactly the "
-              "source files recorded in study.json. With `--full` it also requires the raw "
-              "files, checks their hashes and regenerates the tables from the raw results.", ""]
+              *layout.paragraph(
+                  "The checker compares every published file with `SHA256SUMS`, compares the",
+                  "tables in docs/stability.md with the tables in the newest study, and, where",
+                  "the git history is available, compares the source files of the measured commit",
+                  "with the hashes in `study.json`. With `--full` it also requires the raw files,",
+                  "checks their hashes, and regenerates the tables of this study from the raw",
+                  "results.")]
     return "\n".join(lines)
 
 
@@ -375,7 +421,7 @@ def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("key-figures", "readme", "checksums"))
+    parser.add_argument("action", choices=("key-figures", "readme", "checksums"), help="what to write: the key figures, the README, or SHA256SUMS")
     parser.add_argument("directory", type=Path, help="study directory")
     args = parser.parse_args()
     if args.action == "key-figures":

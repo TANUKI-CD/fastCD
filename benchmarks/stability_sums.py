@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import report as layout
 
 U = 2.0**-53
 SUM_FAMILIES = (
@@ -57,6 +58,27 @@ SUM_METHODS = (
     "products_pairwise", "cross_moments",
 )
 COVARIANCE_METHODS = ("covariance", "centered_products", "centered_moments")
+# The names of the methods and of the families as the report prints them
+METHOD_NAMES = {
+    "fused": "Fused",
+    "fused_direct": "Fused, direct",
+    "fused_quasilinear": "Fused, quasilinear",
+    "products_sequential": "Products, in sequence",
+    "products_pairwise": "Products, pairwise",
+    "cross_moments": "Cross moments",
+}
+FAMILY_NAMES = {
+    "gaussian": "Gaussian",
+    "uniform": "uniform",
+    "rademacher": "Rademacher",
+    "self": "y = x",
+    "conjugate": "y = conjugate(x)",
+    "cancelling": "cancelling halves",
+    "offset": "offset by 10^6",
+    "far_offset": "offset by 10^9",
+    "graded": "graded magnitudes",
+    "sparse": "one nonzero coordinate",
+}
 ALGORITHMS = {"auto": 0, "direct": 1, "quasilinear": 3}
 
 
@@ -162,6 +184,11 @@ class Library:
         self.lib = ct.CDLL(str(path))
         self.lib.fastcd_version_string.restype = ct.c_char_p
         self.version = self.lib.fastcd_version_string().decode()
+        # A library from before the query existed does not name its kernel
+        self.sum_kernel: str | None = None
+        if hasattr(self.lib, "fastcd_sum_simd_name"):
+            self.lib.fastcd_sum_simd_name.restype = ct.c_char_p
+            self.sum_kernel = self.lib.fastcd_sum_simd_name().decode()
         self.scratch: dict[int, tuple[np.ndarray, Workspace]] = {}
 
     def workspace(self, n: int) -> Workspace:
@@ -466,58 +493,86 @@ def _cells(entry: dict[str, Any], methods: tuple[str, ...]) -> str:
 
 
 def report(path: Path, document: dict[str, Any]) -> None:
+    """Write the report of the accuracy study of the fused sums."""
     summary = document["summary"]
-    head = ("fused | fused, direct | fused, quasilinear | products, sequential "
-            "| products, pairwise | cross moments")
-    lines = [
-        "# Accuracy of the fused sums",
-        "",
-        f"fastCD {document['version']}, {summary['cases']['sum']} sums and "
-        f"{summary['cases']['covariance']} covariances, on {document['cpu']}.",
-        "",
-        "Each cell is the median / maximum of `eta = ||S_hat - S||_2 / (u sum_p "
-        "||x_p||_2 ||y_p||_2)` with `u = 2^-53`. `fused` is the automatic "
-        "algorithm; the two `products` columns sum a batch of products in "
-        "sequence and with NumPy's pairwise `sum`; `cross moments` is the "
-        "binary64 matrix product of the samples contracted with the basis "
-        "signs.",
-        "",
-        "## Gaussian and uniform samples of 1,024 elements",
-        "",
-        f"| N | Cases | {head} |",
-        "|---:|---:|---|---|---|---|---|---|",
-    ]
+    head = " | ".join(METHOD_NAMES[method] for method in SUM_METHODS)
+    rule = ":---|" * len(SUM_METHODS)
+    lines = ["# Accuracy of the fused sums of products", "", *layout.paragraph(
+        "A fused sum computes `S = x_0 y_0 + ... + x_(count-1) y_(count-1)` in one call, over a",
+        "sample of `count` real-coefficient elements `x_p` and as many `y_p`. This report",
+        "measures the error of the fused sums against references that are exact to about 106",
+        "bits, beside the error of the other ways to compute the same sum, and it measures the",
+        "covariance in the same way. `docs/stability.md` interprets the archived results."),
+        "## The run", "", *layout.facts([
+            ("Library", f"fastCD {document['version']}"),
+            ("Kernel of the fused sums", document.get("sum_kernel")),
+            ("Processor", document["cpu"]),
+            ("Cases", f"{layout.count(summary['cases']['sum'], 'sums')} and "
+                      f"{layout.count(summary['cases']['covariance'], 'covariances')}, "
+                      f"{document['profile']} profile"),
+            ("NumPy", document["numpy"]),
+        ]),
+        "## Reading the tables", "", *layout.paragraph(
+            "The error of a computed sum `S_hat` is measured in units of the unit roundoff",
+            "`u = 2^-53` times the sizes of the terms,"),
+        "```text", "eta = ||S_hat - S||_2 / (u sum_p ||x_p||_2 ||y_p||_2)", "```", "",
+        *layout.paragraph(
+            "where `||.||_2` is the Euclidean norm, so an `eta` of 1 is an error of one unit",
+            "roundoff relative to the sum of the products of the operand norms."),
+        "Six methods compute each sum:", "",
+        *layout.item("Fused", "the fused sum with the algorithm that the library selects."),
+        *layout.item("Fused, direct", "the fused sum with the direct algorithm."),
+        *layout.item("Fused, quasilinear", "the fused sum with the quasilinear algorithm."),
+        *layout.item("Products, in sequence", "a batch of products, added one after another."),
+        *layout.item("Products, pairwise", "the same batch, added by NumPy's pairwise `sum`."),
+        *layout.item("Cross moments", "the binary64 matrix of the sums of `x_p[i] y_p[j]`, "
+                                      "contracted with the basis signs."),
+        "", *layout.paragraph(
+            "Every cell gives the median and then the largest `eta` over the cases of its row."),
+        "## Gaussian and uniform samples at each dimension", "",
+        "Samples of 1,024 elements.", "",
+        f"| N | Cases | {head} |", f"|---:|---:|{rule}"]
     for entry in summary["sum_by_dimension"]:
         lines.append(f"| {entry['dimension']} | {entry['cases']} | "
                      f"{_cells(entry, SUM_METHODS)} |")
-    lines += ["", "## By family, samples of 1,024 elements, all dimensions", "",
-              f"| Family | Cases | {head} |", "|---|---:|---|---|---|---|---|---|"]
+    lines += ["", "## Every family", "", *layout.paragraph(
+        "Samples of 1,024 elements, over all dimensions. Besides the Gaussian, uniform, and",
+        "Rademacher families, the samples include ones built to cancel or to differ widely in",
+        "size: `y = x`, `y` the conjugate of `x`, a sample whose second half cancels its first,",
+        "elements offset by the constant `10^6`, pairs scaled by powers of two from `2^-24` to",
+        "`2^24`, and elements with one nonzero coordinate."),
+        f"| Family | Cases | {head} |", f"|:---|---:|{rule}"]
     for entry in summary["sum_by_family"]:
-        lines.append(f"| {entry['family']} | {entry['cases']} | "
-                     f"{_cells(entry, SUM_METHODS)} |")
-    lines += ["", "## By sample size, Gaussian and offset samples, N <= 64", "",
-              f"| Count | Cases | {head} |", "|---:|---:|---|---|---|---|---|---|"]
+        lines.append(f"| {FAMILY_NAMES.get(entry['family'], entry['family'])} | "
+                     f"{entry['cases']} | {_cells(entry, SUM_METHODS)} |")
+    lines += ["", "## Sample size", "",
+              "Gaussian and offset samples through dimension 64.", "",
+              f"| Count | Cases | {head} |", f"|---:|---:|{rule}"]
     for entry in summary["sum_by_count"]:
         lines.append(f"| {entry['count']} | {entry['cases']} | "
                      f"{_cells(entry, SUM_METHODS)} |")
-    lines += [
-        "", "## Covariance, samples of 1,024 elements, N <= 64", "",
-        "Here the scale is `sum_p ||x_p - mean(x)||_2 ||y_p - mean(y)||_2 / "
-        "(count - 1)`. `centered products` and `centered moments` subtract "
-        "the means with NumPy first.",
-        "",
-        "| Family | Cases | covariance | centered products | centered moments |",
-        "|---|---:|---|---|---|",
-    ]
+    lines += ["", "## Covariance", "", *layout.paragraph(
+        "The error of a covariance is measured with the same `eta`, with the scale",
+        "`sum_p ||x_p - mean(x)||_2 ||y_p - mean(y)||_2 / (count - 1)` in place of the sum of",
+        "the products of the norms. \"Covariance\" is `fastcd_covariance_f64`, and the other two",
+        "methods subtract the means with NumPy and then sum the centered products or contract",
+        "the centered cross moments. The samples have 1,024 elements, through dimension 64."),
+        "| Family | Cases | Covariance | Centered products | Centered cross moments |",
+        "|:---|---:|:---|:---|:---|"]
     for entry in summary["covariance"]:
-        lines.append(f"| {entry['family']} | {entry['cases']} | "
-                     f"{_cells(entry, COVARIANCE_METHODS)} |")
-    lines += [
-        "",
-        "The strided and the plane layouts returned identical bits in "
-        + ("every sum." if summary["layouts_agree"] else "NOT every sum."),
-        "",
-    ]
+        lines.append(f"| {FAMILY_NAMES.get(entry['family'], entry['family'])} | "
+                     f"{entry['cases']} | {_cells(entry, COVARIANCE_METHODS)} |")
+    lines += ["", "## Agreement of the two layouts", "", *layout.paragraph(
+        "The fused sums read the elements as they are stored or as coordinate planes, and the",
+        ("two layouts returned identical bits in every sum of the study."
+         if summary["layouts_agree"] else
+         "two layouts returned different bits in at least one sum of the study, which the"
+         " library does not allow."))]
+    lines += ["## Recorded data", "", *layout.paragraph(
+        "The JSON file beside this report holds every case with its seed and the `eta` of each",
+        "method. No reference uses fastCD arithmetic: the reference of a sum is built from",
+        "error-free transformations and `math.fsum`, and the reference of a covariance is",
+        "evaluated in exact integer arithmetic.")]
     path.write_text("\n".join(lines))
 
 
@@ -525,9 +580,9 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--library", type=Path, required=True,
                         help="shared fastCD library")
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--profile", choices=("quick", "full"), default="full")
-    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--output", type=Path, required=True, help="JSON file to write; the Markdown report is written beside it")
+    parser.add_argument("--profile", choices=("quick", "full"), default="full", help="number of cases: quick is a short study, and full is the complete one")
+    parser.add_argument("--workers", type=int, default=1, help="worker processes")
     args = parser.parse_args(argv)
     if args.output.suffix.lower() == ".md":
         parser.error("output and Markdown report paths must differ")
@@ -555,6 +610,7 @@ def main(argv: list[str] | None = None) -> int:
     document = {
         "schema": "fastcd-sum-accuracy-1",
         "version": library.version,
+        "sum_kernel": library.sum_kernel,
         "library_sha256": hashlib.sha256(library_path.read_bytes()).hexdigest(),
         "profile": args.profile,
         "cpu": platform.processor() or platform.machine(),

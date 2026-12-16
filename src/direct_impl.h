@@ -1,9 +1,9 @@
 /* The direct recursion, which evaluates the doubling formula
  * (a, b)(c, d) = (ac - conjugate(d) b, da + b conjugate(c)) with four
  * half-dimensional products per level, down to the generated leaves. It is
- * included twice, after the generated leaves, with FASTCD_REAL, FASTCD_ZERO,
- * and FASTCD_NAME selecting scalar coefficients or the two lanes of
- * FastCDPair. */
+ * included after the generated leaves, with FASTCD_REAL, FASTCD_ZERO, and
+ * FASTCD_NAME selecting scalar coefficients in direct.c or a lane type in
+ * simd_impl.h, whose lanes then hold independent products. */
 
 // Copy the conjugate of a half-dimensional operand
 static inline void FASTCD_NAME(direct_conjugate)(FASTCD_REAL* restrict out,

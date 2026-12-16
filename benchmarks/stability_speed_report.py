@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import report as layout
 import stability_archive as archive
 
 FIELDS = (
@@ -28,23 +29,32 @@ def render(data: dict[str, Any]) -> str:
     if not data["completed"]:
         raise ValueError("timing study did not finish; refusing a partial table")
     cpus = ", ".join(map(str, data["affinity"]))
-    lines = [
-        f"Paired timings on one host: {data['blocks']} blocks pinned to CPU {cpus}. "
-        "Times are medians in ns per product, and brackets are paired bootstrap 95% "
-        "intervals. The direct control is the ratio of direct timings between the two "
-        "builds, whose direct arithmetic is identical, so it shows the noise between "
-        "builds.", "",
-        "| domain | kernels | mode | N | sequential ns | balanced ns | balanced / sequential [95% CI] | direct ns | direct / balanced | direct control |",
-        "|:---|:---|:---|---:|---:|---:|:---|---:|---:|---:|",
+    lines = [*layout.paragraph(
+        "The table gives the time of the quasilinear product in two builds that differ only in",
+        "the order of its long sums: the baseline adds them in sequence, and the measured build",
+        "adds them by balanced accumulation. Both builds are without the SIMD kernels of",
+        "multiplication, so that the order of the sums is the only difference between their",
+        "quasilinear products."),
+        *layout.paragraph(
+        f"The times are medians over {data['blocks']} paired blocks on logical CPU {cpus}, in",
+        "ns per product, where a block times the same operands with both builds. \"Balanced /",
+        "sequential\" is the median of the ratios within each block, with a paired bootstrap",
+        "95% interval, so a value above 1 is the cost of balanced accumulation. The two builds",
+        "contain the same direct multiplication, and \"direct control\" is the same ratio for",
+        "the direct product, which shows the noise between the builds. \"Direct / balanced\"",
+        "compares direct multiplication with the quasilinear product of the measured build, and",
+        "a value above 1 means that the quasilinear product was the faster."),
+        "| Coefficients | Mode | N | Sequential, ns | Balanced, ns | Balanced / sequential "
+        "| Direct, ns | Direct / balanced | Direct control |",
+        "|:---|:---|---:|---:|---:|:---|---:|---:|---:|",
     ]
     for row in data["summary"]:
-        low, high = row["balanced_over_sequential_95ci"]
         lines.append(
-            f"| {row['domain']} | {row['backend']} | {row['mode']} | {row['dimension']} | "
+            f"| {row['domain']} | {row['mode']} | {row['dimension']} | "
             f"{row['sequential_quasilinear_ns']:.4g} | {row['balanced_quasilinear_ns']:.4g} | "
-            f"{row['balanced_over_sequential']:.4g} [{low:.4g}, {high:.4g}] | "
-            f"{row['balanced_direct_ns']:.4g} | {row['direct_over_balanced']:.4g} | "
-            f"{row['direct_control']:.4g} |"
+            f"{layout.interval(row['balanced_over_sequential'], row['balanced_over_sequential_95ci'])} | "
+            f"{row['balanced_direct_ns']:.4g} | {row['direct_over_balanced']:.3f} | "
+            f"{row['direct_control']:.3f} |"
         )
     return "\n".join(lines) + "\n"
 

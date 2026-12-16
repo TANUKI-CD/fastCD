@@ -10,8 +10,8 @@ compiling it, and emit() completes it: it adds the direct schedule of
 finite_direct.py, applies source fixes (renamed variables, casts, and
 restrict qualifiers), prepends the banner and the warning pragmas, formats it
 with c_format.py, and writes a one-line description from ROLES above every
-function that has no comment. Each file is rewritten only when its content
-changes.
+function that has no comment. Each backend and shared template is rewritten
+only when its content changes.
 """
 
 import re
@@ -86,9 +86,9 @@ PURPOSES = {
  * fastcd_ff_mont16_prime_tensor serves prime fields, and
  * fastcd_ff_extension16_tensor serves extension fields with p >= 2d - 1 by
  * evaluation at 2d - 1 points, through the point-array functions
- * fastcd_ff_points16_*. fastcd_ff_prepare_linear, at the end of the file,
- * builds the Lagrange output map for evaluation at the 2d - 1 points and
- * lives here because it uses this file's AVX-512 arithmetic.""",
+ * fastcd_ff_points16_*. fastcd_ff_prepare_linear builds the Lagrange output
+ * map for evaluation at the 2d - 1 points and lives here because it uses
+ * this file's AVX-512 arithmetic.""",
     "finite_short_8.c": """\
  * Multiplication in 16-bit lanes, eight to an SSE4.1 vector, with Barrett
  * reduction for p < 256. fastcd_ff_short8_tensor serves extension fields by
@@ -121,9 +121,9 @@ PURPOSES = {
  * entries serve extension fields by running the channels of their CRT
  * tensor: fastcd_ff_small32_plain_tensor 32 channels at a time, one per
  * lane, and fastcd_ff_small32_tensor 8, 16, or 32 at a time, whichever pads
- * the channels least. fastcd_ff_prepare_small, at the end of the file,
- * reduces the tables of finite_maps.c by the field polynomial and lives here
- * because it uses this file's AVX-512BW arithmetic.""",
+ * the channels least. fastcd_ff_prepare_small reduces the tables of
+ * finite_maps.c by the field polynomial and lives here because it uses this
+ * file's AVX-512BW arithmetic.""",
     "finite_ternary_16.c": """\
  * Multiplication over extension fields of characteristic 3 on AVX-512BW,
  * for CRT tensors of at most 16 channels. fastcd_ff_ternary16_tensor serves
@@ -176,7 +176,7 @@ ROLES = [
     (r"map_inverse", "Invert a nonzero prime-field residue by Fermat's little theorem"),
     (r"scatter_map", "Scatter packed 16-bit values down one column of a map matrix"),
     (r"context|fastcd_ff_points\d+_context", "Build the packed field constants for a plan"),
-    (r"core|small_cd", "Run the CD schedule for the given lanes per coordinate"),
+    (r"core|small_cd", "Multiply elements with the given lanes per coordinate"),
     (r"transform|small_h", "Run the Walsh-Hadamard transform for the given lanes per coordinate"),
     (r"save|save_points", "Store the leading lanes of a vector, one value per point"),
     (r"gather|gather_coordinates", "Gather one point of every coordinate into a vector"),
@@ -197,7 +197,7 @@ ROLES = [
     (r"\w+_hadamard(\d+)", "Apply the Walsh-Hadamard transform with {0} lanes per coordinate"),
     (r"\w+_prime_cd|\w+_root", "Run quasilinear multiplication, or direct multiplication on request"),
     (r"\w+_prime_hadamard", "Apply the Walsh-Hadamard transform of the loop schedule"),
-    (r"\w+_cd_encoded", "Run the CD schedule on Montgomery-encoded point arrays"),
+    (r"\w+_cd_encoded", "Multiply Montgomery-encoded point arrays"),
     (r"\w+_finish_encoded", "Finish the loop schedule from Montgomery-encoded point arrays"),
     (r"\w+_quadratic", "Multiply elements over a degree-2 field"),
     (r"\w+_prime|\w+_prime_tensor", "Multiply elements over a prime field"),
@@ -213,7 +213,7 @@ def describe_functions(text):
     output = []
     skip = 0
     for i, line in enumerate(lines):
-        # Lines that continue a signature already described are copied as they are
+        # Lines that continue a described signature are copied unchanged
         if skip:
             skip -= 1
             output.append(line)

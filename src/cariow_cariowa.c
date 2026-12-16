@@ -36,18 +36,17 @@
  * generated bit masks and adding the terms of S_k in interleaved chains
  * rather than one, so FASTCD_CC_LEAF can change the last bits of a result.
  *
- * In builds with SIMD kernels, batches of two or more products from
- * dimension 16 put a different product in each lane of the kernels of
+ * This file holds the scalar code, which every build has. In builds with
+ * SIMD kernels, batches of two or more products at the dimensions that
+ * simd.h sets put a different product in each lane of the kernels of
  * cariow_cariowa_simd.h, with the same arithmetic in each lane as a single
- * product. They run with as many lanes as the packing storage of
- * fastcd_simd_batch holds, which is 2 at dimension 512 and none at 1024,
- * where the batch is scalar. Single products run a scalar kernel, because
- * the corrections of adjacent outputs use different subsets of the terms
- * and cannot share lanes. The optional build FASTCD_CC_DOUBLING=1 instead
- * evaluates dimensions 16 through 64, single products included, by one
- * doubling step whose four half-dimensional products run two per lane
- * (cc_doubling_mul); it is a different arithmetic schedule from the method
- * above and is off by default.
+ * product. Single products run a scalar kernel, because the corrections of
+ * adjacent outputs use different subsets of the terms and cannot share
+ * lanes. The optional build FASTCD_CC_DOUBLING=1 instead evaluates
+ * dimensions 16 through 64, single products included, by one doubling step
+ * whose four half-dimensional products run two per lane (cc_doubling_mul);
+ * it is a different arithmetic schedule from the method above and is off by
+ * default.
  */
 
 #if FASTCD_CC_LEAF != 8 && FASTCD_CC_LEAF != 16 && FASTCD_CC_LEAF != 32 \
@@ -97,7 +96,7 @@ const uint64_t* fastcd_cc_mask_table(size_t dimension) {
 #undef FASTCD_REAL
 
 #if FASTCD_CC_DOUBLING
-// Two doubles, one per lane, for the two products of a doubling step
+// Two doubles, one per lane, so that one kernel call evaluates two products
 typedef double FastCDPair __attribute__((vector_size(16)));
 
 #define FASTCD_REAL FastCDPair
@@ -140,7 +139,7 @@ void fastcd_cc_mul(double* restrict out, const double* x, const double* y,
 }
 
 #if FASTCD_CC_DOUBLING
-// Evaluate two independent products in the lanes of the generated SIMD kernel
+// Evaluate two products, one per lane, with the generated kernels at FastCDPair
 static void cc_pair_mul(FastCDPair* restrict out, const FastCDPair* x,
         const FastCDPair* y, size_t dimension) {
     switch (dimension) {
@@ -153,7 +152,7 @@ static void cc_pair_mul(FastCDPair* restrict out, const FastCDPair* x,
 #endif
 
 /* The table-driven paths are separate non-inlined functions so that
- * fastcd_cc_mul and fastcd_cc_mul_batch, which inline the straight-line
+ * fastcd_cc_mul and cc_scalar_batch, which inline the straight-line
  * kernels, stay compact. */
 
 // Evaluate one table-driven product above the straight-line dimensions
@@ -182,8 +181,8 @@ static FASTCD_NOINLINE void cc_table_batch(double* restrict out,
  * The doubling step (a, b)(c, d) = (ac - conjugate(d) b, da + b conjugate(c))
  * needs four half-dimensional products, which two paired calls evaluate, the
  * first with lanes (ac, da) and the second with lanes (conjugate(d) b,
- * b conjugate(c)). The six packed arrays of half pairs take 3N pairs in all,
- * at most 3 KiB at dimension 64.
+ * b conjugate(c)). The six packed arrays of N/2 pairs each take 3N pairs in
+ * all, at most 3 KiB at dimension 64.
  */
 // Evaluate one product of dimension 16 to 64 through a doubling step
 static void cc_doubling_mul(double* restrict out, const double* x,
@@ -224,8 +223,10 @@ static void cc_doubling_mul(double* restrict out, const double* x,
 }
 #endif
 
-// Evaluate a validated batch with the scalar kernels, out of line in SIMD
-// builds so the loop's register allocation stays independent of SIMD dispatch
+/* In SIMD builds this function is not inlined, so that the compiler
+ * allocates the registers of its loops independently of the SIMD dispatch
+ * in fastcd_cc_mul_batch. */
+// Evaluate a validated batch with the scalar kernels
 #if FASTCD_HAVE_SIMD
 __attribute__((noinline))
 #endif
@@ -255,9 +256,6 @@ static void cc_scalar_batch(double* restrict out, size_t out_stride,
 #undef FASTCD_CC_BATCH
 }
 
-/* Outside the optional doubling build, the SIMD kernels take the leading
- * products in whole groups, one product per lane, and cc_scalar_batch
- * evaluates whatever they leave. */
 // Evaluate a validated strided batch of Cariow-Cariowa products
 void fastcd_cc_mul_batch(double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,
@@ -265,7 +263,7 @@ void fastcd_cc_mul_batch(double* restrict out, size_t out_stride,
     size_t done;
 
 #if FASTCD_CC_DOUBLING
-    // Each product follows the single-product schedule, so batches match it
+    // Use the doubling step of single products, so that batches match them
     if (dimension >= 16 && dimension <= 64) {
         for (size_t i = 0; i < count; i++) {
             cc_doubling_mul(out + i * out_stride, x + i * x_stride,

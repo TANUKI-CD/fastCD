@@ -20,10 +20,9 @@
 #endif
 
 /* Benchmark runner for the SIMD kernels of real and complex multiplication.
- * It times each operation with the scalar code and with every lane count
- * that the processor runs, selecting each in turn with fastcd_simd_set_limit
- * in one process, so that a block compares them on the same operands a few
- * milliseconds apart. The operations are those the kernels serve:
+ * For one dimension it times each operation that the kernels serve with the
+ * scalar code and with every lane count that the processor runs, selecting
+ * each in turn with fastcd_simd_set_limit. The operations are
  *
  *   real_single            one quasilinear product per call
  *   real_batch             one batch of quasilinear products
@@ -33,13 +32,16 @@
  *   complex_single         one quasilinear product over C per call
  *   complex_batch          one batch of quasilinear products over C
  *
- * The operands come from a fixed linear congruential generator, so every
- * machine multiplies the same elements. Outside timing, the runner checks
- * that every lane count returns the bits of the scalar code, and it reports
- * a digest of the scalar results of each operation, which is the same on
- * every machine that computes the same products. Each block rotates the
- * tasks to balance their positions and runs at its own stack offset (see
- * stack_offset.h). */
+ * Each block times every operation once at every lane count, in an order
+ * rotated from block to block to balance positions, and at its own stack
+ * offset (see stack_offset.h). All blocks run in one process, so the lane
+ * counts are compared on the same operands and close together in time.
+ *
+ * The corpus of operands comes from a fixed linear congruential generator,
+ * so every machine multiplies the same elements. Outside timing, the runner
+ * checks that every lane count returns the bits of the scalar code and
+ * reports a digest of the scalar results of each operation, so that equal
+ * digests from two machines show that they computed the same products. */
 
 enum { REAL_SINGLE, REAL_BATCH, DIRECT_BATCH, CC_BATCH, AUTO_BATCH,
     COMPLEX_SINGLE, COMPLEX_BATCH, OPERATIONS };
@@ -74,7 +76,7 @@ static uint64_t now_ns(void) {
 #endif
 }
 
-// Return the doubles in one element of an operation
+// Count the doubles in one element of an operation
 static size_t element_doubles(const Setup* s, int operation) {
     return operation >= COMPLEX_SINGLE ? 2 * s->n : s->n;
 }
@@ -112,7 +114,7 @@ static int run(const Setup* s, int operation) {
             s->trials, n, algorithm, &s->real_work) == FASTCD_SUCCESS;
 }
 
-// Return the products of one pass of an operation
+// Count the products in one pass of an operation
 static size_t products(const Setup* s, int operation) {
     return operation >= COMPLEX_SINGLE ? s->trials / 2 : s->trials;
 }
@@ -124,7 +126,7 @@ typedef struct {
     uint64_t elapsed;
 } Observation;
 
-// Time an observation's corpus passes, returning zero if any call fails
+// Time an observation's passes at its lane count, returning 0 if a call fails
 static int observe(void* context) {
     Observation* o = context;
     uint64_t start;
@@ -162,7 +164,10 @@ static size_t parse(const char* value) {
 
 // Name the compiler that built the runner
 static const char* compiler(void) {
-#if defined(__VERSION__)
+#if defined(__GNUC__) && !defined(__clang__)
+    // The version string of GCC has no name in it, unlike that of Clang
+    return "gcc " __VERSION__;
+#elif defined(__VERSION__)
     return __VERSION__;
 #else
     return "unknown";

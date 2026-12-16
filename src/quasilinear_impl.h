@@ -5,10 +5,9 @@
  * of an operand as a in a real plane and b in an imaginary plane. The file
  * is included once for each instantiation, after the generated leaves, with
  * FASTCD_REAL, FASTCD_ZERO, and FASTCD_NAME selecting the coefficient type
- * and the prefix of the names: quasilinear.c instantiates it for doubles and
- * for FastCDPair, whose two lanes belong to two independent products, and
- * complex.c for doubles, to run the kernel on complex coefficients with iota
- * taken as i. */
+ * and the prefix of the names: quasilinear.c instantiates it for doubles
+ * with the prefix fastcd_, and complex.c for doubles with the prefix c128_,
+ * to run the kernel on complex coefficients with iota taken as i. */
 
 #include "balanced_sum.h"
 

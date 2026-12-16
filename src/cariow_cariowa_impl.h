@@ -1,9 +1,9 @@
 /* The table-driven Cariow-Cariowa kernel, which evaluates the products above
  * the straight-line dimensions in the notation of cariow_cariowa.c. It is
  * included after the generated straight-line kernels, with FASTCD_REAL,
- * FASTCD_ZERO, and FASTCD_NAME selecting scalar coefficients or the lanes of
- * a SIMD type, and every instantiation performs the same arithmetic in each
- * lane.
+ * FASTCD_ZERO, and FASTCD_NAME selecting scalar coefficients or a lane type
+ * of simd_impl.h, and every instantiation performs the same arithmetic in
+ * each lane.
  *
  * A product forms c in 2N scratch coefficients by the stages of the
  * straight-line kernels, then reads M_k from row k of a generated mask
@@ -31,8 +31,8 @@
 #endif
 
 /* The expansion of a mask word does not depend on the coefficient type, so
- * a translation unit that includes this file more than once compiles it
- * once. */
+ * it is compiled once however many times a translation unit includes this
+ * file. */
 #ifndef FASTCD_CC_EXPAND_WORD
 #define FASTCD_CC_EXPAND_WORD
 
@@ -76,7 +76,6 @@ static void FASTCD_NAME(cc_wht)(FASTCD_REAL* restrict a, size_t dimension) {
     }
 }
 
-/* The ^ operator is bitwise XOR, selecting the unique j with i xor j = k. */
 // Accumulate x_i y_(i xor k) for i = base + positions[t] in M_k
 #define FASTCD_CC_TERM(partial, t) \
     do { \

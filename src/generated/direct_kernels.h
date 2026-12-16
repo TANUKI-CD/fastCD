@@ -4,9 +4,10 @@
  * Straight-line direct products of dimension 1 through 32, the leaves of the
  * recursion in src/direct_impl.h. Each output coordinate k is the signed sum
  * of the products x_i y_(i xor k), with the basis signs fixed in the code,
- * added in one chain in increasing order of i. The chains of eight output
- * coordinates advance together, one term each in turn, which keeps eight
- * independent sums in progress without changing the order of any of them.
+ * added in one chain in increasing order of i. To keep several independent
+ * sums in progress, the code advances the chains of each group of up to
+ * eight consecutive coordinates together, one term of each in turn, which
+ * does not change the order within any chain.
  *
  * This header has no include guard, because a translation unit may include
  * it more than once, with FASTCD_REAL, FASTCD_ZERO, and FASTCD_NAME selecting

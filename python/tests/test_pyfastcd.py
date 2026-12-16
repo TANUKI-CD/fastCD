@@ -1573,8 +1573,8 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
     def test_default_algorithm_names_the_automatic_selection(self) -> None:
         """Expose both automatic selections and reproduce operators bitwise."""
 
-        # Without the paired SIMD kernels, as in MSVC builds, batches at
-        # dimension 16 take the single-product choice direct, not cariow_cariowa
+        # Builds without SIMD kernels, such as MSVC builds, give batches the
+        # single-product choice: direct, not cariow_cariowa, at dimension 16
         paired = fcd.Algebra(dimension=16).default_batch_algorithm == "cariow_cariowa"
         for dimension in ALGORITHM_DIMENSIONS:
             algebra = fcd.Algebra(dimension=dimension)
@@ -1770,7 +1770,7 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                 )
 
     def test_simd_batches_and_odd_tail_match_scalar_products(self) -> None:
-        """Keep scalar rounding with paired, strided, and broadcast inputs."""
+        """Match single products bitwise on strided and broadcast batches."""
 
         rng = np.random.default_rng(20260906)
         for dimension in (16, 32, 64, 128):
@@ -2883,7 +2883,7 @@ class FusedSumTests(unittest.TestCase):
         want = np.asarray(algebra.multiply(repeated, y)).sum(axis=0)
         got = algebra.multiply_sum(single, y)
         np.testing.assert_array_equal(np.asarray(got), want)
-        # Strided and Fortran-ordered sources are copied as needed
+        # A Fortran-ordered source, whose rows are not contiguous, is copied
         np.testing.assert_array_equal(
             np.asarray(algebra.multiply_sum(np.asfortranarray(x), y[::-1][::-1])),
             np.asarray(algebra.multiply(x, y)).sum(axis=0),

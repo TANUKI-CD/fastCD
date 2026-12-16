@@ -129,10 +129,13 @@ int main() {
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--leaf", type=int, choices=(8, 16, 32, 64), default=64)
-    parser.add_argument("--chains", type=int, choices=(4, 8), default=4)
-    parser.add_argument("--words", type=int, choices=(1, 2, 4), default=4)
+    parser.add_argument("--output", type=Path, help="JSON report to write")
+    parser.add_argument("--leaf", type=int, choices=(8, 16, 32, 64), default=64,
+                        help="value of FASTCD_CC_LEAF")
+    parser.add_argument("--chains", type=int, choices=(4, 8), default=4,
+                        help="value of FASTCD_CC_TABLE_CHAINS")
+    parser.add_argument("--words", type=int, choices=(1, 2, 4), default=4,
+                        help="value of FASTCD_CC_WORD_BLOCK")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     compiler = shlex.split(os.environ.get("CXX", "c++"))
@@ -164,19 +167,25 @@ def main() -> None:
              "src/cariow_cariowa_impl.h",
              "src/generated/cariow_cariowa_kernels.h",
              "src/generated/cariow_cariowa_masks.h", "tools/generate_kernels.py"]
-    document = {"status": "ok", "method": "operator-instrumented actual scalar kernels",
+    document = {"status": "ok",
+                "method": ("the scalar kernels compiled as C++ with a number type "
+                           "that counts its own operations"),
                 "leaf": args.leaf, "chains": args.chains,
                 "word_block": args.words, "counts": rows,
                 "source_sha256": {name: hashlib.sha256(
                     (root / name).read_bytes()).hexdigest() for name in files},
-                "scope": ("uniform CC schedule; the optional outer doubling "
-                          "build is not measured"),
-                "A_convention": "published model excludes known-zero operations",
-                "A_executed_convention": ("source-level executed binary additions; "
-                                          "includes exact zero operations, "
-                                          "not a native-instruction count"),
-                "small_dimension_note": ("the generated schedule has M2/A1/E1 at N1 "
-                                         "and E3 at N2")}
+                "scope": ("the Cariow-Cariowa schedule without an outer doubling "
+                          "step; the build with one (FASTCD_CC_DOUBLING=1) is not "
+                          "counted"),
+                "A_convention": ("A follows docs/mathematics.md, in which operations "
+                                 "on known zeros are free"),
+                "A_executed_convention": ("the additions that the source executes, "
+                                          "including those that start a chain from "
+                                          "zero; this is not a count of machine "
+                                          "instructions"),
+                "small_dimension_note": ("the generated schedule has M = 2, A = 1, "
+                                         "and E = 1 at dimension 1, and E = 3 at "
+                                         "dimension 2")}
     if args.output:
         args.output.write_text(json.dumps(document, indent=2) + "\n")
     print(json.dumps(document, indent=2))

@@ -12,7 +12,7 @@ import stability_block_size as block_size
 import stability_cc_performance as cc_performance
 import stability_speed as speed
 import stability_speed_report as speed_report
-from stability_timing import interval, paired
+from stability_timing import interval, paired, scalar_build
 
 
 def test_paired_ratio_is_the_median_of_block_ratios():
@@ -41,8 +41,8 @@ def test_speed_summary_and_table_compare_balanced_with_sequential():
     assert row["direct_control"] == pytest.approx(1.0)
     assert row["direct_over_balanced"] == pytest.approx(400 / 105)
     table = speed_report.render(data)
-    assert "| real | simd | single | 64 | 100 | 105 | 1.05 [1.05, 1.05] | 400 | 3.81 | 1 |" in table
-    assert "pinned to CPU 3" in table
+    assert "| real | single | 64 | 100 | 105 | 1.050 [1.050, 1.050] | 400 | 3.810 | 1.000 |" in table
+    assert "paired blocks on logical CPU 3" in " ".join(table.split())
     assert speed_report.summary_csv(data).splitlines()[0].startswith("domain,backend,mode,dimension")
 
 
@@ -58,8 +58,8 @@ def test_cc_table_uses_direct_as_the_only_control():
         summary.append({"backend": "simd", "dimension": 512, "mode": "single", "algorithm": algorithm,
                         **cc_performance.summarize(values, "single", algorithm)})
     table = cc_performance.render({"completed": True, "blocks": 12, "affinity": [3], "summary": summary})
-    rows = [line for line in table.splitlines() if line.startswith("| simd")]
-    assert rows == ["| simd | single | 512 | 10 | 10.2 | 1.02 [1.02, 1.02] | 1.01 |"]
+    rows = [line for line in table.splitlines() if line.startswith("| single")]
+    assert rows == ["| single | 512 | 10 | 10.2 | 1.020 [1.020, 1.020] | 1.010 |"]
 
 
 def test_block_size_ratios_compare_with_block_eight():
@@ -69,7 +69,7 @@ def test_block_size_ratios_compare_with_block_eight():
     assert summary["ratio_16_over_8"] == pytest.approx(0.95)
     data = {"completed": True, "blocks": 3, "affinity": [3], "block_sizes": [4, 8, 16],
             "reference_block_size": 8, "summary": [{"domain": "real", "dimension": 64, "mode": "single", **summary}]}
-    assert "| real | single | 64 | 11 | 10 | 9.5 | 1.1 [1.1, 1.1] | 0.95 [0.95, 0.95] |" in block_size.render(data)
+    assert "| real | single | 64 | 11 | 10 | 9.5 | 1.100 [1.100, 1.100] | 0.950 [0.950, 0.950] |" in block_size.render(data)
     assert block_size.parse_build("4=/tmp/b")[0] == 4
 
 
@@ -111,10 +111,10 @@ def test_readme_describes_the_comparison_files_and_verification(tmp_path):
     (tmp_path / "raw").mkdir()
     (tmp_path / "raw" / "accuracy.json").write_text("{}\n")
     text = archive.readme(tmp_path)
-    assert text.startswith("# Stability study, 2099-01-01\n")
+    assert text.startswith("# Stability study of 2099-01-01\n")
     assert f"commit `{'a' * 40}`" in text and f"commit `{'b' * 40}`" in text
     assert "`-O3 -DNDEBUG -fno-fast-math`" in text
-    assert "| accuracy | Measure every error against the exact product. | 5 min 01 s |" in text
+    assert "| accuracy | Measure the error of every case against the exact product. | 5 min 01 s |" in text
     assert "| `accuracy-tables.md` |" in text and "| `raw/accuracy.json` |" in text
     assert "python3 tools/check_stability_archives.py" in text
     assert "smoke" not in text
@@ -125,7 +125,7 @@ def test_readme_describes_the_comparison_files_and_verification(tmp_path):
 
 def test_readme_marks_a_smoke_run(tmp_path):
     write_study(tmp_path, "smoke")
-    assert "**smoke** run, made to test the tooling" in archive.readme(tmp_path)
+    assert "**This is a smoke run, made to test the tooling," in archive.readme(tmp_path)
 
 
 def test_speed_key_figures_summarize_ratio_ranges():
@@ -141,6 +141,37 @@ def test_speed_key_figures_summarize_ratio_ranges():
     assert figures["complex_by_dimension"] == {"64": [1.07, 1.07]}
     assert figures["direct_control_real"] == [0.99, 1.01]
     assert figures["direct_over_balanced_real_largest"] == {"dimension": 1024, "single": 19.0}
+
+
+def test_speed_key_figures_accept_scalar_builds_alone():
+    rows = [{"domain": "real", "backend": "scalar", "mode": "single", "dimension": n,
+             "balanced_over_sequential": ratio, "balanced_over_sequential_95ci": [ratio, ratio],
+             "direct_control": 1.0, "direct_over_balanced": 5.0} for n, ratio in ((64, 1.09), (1024, 1.11))]
+    figures = archive.speed_figures({"summary": rows})
+    assert figures["backends"] == ["scalar"]
+    assert figures["real_scalar_from_64"] == [1.09, 1.11]
+    assert figures["real_simd_from_64"] is None
+    assert figures["direct_over_balanced_real_largest"] == {"dimension": 1024}
+
+
+def test_timing_comparisons_accept_only_builds_without_simd_kernels(tmp_path):
+    record = tmp_path / "fastcd-build-Release.txt"
+    record.write_text("compiler=cc\ndefinitions=FASTCD_SUM_BLOCK=4 FASTCD_DISABLE_SIMD=1\nrunner_options=\n")
+    assert scalar_build(tmp_path) == tmp_path.resolve()
+    record.write_text("compiler=cc\ndefinitions=FASTCD_SIMD_X86=1 FASTCD_SUM_SIMD=1\nrunner_options=\n")
+    with pytest.raises(ValueError, match="FASTCD_DISABLE_SIMD=1"):
+        scalar_build(tmp_path)
+
+
+def test_readme_names_the_kernels_of_the_measured_build(tmp_path):
+    write_study(tmp_path)
+    assert "Multiplication kernels" not in archive.readme(tmp_path)
+    builds = json.loads((tmp_path / "builds.json").read_text())
+    builds["builds"]["balanced-simd"]["kernels"] = {"name": "avx512", "lanes": 8}
+    (tmp_path / "builds.json").write_text(json.dumps(builds))
+    text = archive.readme(tmp_path)
+    assert "| Multiplication kernels | avx512, 8 lanes |" in text
+    assert "without the SIMD kernels of multiplication (`FASTCD_DISABLE_SIMD=1`)" in " ".join(text.split())
 
 
 class FakeLibrary:

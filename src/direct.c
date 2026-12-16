@@ -10,9 +10,8 @@
  * recursion, FASTCD_DIRECT_LEAF can change the last bits of a result.
  *
  * This file holds the scalar code, which every build has. In builds with
- * SIMD kernels, batches of two or more products from dimension
- * FASTCD_SIMD_BATCH_MIN, or FASTCD_SIMD_DIRECT_PAIR_MIN where the kernels
- * have 2 lanes, put a different product in each lane of the kernels of
+ * SIMD kernels, batches of two or more products at the dimensions that
+ * simd.h sets put a different product in each lane of the kernels of
  * direct_simd.h, with the same arithmetic in each lane as a single product.
  */
 
@@ -73,9 +72,6 @@ static void direct_scalar_batch(double* restrict out, size_t out_stride,
     }
 }
 
-/* The SIMD kernels take the leading products in whole groups, one product
- * per lane, and direct_scalar_batch evaluates whatever they leave, which is
- * the whole batch below their dimensions. */
 // Evaluate a validated strided batch of direct products
 void fastcd_direct_mul_batch(double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,
@@ -89,10 +85,9 @@ void fastcd_direct_mul_batch(double* restrict out, size_t out_stride,
             count - done, dimension, workspace);
 }
 
-/* The recursion needs K scratch coefficients at each level of dimension K
- * above the leaves. A build with SIMD kernels asks for the larger of that
- * and the packing storage of a batch kernel that exceeds its stack buffer,
- * so that one length serves single products and batches. */
+/* A build with SIMD kernels asks for the larger of the scratch of the
+ * recursion and the packing storage that a direct batch takes from its
+ * caller, so that one length serves single products and batches. */
 // Return the scratch length used by the direct product
 size_t fastcd_direct_workspace(size_t dimension) {
     size_t simd = fastcd_simd_batch_workspace(FASTCD_SIMD_DIRECT_BATCH,

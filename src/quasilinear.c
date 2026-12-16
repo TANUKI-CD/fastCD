@@ -20,11 +20,10 @@
  * the speed but not the result.
  *
  * This file holds the scalar recursion, which every build has. In builds
- * with SIMD kernels, a single product or alternating product from dimension
- * FASTCD_SIMD_QL_MIN and the batches of dimensions FASTCD_SIMD_BATCH_MIN
- * through FASTCD_SIMD_QL_BATCH_MAX run the kernels of quasilinear_simd.h,
- * which perform the operations of the scalar recursion in each lane and so
- * return its result.
+ * with SIMD kernels, single products and alternating products from
+ * dimension FASTCD_SIMD_QL_MIN, and batches from FASTCD_SIMD_BATCH_MIN
+ * through FASTCD_SIMD_QL_BATCH_MAX, run the kernels of quasilinear_simd.h,
+ * which return the result of the scalar recursion.
  */
 
 #ifndef FASTCD_QL_COMPLEX_LEAF
@@ -49,8 +48,8 @@
 #undef FASTCD_ZERO
 #undef FASTCD_REAL
 
-/* A product at or below the full leaf is generated straight-line code, which
- * no kernel replaces. */
+/* Products through the full leaf run the generated straight-line code
+ * without consulting the SIMD dispatch. */
 // Evaluate one complete quasilinear product without validation
 void fastcd_quasilinear_mul(double* restrict out, const double* x,
         const double* y, size_t dimension, double* restrict workspace) {
@@ -81,10 +80,11 @@ void fastcd_quasilinear_cross(double* restrict out, const double* x,
     fastcd_ql_cross_recursive(out, x, y, dimension, workspace);
 }
 
-/* A product above the full leaf goes through fastcd_quasilinear_mul and so
- * still runs the single-product SIMD kernel where there is one. */
-// Evaluate a validated batch one product at a time, out of line in SIMD
-// builds so the loop's register allocation stays independent of SIMD dispatch
+/* Products above the full leaf go through fastcd_quasilinear_mul, and so
+ * through the single-product SIMD kernel where there is one. In SIMD builds
+ * the function is out of line, so that the register allocation of its loops
+ * does not depend on the SIMD dispatch in fastcd_quasilinear_mul_batch. */
+// Evaluate a validated batch one product at a time
 #if FASTCD_HAVE_SIMD
 __attribute__((noinline))
 #endif
@@ -117,9 +117,9 @@ static void ql_scalar_batch(double* restrict out, size_t out_stride,
     }
 }
 
-/* The SIMD kernels take the leading products in whole groups, one product
- * per lane, and ql_scalar_batch evaluates whatever they leave, which is the
- * whole batch outside their dimensions. */
+/* fastcd_simd_batch evaluates the leading products in whole groups of
+ * lanes, and ql_scalar_batch the rest, which is the whole batch at a
+ * dimension without a batch kernel. */
 // Evaluate a validated strided batch of quasilinear products
 void fastcd_quasilinear_mul_batch(double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,
@@ -133,7 +133,7 @@ void fastcd_quasilinear_mul_batch(double* restrict out, size_t out_stride,
             workspace);
 }
 
-// Return the scratch length of one call to the complex kernel
+// Return the scratch length of one call of the kernel C_k
 static size_t complex_workspace(size_t dimension) {
     size_t total = 0;
 
@@ -146,8 +146,9 @@ static size_t complex_workspace(size_t dimension) {
 
 /* The scalar recursion needs the scratch of the kernel C_(n-1). A build with
  * SIMD kernels asks for the larger of that and the scratch of the
- * single-product kernel, so that one length serves whichever code runs. The
- * batch kernels keep their packing storage on the stack. */
+ * single-product kernel, so that one length serves whichever code runs.
+ * The length serves batches too, because the batch kernels take no
+ * workspace from the caller. */
 // Return the scratch length of the quasilinear and alternating products
 size_t fastcd_quasilinear_workspace(size_t dimension) {
     size_t scalar;

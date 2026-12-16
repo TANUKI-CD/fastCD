@@ -1,3 +1,9 @@
+/*
+ * Finite-field plans and the checks every product shares:
+ * fastcd_ff_plan_init and fastcd_ff_cd_workspace_size of <fastcd/finite.h>,
+ * the buffer validation fastcd_ff_validate declared in internal.h, and
+ * fastcd_ff_status_string.
+ */
 #include <limits.h>
 #include "internal.h"
 #include "finite_backend.h"

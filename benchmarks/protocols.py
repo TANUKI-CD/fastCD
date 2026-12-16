@@ -262,23 +262,32 @@ def run(args: argparse.Namespace) -> int:
     if args.protocol == "all":
         document["status"] = "ok"
         args.output.write_text(json.dumps(document, indent=2) + "\n")
+        questions = {
+            "real": "Which of the direct, Cariow-Cariowa, and quasilinear algorithms is the "
+                    "fastest over real coefficients at each dimension?",
+            "domains": "From which dimension is the quasilinear algorithm faster than direct "
+                       "multiplication over C and over finite fields?",
+            "flint": "How does fastCD's finite-field arithmetic compare with the same work "
+                     "done with FLINT (Fast Library for Number Theory), an independent "
+                     "exact-arithmetic C library?",
+        }
+        reports = document["reports"]
+        numbers = {2: "two", 3: "three"}
         lines = [
-            "# Benchmark protocols",
-            "",
-            "Each protocol has its own JSON observations and Markdown report.",
-            "",
-            "The real protocol preserves the real direct/Cariow-Cariowa/quasilinear "
-            "experiment. Domains compares direct and quasilinear over complex and "
-            "finite fields. FLINT (Fast Library for Number Theory) supplies the "
-            "independent coefficient arithmetic used in the optional scalar and "
-            "complete CD comparisons.",
-            "",
-            "| Protocol | Results | Raw data |",
-            "|---|---|---|",
+            "# Benchmark run of several protocols", "",
+            *common.report.paragraph(
+                "This run timed fastCD's multiplication with",
+                f"{numbers.get(len(reports), str(len(reports)))} protocols, one",
+                "after another from one build, and each protocol wrote its own report and",
+                "JSON file."),
+            "| Protocol | Question | Report | Data |",
+            "|:---|:---|:---|:---|",
         ]
-        for entry in document["reports"]:
+        for entry in reports:
             lines.append(
-                f"| {entry['protocol']} | [Report]({entry['markdown']}) | [JSON]({entry['json']}) |"
+                f"| {entry['protocol']} | {questions.get(entry['protocol'], '')} | "
+                f"[{entry['markdown']}]({entry['markdown']}) | "
+                f"[{entry['json']}]({entry['json']}) |"
             )
         args.output.with_suffix(".md").write_text("\n".join(lines) + "\n")
         partial.unlink()

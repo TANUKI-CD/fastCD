@@ -1,11 +1,10 @@
 /*
  * Batches of direct products with a different product in each lane. It is
  * included by simd_impl.h, which instantiates the recursion of direct_impl.h
- * and its generated leaves at the lane type, so every lane performs the
- * operations of one scalar product, for the same value of
- * FASTCD_DIRECT_LEAF. The scratch of the recursion is that of the scalar
- * product in vectors, less than 2N of them after the three planes of the
- * operands and the result.
+ * and its generated leaves at FastCDVec, so every lane performs the
+ * operations of one scalar product with the same FASTCD_DIRECT_LEAF. After
+ * the planes of the operands and the result, the recursion takes as many
+ * vectors of scratch as a scalar product takes doubles, less than 2N.
  */
 
 // Evaluate a strided batch of direct products, one product per lane

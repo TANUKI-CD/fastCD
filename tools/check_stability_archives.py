@@ -14,8 +14,10 @@ the script checks two things:
 It also checks that each table that docs/stability.md delimits with BEGIN and
 END markers equals the corresponding table of the newest study, the last
 directory in name order. With --full, the raw files must be present and match
-as well, and every table is regenerated from them, which needs NumPy;
-otherwise the script uses only the standard library. It never writes a file.
+as well, and every table of a study written in the current report format is
+regenerated from them, which needs NumPy; the tables of a study in an earlier
+format are covered by their checksums alone. Otherwise the script uses only
+the standard library. It never writes a file.
 """
 
 from __future__ import annotations
@@ -113,7 +115,11 @@ def check_archive(root: Path, directory: Path, full: bool) -> dict[str, Any]:
               "baseline_commit": study["baseline_commit"], "commit": study["commit"],
               "measured_source": check_commit(root, study)}
     if full:
-        report["tables_regenerated"] = regenerate(directory)
+        # A study in an earlier format keeps its files, which the checksums cover
+        current = study.get("report_format", 1) == archive.REPORT_FORMAT
+        report["tables_regenerated"] = (
+            regenerate(directory) if current
+            else "not regenerated: the study was written in an earlier report format")
     return report
 
 

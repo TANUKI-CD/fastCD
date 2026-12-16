@@ -477,6 +477,10 @@ static void test_library_info(void) {
     printf("\n=== library information ===\n");
 
     CHECK(version != NULL && version[0] != '\0', "version string is nonempty");
+    CHECK(strcmp(fastcd_sum_simd_name(), "portable") == 0
+            || strcmp(fastcd_sum_simd_name(), "avx2") == 0
+            || strcmp(fastcd_sum_simd_name(), "avx512") == 0,
+            "fused-sum kernel has one of its three names");
     CHECK(version != NULL && isdigit((unsigned char)version[0]) != 0
             && strchr(version, '.') != NULL,
             "version string looks like a semantic version");
@@ -527,7 +531,7 @@ static void test_library_info(void) {
 
 /* ---------- Dimension utilities ---------- */
 
-// Test power-of-two validation and dimension/level round trips
+// Test power-of-two validation and round trips between dimension and level
 static void test_dimension_utilities(void) {
     const size_t bit_count = sizeof(size_t) * CHAR_BIT;
     size_t value = 777;
@@ -1355,7 +1359,7 @@ static void test_overlap_validation(void) {
         CHECK(products[p](storage + 1, storage, separate, dimension,
                     &workspace.value) == FASTCD_OVERLAPPING_BUFFERS
                 && arrays_bitwise(storage, snapshot, 9),
-                "%s rejects partial output/input overlap", product_names[p]);
+                "%s rejects partial overlap of output and input", product_names[p]);
         CHECK(products[p](output, storage, storage + 1, dimension,
                     &workspace.value) == FASTCD_OVERLAPPING_BUFFERS
                 && array_is(output, dimension, SENTINEL),
@@ -1387,7 +1391,7 @@ static void test_overlap_validation(void) {
         CHECK(crosses[c](storage + 1, storage, separate, dimension,
                     &workspace.value) == FASTCD_OVERLAPPING_BUFFERS
                 && arrays_bitwise(storage, snapshot, 9),
-                "%s rejects partial output/input overlap", cross_names[c]);
+                "%s rejects partial overlap of output and input", cross_names[c]);
         CHECK(crosses[c](output, storage, storage + 1, dimension,
                     &workspace.value) == FASTCD_OVERLAPPING_BUFFERS
                 && array_is(output, dimension, SENTINEL),
@@ -2769,7 +2773,7 @@ static void test_batch_multiplication(void) {
             CHECK(mul_route_batch(route, x + 1, x_stride, x, x_stride, y,
                         y_stride, batch_count, dimension, &workspace.value)
                     == FASTCD_OVERLAPPING_BUFFERS,
-                    "%s rejects partial output/input overlap N=%zu",
+                    "%s rejects partial overlap of output and input N=%zu",
                     route->name, dimension);
             if (dimension > 1) {
                 CHECK(mul_route_batch(route, out, out_stride, x, x_stride,
@@ -2891,7 +2895,7 @@ static void test_batch_multiplication(void) {
     }
 }
 
-// Check floating batches, odd tails, and N beyond the SIMD storage bound
+// Check floating batches, odd tails, and N beyond the stack packing storage
 static void test_batch_backends(void) {
     const size_t dimensions[] = {16, 32, 64, 128, 1024, 2048, 4096, 8192};
 
@@ -3044,7 +3048,7 @@ static void test_batch_minimal_spans(void) {
     }
 }
 
-// Check complete products against the oracle above the SIMD pairing limit
+// Check batches at N = 2048 through 8192 against single products and the oracle
 static void test_large_dimension_products(void) {
     const size_t dimensions[] = {2048, 4096, 8192};
     const size_t count = 3;
@@ -3745,7 +3749,7 @@ static void test_reference_oracle(void) {
 }
 
 #if defined(FASTCD_TEST_SIMD_LIMIT)
-// Use kernels with at most lanes lanes from now on (src/simd.h)
+// Use SIMD kernels with at most lanes lanes (internal, from src/simd.h)
 void fastcd_simd_set_limit(size_t lanes);
 #endif
 

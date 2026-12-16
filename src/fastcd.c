@@ -65,7 +65,7 @@ static bool ranges_overlap(const void* x, size_t x_bytes, const void* y,
     return x_address - y_address < y_bytes;
 }
 
-// Check output/input overlap while optionally permitting an exact alias
+// Check that the output overlaps no input, optionally permitting an exact alias
 static bool invalid_output_overlap(const void* out, size_t out_bytes,
         const void* input, size_t input_bytes, bool allow_exact) {
     if (out == input) return !allow_exact;
@@ -222,13 +222,14 @@ static bool valid_algorithm(FastCDAlgorithm algorithm) {
 
 /*
  * Algorithms selected by FASTCD_ALGORITHM_AUTO for dimension 2^level, the last
- * entry of each table applying to every larger dimension. Batches of two or
- * more products have their own table because, in builds with SIMD kernels,
- * they rank the algorithms differently below dimension 32. The tables do not
- * depend on the lane count that a processor selects, so the same call runs
- * the same algorithm, and returns the same result, wherever one build runs.
- * Both tables come from benchmarks/benchmark.py, in single and batch modes,
- * and are what to edit when a new run reorders the algorithms.
+ * entry of each table applying to every larger dimension. Builds with SIMD
+ * kernels have a second table for batches of two or more products, because
+ * the kernels change the ranking of the algorithms below dimension 32.
+ * Neither table depends on the lane count that a processor selects, so a call
+ * runs the same algorithm, and returns the same result, on every processor
+ * that runs one build. Both tables come from benchmarks/benchmark.py, in
+ * single and batch modes, and are what to edit when a new run reorders the
+ * algorithms.
  */
 static const FastCDAlgorithm auto_single_by_level[] = {
     FASTCD_ALGORITHM_QUASILINEAR,   /* 1 */
@@ -624,7 +625,7 @@ FastCDStatus fastcd_imag_cross_workspace_size(size_t dimension,
     return FASTCD_SUCCESS;
 }
 
-// Return two element buffers plus the automatic multiplication workspace
+// Return the length of two elements plus the AUTO multiplication workspace
 static FastCDStatus composite_workspace_size(size_t dimension,
         size_t* length) {
     size_t multiplication_length;
@@ -679,7 +680,7 @@ FastCDStatus fastcd_scalar_f64(double* out, size_t dimension, double value) {
     return FASTCD_SUCCESS;
 }
 
-// Set one output coefficient to form a standard basis element
+// Zero every coefficient of out, then set coefficient index to one
 FastCDStatus fastcd_basis_f64(double* out, size_t dimension, size_t index) {
     size_t bytes;
     FastCDStatus status = validate_element_extent(dimension, &bytes);

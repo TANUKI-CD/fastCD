@@ -2,12 +2,14 @@
 
 In a stability study the measured build combines the block totals of long
 Cariow-Cariowa correction sums by balanced accumulation, and this script
-measures what that costs. For each dimension, separately for the SIMD builds
-and for the scalar builds, every timing block times Cariow-Cariowa,
-quasilinear, and direct products, single and batched, with both builds. The
-first build follows the pattern baseline, measured, measured, baseline over
-four blocks, and the six tasks rotate by one position per block, so with a
-multiple of twelve blocks every task position sees both build orders.
+measures what that costs. Both builds are ones without the SIMD kernels
+of multiplication (FASTCD_DISABLE_SIMD=1), because the two commits can differ in those
+kernels as well as in their correction sums. For each dimension, every timing
+block times Cariow-Cariowa, quasilinear, and direct products, single and
+batched, with both builds. The first build follows the pattern baseline,
+measured, measured, baseline over four blocks, and the six tasks rotate by
+one position per block, so with a multiple of twelve blocks every task
+position sees both build orders.
 
 Direct arithmetic is identical in both builds, so its measured/baseline ratio
 is the control for noise between builds. Quasilinear arithmetic differs
@@ -25,6 +27,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import report as layout
 from stability_timing import (
     BOOTSTRAP,
     CORPUS_DISTRIBUTION,
@@ -33,6 +36,7 @@ from stability_timing import (
     paired,
     pin,
     real_task,
+    scalar_build,
     write_json,
 )
 
@@ -48,25 +52,34 @@ def summarize(values: dict[tuple[str, str, str], list[float]], mode: str, algori
 
 
 def render(result: dict[str, Any]) -> str:
-    """Markdown table of Cariow-Cariowa ratios with the direct control."""
+    """Return the table of Cariow-Cariowa times with the direct control."""
     if not result["completed"]:
         raise ValueError("Cariow-Cariowa timings did not finish; refusing a partial table")
     rows = {(r["backend"], r["mode"], r["dimension"], r["algorithm"]): r for r in result["summary"]}
-    # The en dash matches the archived tables, which --full re-renders exactly
-    lines = [f"Cariow–Cariowa products, {result['blocks']} paired blocks pinned to logical CPU "
-             f"{', '.join(map(str, result['affinity']))}. The baseline and measured columns are the "
-             "builds of the baseline and measured commits; times are medians in ns per product, and "
-             "brackets are paired bootstrap 95% intervals. The direct control is the measured / "
-             "baseline ratio of direct timings, whose arithmetic is identical in both builds.", "",
-             "| kernels | mode | N | baseline ns | measured ns | measured / baseline [95% CI] | direct control |",
-             "|:---|:---|---:|---:|---:|:---|---:|"]
+    cpus = ", ".join(map(str, result["affinity"]))
+    lines = [*layout.paragraph(
+        "The table gives the time of a Cariow-Cariowa product in the builds of the baseline and",
+        "the measured commit. The measured commit combines the block totals of the long",
+        "correction sums of this algorithm by balanced accumulation, which the baseline does",
+        "not. Both builds are without the SIMD kernels of multiplication, so that this is the",
+        "only difference between their Cariow-Cariowa products."),
+        *layout.paragraph(
+        f"The times are medians over {result['blocks']} paired blocks on logical CPU {cpus},",
+        "in ns per product, where a block times the same operands with both builds. \"Measured",
+        "/ baseline\" is the median of the ratios within each block, with a paired bootstrap",
+        "95% interval, so a value above 1 means that the measured build was the slower. The two",
+        "builds contain the same direct multiplication, and \"direct control\" is the same",
+        "ratio for the direct product, which shows the noise between the builds."),
+        "| Mode | N | Baseline, ns | Measured, ns | Measured / baseline | Direct control |",
+        "|:---|---:|---:|---:|:---|---:|"]
     for (backend, mode, n, algorithm), row in rows.items():
         if algorithm != "cariow_cariowa":
             continue
-        low, high = row["measured_over_baseline_95ci"]
         control = rows[backend, mode, n, "direct"]["measured_over_baseline"]
-        lines.append(f"| {backend} | {mode} | {n} | {row['baseline_ns']:.5g} | {row['measured_ns']:.5g} | "
-                     f"{row['measured_over_baseline']:.4g} [{low:.4g}, {high:.4g}] | {control:.4g} |")
+        lines.append(
+            f"| {mode} | {n} | {row['baseline_ns']:.5g} | {row['measured_ns']:.5g} | "
+            f"{layout.interval(row['measured_over_baseline'], row['measured_over_baseline_95ci'])} "
+            f"| {control:.3f} |")
     return "\n".join(lines) + "\n"
 
 
@@ -81,32 +94,32 @@ def summary_csv(result: dict[str, Any]) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for version in VERSIONS:
-        parser.add_argument("--" + version, type=Path, required=True, help=f"{version} build directory")
-        parser.add_argument("--" + version + "-scalar", type=Path, required=True,
-                            help=f"{version} build directory without explicit SIMD kernels")
+        parser.add_argument("--" + version, type=Path, required=True,
+                            help=f"{version} build directory, without the SIMD kernels of multiplication")
     parser.add_argument("--output", type=Path, required=True, help="JSON results file")
     parser.add_argument("--corpora", type=Path, required=True, help="directory for the operand corpora")
     parser.add_argument("--tables", type=Path, help="Markdown table to write when the timings finish")
     parser.add_argument("--csv", type=Path, help="CSV summary to write when the timings finish")
-    parser.add_argument("--dimensions", type=int, nargs="+", default=[16, 64, 128, 256, 512, 1024])
-    parser.add_argument("--blocks", type=int, default=12)
-    parser.add_argument("--minimum-ms", type=float, default=20)
-    parser.add_argument("--trials", type=int, default=32)
-    parser.add_argument("--cpu", type=int)
+    parser.add_argument("--dimensions", type=int, nargs="+", default=[16, 64, 128, 256, 512, 1024], help="dimensions to time")
+    parser.add_argument("--blocks", type=int, default=12, help="paired timing blocks per dimension, a multiple of twelve")
+    parser.add_argument("--minimum-ms", type=float, default=20, help="minimum duration of one observation, in ms")
+    parser.add_argument("--trials", type=int, default=32, help="operand pairs per dimension")
+    parser.add_argument("--cpu", type=int, help="logical CPU for the timings (default: not pinned)")
     args = parser.parse_args()
     if args.blocks < 12 or args.blocks % 12:
         parser.error("use a positive multiple of twelve blocks, so every task position sees both build orders")
     if any(n < 2 or n > 1024 or n & (n - 1) for n in args.dimensions):
         parser.error("dimensions must be powers of two from 2 through 1024")
     affinity = pin(args.cpu)
-    builds = {backend: {version: getattr(args, version + ("_scalar" if backend == "scalar" else "")).resolve()
-                        for version in VERSIONS} for backend in ("simd", "scalar")}
+    # "scalar" is the backend of every row, since only scalar builds are timed
+    builds = {"scalar": {version: scalar_build(getattr(args, version)) for version in VERSIONS}}
     result: dict[str, Any] = {
-        "schema": "fastcd-cc-performance-2", "completed": False,
+        "schema": "fastcd-cc-performance-3", "completed": False,
         "command": [sys.executable, *sys.argv], "python": sys.version, "affinity": affinity,
         "blocks": args.blocks, "minimum_ms": args.minimum_ms, "trials": args.trials, "warmup_passes": 2,
-        "version_order": "baseline/measured/measured/baseline over four blocks; the six algorithm/mode tasks rotate "
-                         "every block, so each task position sees both build orders across twelve blocks",
+        "version_order": "the build timed first follows the pattern baseline, measured, measured, "
+                         "baseline over four blocks, and the six tasks rotate by one position per "
+                         "block, so over twelve blocks every task position sees both build orders",
         "bootstrap": BOOTSTRAP, "corpus_distribution": CORPUS_DISTRIBUTION,
         "builds": {backend: {version: build_record(directory) for version, directory in versions.items()}
                    for backend, versions in builds.items()},

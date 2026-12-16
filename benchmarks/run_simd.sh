@@ -1,37 +1,39 @@
 #!/usr/bin/env bash
 # Build fastCD from this checkout, run the C tests, and record how the SIMD
 # kernels of multiplication compare with the scalar code on this machine, in
-# speed and in accuracy.  It runs on Linux and on macOS with the system
-# compiler, which is AppleClang on macOS, so one command serves x86 with
-# AVX2 or AVX-512, ARM with AArch64 SIMD, and Apple silicon.  Results go to
-# benchmark-results/ under a timestamped name, so nothing is overwritten;
-# build directories and logs go to build-simd-*/ (ignored by git).
+# speed and in accuracy. It runs on Linux and macOS, on x86 and ARM alike,
+# and by default with the system compiler, which is AppleClang on macOS.
+# Each run writes its results to a new timestamped directory under
+# benchmark-results/, so no run overwrites another, and makes each build
+# afresh under build-simd-<label>/, which git ignores.
 #
 #   benchmarks/run_simd.sh [--cpu N] [--label TEXT] [--cc COMPILER]
 #                          [--python PYTHON] [--blocks B]
 #                          [--dimensions 16,32,...] [--accuracy PROFILE]
 #
-# --cpu         logical CPU for the timing and accuracy runs (Linux only;
-#               default: first allowed).  On a processor whose cores differ
-#               in speed, name a fast core.  macOS has no pinning.
-# --label       suffix for the output names (default: git short hash)
+# --cpu         logical CPU for the timing and accuracy runs (Linux only).
+#               Without it the timing run takes the first allowed CPU of the
+#               highest maximum frequency, and the accuracy run is not
+#               pinned.
+# --label       text in the run's directory names (default: git short hash)
 # --cc          C compiler (default: $CC, or cc)
-# --python      Python for the drivers (default: python3).  The accuracy run
-#               needs NumPy and gmpy2 in it.
+# --python      Python for the drivers (default: python3), with NumPy, and
+#               with gmpy2 for the accuracy run
 # --blocks      observation blocks per dimension (default 24)
 # --dimensions  powers of two to time (default: the driver's 16..4096)
 # --accuracy    profile of benchmarks/stability.py: smoke, pilot, full, or
 #               none to skip the accuracy run (default pilot)
 #
-# The run has three parts.  The C tests include tests/test_simd.c, which
-# compares every lane count with the scalar code bit for bit.  The timing
+# The run has three parts. The C tests include tests/test_simd.c, which
+# compares every lane count with the scalar code bit for bit. The timing
 # part is benchmarks/simd.py, whose report gives the speedup of each lane
 # count and a digest of the results that is the same on every machine that
-# computed the same products.  The accuracy part builds the library twice as
+# computed the same products. The accuracy part builds the library twice as
 # a shared library, with the kernels and with FASTCD_DISABLE_SIMD=1, and
 # benchmarks/stability.py measures both against exact products and requires
 # their quasilinear products to agree bit for bit.
 #
+# Run from any directory; paths are resolved relative to the repository.
 # Run from any directory; paths are resolved relative to the repository.
 set -euo pipefail
 
@@ -84,7 +86,7 @@ if ! git -C "$root" diff --quiet 2>/dev/null; then
          "source hashes, not a commit" >&2
 fi
 
-# One configuration: a fresh Release build in its own directory.
+# Make a fresh Release build in a directory with the given CMake options
 configure_and_build() {
     local directory="$1"; shift
     rm -rf "$directory"
@@ -97,7 +99,7 @@ configure_and_build() {
         || { tail -50 "$directory/build.log" >&2; exit 1; }
 }
 
-# The shared library of a build directory, whatever the platform names it.
+# Print the path of the shared library in a build directory, .so or .dylib
 shared_library() {
     local path
     for path in "$1/libfastcd.so" "$1/libfastcd.dylib"; do

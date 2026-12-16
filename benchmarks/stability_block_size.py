@@ -4,11 +4,13 @@ Balanced accumulation adds the terms of a long sum in blocks of
 FASTCD_SUM_BLOCK terms, 1, 4, 8, or 16 (see src/balanced_sum.h), and then
 combines the block totals in a balanced tree. Each build is given as
 --build SIZE=DIRECTORY and is the measured source configured with
--DFASTCD_TUNING_DEFINITIONS=FASTCD_SUM_BLOCK=SIZE, except that the default
-size 8 needs no definition. The generated leaf kernels always use blocks of
-8, so only the sums outside them change. Every timing block runs all builds,
-in an order that rotates by one position per timing block, and the ratios
-compare each block size with 8.
+-DFASTCD_TUNING_DEFINITIONS="FASTCD_SUM_BLOCK=SIZE;FASTCD_DISABLE_SIMD=1",
+where the default size 8 needs only FASTCD_DISABLE_SIMD=1. The SIMD kernels
+of the quasilinear product exist only for blocks of 8, so the comparison is
+made without them at every size. The generated leaf kernels always use
+blocks of 8, so only the sums outside them change. Every timing block runs
+all builds, in an order that rotates by one position per timing block, and
+the ratios compare each block size with 8.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import report as layout
 from stability_timing import (
     BOOTSTRAP,
     CORPUS_DISTRIBUTION,
@@ -30,6 +33,7 @@ from stability_timing import (
     paired,
     pin,
     real_task,
+    scalar_build,
     write_json,
 )
 
@@ -54,21 +58,35 @@ def summarize(values: dict[int, list[float]]) -> dict[str, Any]:
 
 
 def render(data: dict[str, Any]) -> str:
-    """Markdown table of the block-size timings."""
+    """Return the table of the block-size times."""
     if not data["completed"]:
         raise ValueError("block-size timings did not finish; refusing a partial table")
-    others = [size for size in data["block_sizes"] if size != REFERENCE]
-    header = ["domain", "mode", "N", *(f"{size} ns" for size in data["block_sizes"]),
-              *(f"{size} / {REFERENCE} [95% CI]" for size in others)]
-    lines = [f"Quasilinear products, {data['blocks']} paired blocks pinned to CPU "
-             f"{', '.join(map(str, data['affinity']))}; medians in ns per product.", "",
-             "| " + " | ".join(header) + " |", "|:---|:---|" + "---:|" * (len(header) - 2)]
+    sizes = data["block_sizes"]
+    others = [size for size in sizes if size != REFERENCE]
+    listed = ", ".join(map(str, sizes[:-1])) + f", and {sizes[-1]}"
+    cpus = ", ".join(map(str, data["affinity"]))
+    header = ["Coefficients", "Mode", "N", *(f"Blocks of {size}, ns" for size in sizes),
+              *(f"{size} / {REFERENCE}" for size in others)]
+    lines = [*layout.paragraph(
+        "Balanced accumulation adds the terms of a long sum in sequence in blocks and combines",
+        f"the block totals pairwise, and the library uses blocks of {REFERENCE} terms. The table",
+        "gives the time of the quasilinear product of the measured commit built with blocks of",
+        f"{listed} terms, all without the SIMD kernels of multiplication, which exist only for",
+        f"blocks of {REFERENCE}."),
+        *layout.paragraph(
+        f"The times are medians over {data['blocks']} paired blocks on logical CPU {cpus}, in",
+        "ns per product, where a paired block times the same operands with every build. Each",
+        f"ratio divides the time of a block size by the time of blocks of {REFERENCE} within",
+        "each paired block and gives the median with a paired bootstrap 95% interval, so a",
+        f"value above 1 means that blocks of {REFERENCE} were the faster."),
+        "| " + " | ".join(header) + " |",
+        "|:---|:---|" + "---:|" * (1 + len(sizes)) + ":---|" * len(others)]
     for row in data["summary"]:
         cells = [row["domain"], row["mode"], str(row["dimension"]),
-                 *(f"{row['median_ns'][str(size)]:.4g}" for size in data["block_sizes"])]
+                 *(f"{row['median_ns'][str(size)]:.4g}" for size in sizes)]
         for size in others:
-            low, high = row[f"ratio_{size}_over_{REFERENCE}_95ci"]
-            cells.append(f"{row[f'ratio_{size}_over_{REFERENCE}']:.4g} [{low:.4g}, {high:.4g}]")
+            cells.append(layout.interval(row[f"ratio_{size}_over_{REFERENCE}"],
+                                         row[f"ratio_{size}_over_{REFERENCE}_95ci"]))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
@@ -92,12 +110,12 @@ def main() -> None:
                         help="SIZE=BUILD_DIRECTORY; repeat for each block size, including 8")
     parser.add_argument("--output", type=Path, required=True, help="JSON results file")
     parser.add_argument("--corpora", type=Path, required=True, help="directory for the operand corpora")
-    parser.add_argument("--blocks", type=int, default=4)
-    parser.add_argument("--minimum-ms", type=float, default=10)
-    parser.add_argument("--trials", type=int, default=16)
-    parser.add_argument("--real-dimensions", type=int, nargs="+", default=[64, 256, 1024])
-    parser.add_argument("--complex-dimensions", type=int, nargs="+", default=[64, 256])
-    parser.add_argument("--cpu", type=int)
+    parser.add_argument("--blocks", type=int, default=4, help="paired timing blocks per dimension")
+    parser.add_argument("--minimum-ms", type=float, default=10, help="minimum duration of one observation, in ms")
+    parser.add_argument("--trials", type=int, default=16, help="operand pairs per dimension")
+    parser.add_argument("--real-dimensions", type=int, nargs="+", default=[64, 256, 1024], help="dimensions timed over real coefficients")
+    parser.add_argument("--complex-dimensions", type=int, nargs="+", default=[64, 256], help="dimensions timed over complex coefficients")
+    parser.add_argument("--cpu", type=int, help="logical CPU for the timings (default: not pinned)")
     parser.add_argument("--tables", type=Path, help="Markdown table to write when the timings finish")
     parser.add_argument("--csv", type=Path, help="CSV summary to write when the timings finish")
     args = parser.parse_args()
@@ -105,15 +123,20 @@ def main() -> None:
     if len(builds) != len(args.build) or REFERENCE not in builds:
         parser.error(f"give each block size once, including {REFERENCE}")
     if args.blocks < 2 or args.minimum_ms <= 0 or args.trials < 1:
-        parser.error("use at least two blocks, a positive minimum time and at least one trial")
+        parser.error("use at least two blocks, a positive minimum time, and at least one trial")
+    try:
+        builds = {size: scalar_build(directory) for size, directory in builds.items()}
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     affinity = pin(args.cpu)
     sizes = sorted(builds)
     result: dict[str, Any] = {
-        "schema": "fastcd-stability-block-size-1", "completed": False,
+        "schema": "fastcd-stability-block-size-2", "completed": False,
         "command": [sys.executable, *sys.argv], "affinity": affinity,
         "blocks": args.blocks, "minimum_ms": args.minimum_ms, "trials": args.trials, "warmup_passes": 2,
         "block_sizes": sizes, "reference_block_size": REFERENCE,
-        "build_order": "the list of block sizes rotates by one position in each paired block",
+        "build_order": "the builds are timed in the order of their block sizes, rotated by one "
+                       "position per paired block",
         "bootstrap": BOOTSTRAP, "corpus_distribution": CORPUS_DISTRIBUTION,
         "builds": {str(size): build_record(directory) for size, directory in sorted(builds.items())},
         "corpora": [], "raw": [], "summary": [],

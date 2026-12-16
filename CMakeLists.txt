@@ -17,7 +17,7 @@ endif()
 
 project(fastCD
     VERSION ${FASTCD_VERSION_STRING}
-    DESCRIPTION "Cayley-Dickson arithmetic over real, complex and finite fields"
+    DESCRIPTION "Cayley-Dickson arithmetic over real, complex, and finite fields"
     LANGUAGES C)
 
 include(CTest)
@@ -122,7 +122,7 @@ endif()
 # SSE4.1, AVX2, and AVX-512 kernels chosen at run time. These generated
 # files, the fused-sum kernels, and the multiplication kernels below are the
 # only sources compiled with ISA flags.
-option(FASTCD_ENABLE_FINITE_SIMD "Runtime-dispatched finite x86 kernels" ON)
+option(FASTCD_ENABLE_FINITE_SIMD "Runtime-dispatched x86 kernels of finite-field multiplication" ON)
 set(FASTCD_HAVE_FINITE_SIMD OFF)
 if(FASTCD_ENABLE_FINITE_SIMD AND NOT FASTCD_TUNING_DEFINITIONS MATCHES "FASTCD_DISABLE_SIMD=1"
         AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i[3-6]86)$"
@@ -211,10 +211,11 @@ if(BUILD_TESTING)
     fastcd_configure_target(fastcd_tests)
     add_test(NAME fastcd.tests COMMAND fastcd_tests)
     set_tests_properties(fastcd.tests PROPERTIES TIMEOUT 600)
-    # A static build also runs the suite with the scalar code and with every
-    # lane count of the SIMD kernels below the widest. The suite sets the
-    # limit through an internal function, which a shared library does not
-    # export, and a limit above what the processor runs changes nothing.
+    # A static build also runs the suite with lane limits 1, 2, and 4, which
+    # select the scalar code and the SIMD kernels of 2 and 4 lanes; a limit at
+    # or above the widest lane count that the processor runs repeats the
+    # default run. Only a static build can set the limit, since a shared
+    # library does not export the internal function fastcd_simd_set_limit.
     if(NOT BUILD_SHARED_LIBS)
         target_compile_definitions(fastcd_tests PRIVATE FASTCD_TEST_SIMD_LIMIT=1)
         foreach(lanes 1 2 4)
@@ -244,6 +245,7 @@ if(BUILD_TESTING)
     target_compile_definitions(fastcd_sum_tests PRIVATE
         fastcd_fused_sum=test_fused_sum
         fastcd_fused_sum_kernels=test_fused_sum_kernels
+        fastcd_fused_sum_kernel_name=test_fused_sum_kernel_name
         fastcd_fused_sum_workspace=test_fused_sum_workspace
         fastcd_fused_sum_portable=test_fused_sum_portable
         fastcd_fused_sum_avx2=test_fused_sum_avx2
@@ -321,6 +323,13 @@ if(FASTCD_BUILD_BENCHMARK)
     add_executable(fastcd_sums_benchmark benchmarks/sums.c)
     target_link_libraries(fastcd_sums_benchmark PRIVATE fastcd::fastcd ${CMAKE_DL_LIBS})
     fastcd_configure_target(fastcd_sums_benchmark)
+    # The domains runner names the finite-field backend that the library
+    # selects through internal functions, which a shared library does not
+    # export.
+    if(NOT BUILD_SHARED_LIBS)
+        target_compile_definitions(fastcd_domains_benchmark PRIVATE
+            FASTCD_BENCHMARK_KERNEL_NAMES=1)
+    endif()
     # The SIMD runner selects each lane count through an internal function,
     # which a shared library does not export.
     if(NOT BUILD_SHARED_LIBS)
@@ -346,6 +355,10 @@ if(FASTCD_BUILD_BENCHMARK)
                 "Install FLINT and set CMAKE_PREFIX_PATH or PKG_CONFIG_PATH to its prefix.")
         endif()
         add_executable(fastcd_flint_benchmark benchmarks/flint.c)
+        if(NOT BUILD_SHARED_LIBS)
+            target_compile_definitions(fastcd_flint_benchmark PRIVATE
+                FASTCD_BENCHMARK_KERNEL_NAMES=1)
+        endif()
         target_include_directories(fastcd_flint_benchmark PRIVATE
             ${PROJECT_SOURCE_DIR}/src/finite)
         target_include_directories(fastcd_flint_benchmark SYSTEM PRIVATE

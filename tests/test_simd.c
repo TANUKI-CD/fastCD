@@ -3,10 +3,11 @@
  * fastcd_simd_set_limit, and each product must then equal, bit for bit, the
  * product that the scalar code returns for the same call. The cases cover
  * single products, alternating products, and batches over R with every
- * algorithm, and quasilinear products and batches over C, at every dimension
- * and with the counts, strides, and operand values that reach each path of
- * the kernels. Every call runs in a workspace of exactly the queried length,
- * at varying offsets from a 64-byte boundary, with guard words around it. */
+ * algorithm, and single products and batches over C, at power-of-two
+ * dimensions from 1 through a bound for each case, with varied counts,
+ * strides, and operand values. Every call runs in a workspace of exactly the
+ * queried length, at varying offsets from a 64-byte boundary, with guard
+ * words around it. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -35,10 +36,11 @@ static double uniform(uint64_t* state) {
     return (double)(int64_t)draw(state) / 4503599627370496.0 - 1.0;
 }
 
-/* The kinds are full-mantissa values, values spread over 600 binary orders
- * of magnitude, values with many zeros of both signs, small integers,
- * subnormal values, and values near 2^250, whose products are large but
- * whose sums stay finite at every dimension tested. */
+/* Kinds 0 through 5 are full-mantissa values, values spread over about 600
+ * binary orders of magnitude, values with many zeros of both signs, small
+ * integers, tiny values that are often subnormal, and values below 2^250 in
+ * magnitude, whose products are large but whose sums stay finite at every
+ * dimension tested. */
 // Draw one operand coordinate of a kind
 static double value(uint64_t* state, int kind) {
     double u = uniform(state);
@@ -92,8 +94,8 @@ static int guards_intact(const Guarded* g) {
 }
 
 /* One call of the library: a single product, an alternating product, or a
- * batch, over R or over C. Strides count coefficients, and width is the
- * number of doubles in a coefficient, 1 over R and 2 over C. */
+ * batch, over R or over C. Strides count coefficients, which are one double
+ * over R and two over C. */
 typedef struct {
     int complex_domain;
     int cross;
@@ -103,7 +105,7 @@ typedef struct {
     const double* y;
 } Call;
 
-// Return the doubles between the first and last coordinates of an operand
+// Count the doubles from the first coordinate of a strided array to its last
 static size_t span(const Call* c, size_t stride) {
     size_t width = c->complex_domain ? 2 : 1;
     return ((c->count - 1) * stride + c->n) * width;
@@ -193,11 +195,13 @@ static const FastCDAlgorithm real_algorithms[4] = {FASTCD_ALGORITHM_AUTO,
     FASTCD_ALGORITHM_DIRECT, FASTCD_ALGORITHM_CARIOW_CARIOWA,
     FASTCD_ALGORITHM_QUASILINEAR};
 
-/* A count of 1 through 17 and 33 leaves every possible remainder after the
- * kernels of 8, 4, and 2 lanes have taken their whole groups. */
+/* Besides a single product, the counts include the group sizes 2, 4, and 8,
+ * counts such as 7 and 15, which leave remainders for the narrower kernels
+ * and the scalar code, and 33, which runs several whole groups at every lane
+ * count. */
 static const size_t counts[11] = {1, 2, 3, 4, 5, 7, 8, 9, 15, 17, 33};
 
-// Fill count elements of a kind, width doubles per coefficient
+// Fill an array of doubles with values of one kind
 static void fill(double* a, size_t doubles, uint64_t* state, int kind) {
     for (size_t i = 0; i < doubles; i++) a[i] = value(state, kind);
 }
@@ -218,7 +222,7 @@ static int real_single_cases(void) {
             for (int a = 0; a < 4; a++) {
                 c.algorithm = real_algorithms[a];
                 if (!fastcd_algorithm_supports_dimension(c.algorithm, n)) continue;
-                // Direct products are scalar at every lane count
+                // Single direct products have no kernel and are slow when large
                 if (c.algorithm == FASTCD_ALGORITHM_DIRECT && n > 512) continue;
                 CHECK(agrees(&c, (size_t)trial % 8));
             }
@@ -285,7 +289,7 @@ static int batch_cases(int complex_domain, size_t max_n, size_t max_direct) {
     return 1;
 }
 
-// Compare single quasilinear products over C
+// Compare quasilinear and automatic single products over C
 static int complex_single_cases(void) {
     uint64_t state = 4242;
 
@@ -298,7 +302,7 @@ static int complex_single_cases(void) {
 
             fill(x, 2 * n, &state, trial % KINDS);
             fill(y, 2 * n, &state, (trial / 2) % KINDS);
-            // Real operands on odd trials, with every imaginary part zero
+            // On odd trials x is real, with every imaginary part zero
             if (trial % 2) for (size_t i = 1; i < 2 * n; i += 2) x[i] = 0.0;
             CHECK(agrees(&c, (size_t)trial % 8));
             c.algorithm = FASTCD_ALGORITHM_AUTO;
@@ -310,9 +314,9 @@ static int complex_single_cases(void) {
     return 1;
 }
 
-/* The query functions follow the limit: the lane count is a power of two no
- * larger than the limit, the name belongs to it, and a limit of 1 reports
- * the scalar code. */
+/* For each limit of 1, 2, 4, and 8, the lane count in use must be the
+ * smaller of the limit and the widest lane count, and the name must be that
+ * of its instruction set, or "scalar" for one lane. */
 // Check the public queries against the limit
 static int selection_cases(void) {
     size_t top = widest();

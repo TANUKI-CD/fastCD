@@ -279,13 +279,14 @@ static size_t parse(const char* value) {
     return (size_t)n;
 }
 
-// Set up, verify, calibrate, and time a single field/dimension corpus
+// Set up, verify, calibrate, and time the corpus of one field and dimension
 int main(int argc, char** argv) {
     if (argc == 2 && strcmp(argv[1], "--metadata") == 0) {
         printf("{\"schema\":\"fastcd-domains-1\",\"build_id\":\"%s\",\"version\":\"%"
-               "s\","
+               "s\",\"simd\":\"%s\",\"simd_lanes\":%d,"
                "\"algorithms\":[\"direct\",\"quasilinear\"],\"clock\":\"monotonic\"}\n",
-                FASTCD_BENCHMARK_BUILD_ID, fastcd_version_string());
+                FASTCD_BENCHMARK_BUILD_ID, fastcd_version_string(),
+                fastcd_simd_name(), fastcd_simd_lanes());
         return EXIT_SUCCESS;
     }
     Task t = {0};
@@ -421,6 +422,19 @@ int main(int argc, char** argv) {
             passes[task] *= 2;
         }
     }
+    /* Only a static library lets the runner ask which packed backend the
+     * plan selects, and the selection also reports a scratch length, which
+     * the plan already covers. */
+    const char* backend = "complex_quasilinear";
+    if (t.p) {
+#if defined(FASTCD_BENCHMARK_KERNEL_NAMES)
+        size_t backend_words = 0;
+        backend = fastcd_ff_finite_backend_name(
+                fastcd_ff_finite_select(&t.plan, 0, &backend_words));
+#else
+        backend = "not reported";
+#endif
+    }
     printf("{\"schema\":\"fastcd-domains-1\",\"char\":%" PRIu32 ",\"deg\":%" PRIu32
            ",\"dimension\":%zu,"
            "\"mode\":\"%s\",\"trials\":%zu,\"verified\":%zu,\"max_norm_scaled_error\":%"
@@ -433,7 +447,7 @@ int main(int argc, char** argv) {
             printf("%s%" PRIu32, j ? "," : "", t.plan.field.modulus[j]);
     printf("],\"backend\":\"%s\",\"default_algorithm\":\"%s\","
            "\"warmup\":%zu,\"min_time_ns\":%" PRIu64 ",\"observations\":[",
-            t.p ? "finite_shared_dispatch" : "complex_quasilinear",
+            backend,
             fastcd_algorithm_string(fastcd_domain_auto_algorithm(t.n)), warmup,
             minimum);
     const char* names[3] = {"direct", "quasilinear", "three_real"};

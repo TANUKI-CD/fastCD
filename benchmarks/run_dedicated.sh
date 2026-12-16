@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build fastCD from this checkout, run the C tests, and record one complete
-# benchmark run on a dedicated machine.  Results go to benchmark-results/
+# benchmark run on a dedicated machine. Results go to benchmark-results/
 # under a timestamped name, so nothing is overwritten; build directories
 # and logs go to build-bench-*/ (ignored by git).
 #
@@ -8,7 +8,8 @@
 #                               [--blocks B] [--modes batch,single]
 #                               [--dimensions 2,4,...] [--max-cc-dimension N]
 #
-# --cpu          logical CPU for the driver and runner (default: first allowed)
+# --cpu          logical CPU for the driver and runner (default: the first
+#                allowed CPU among those with the highest maximum frequency)
 # --label        suffix for the output names (default: git short hash)
 # --cc-doubling  also build and time the FASTCD_CC_DOUBLING=1 configuration
 #                into a second result file for comparison

@@ -2,17 +2,19 @@
  * The SIMD kernels of one lane count, FASTCD_SIMD_LANES, which simd_base.c,
  * simd_avx2.c, and simd_avx512.c each include once and compile for their
  * instruction set. The file defines the lane types and the packing of
- * elements into lanes, instantiates the generated leaves and the templates
- * of the direct and Cariow-Cariowa algorithms at the lane types, includes
- * the kernels of each algorithm, and collects their entry points in the
- * table that simd.c selects.
+ * elements into planes, instantiates the scalar templates and the leaves at
+ * the lane types, includes the kernels of each algorithm, and collects their
+ * entry points in the table that simd.c selects from.
  *
  * A lane type is a vector of 2, 4, or 8 doubles, and FastCDVec is the one
  * with FASTCD_SIMD_LANES lanes. Arithmetic on a vector acts on each lane
- * separately, so a template instantiated at a lane type performs its scalar
- * operations in every lane at once. The kernels are written with the vector
- * extensions of GCC and Clang and no instruction-set intrinsics, so the same
- * source serves SSE2, AVX2, AVX-512, and AArch64 SIMD.
+ * separately, so a template instantiated with FASTCD_REAL naming a lane type
+ * performs its scalar operations in every lane at once. The kernels use the
+ * vector extensions of GCC and Clang and no instruction-set intrinsics, so
+ * the same source serves SSE2, AVX2, AVX-512, and AArch64 SIMD. AVX-512F and
+ * AArch64 SIMD have fused multiply-add instructions, so equality with the
+ * scalar code also relies on the -ffp-contract=off of CMakeLists.txt, which
+ * keeps the compiler from fusing a multiplication with an addition.
  */
 
 #include <stddef.h>
@@ -81,10 +83,9 @@ FASTCD_SIMD_INLINE double* simd_align(double* workspace) {
 
 /* ---------- Rearranging lanes ---------- */
 
-/* FASTCD_SIMD_PICK selects FASTCD_SIMD_LANES lanes from the 2 *
- * FASTCD_SIMD_LANES lanes of a followed by b, by constant index. GCC before
- * version 12 has no __builtin_shufflevector and takes the indices as a
- * vector. */
+/* FASTCD_SIMD_PICK selects FASTCD_SIMD_LANES lanes, by constant index, from
+ * the 2 * FASTCD_SIMD_LANES lanes of a followed by b. GCC before version 12
+ * has no __builtin_shufflevector and takes the indices as a vector. */
 #if defined(__clang__) || __GNUC__ >= 12
 #define FASTCD_SIMD_PICK(a, b, ...) __builtin_shufflevector(a, b, __VA_ARGS__)
 #else
@@ -109,12 +110,12 @@ typedef long long FastCDVecIndex __attribute__((vector_size(8 * FASTCD_SIMD_LANE
 #endif
 
 /*
- * Four rearrangements of two vectors a and b, each divided into runs of
- * group adjacent lanes. Interleaving the runs gives a0 b0 a1 b1 ..., twice
- * FASTCD_SIMD_LANES lanes, of which INTERLEAVE_LOW indexes the first half and
- * INTERLEAVE_HIGH the second. In the other direction, EVEN_RUNS indexes the
- * runs at even positions of a followed by b, and ODD_RUNS those at odd
- * positions, which undoes the interleaving.
+ * The lane indices of four rearrangements of two vectors a and b, each
+ * divided into runs of group adjacent lanes. Interleaving the runs gives
+ * a0 b0 a1 b1 ..., twice FASTCD_SIMD_LANES lanes, of which INTERLEAVE_LOW
+ * indexes the first half and INTERLEAVE_HIGH the second. In the other
+ * direction, EVEN_RUNS indexes the runs at even positions of a followed by
+ * b, and ODD_RUNS those at odd positions, which undoes the interleaving.
  */
 #define FASTCD_SIMD_INTERLEAVE_LOW(k, group) \
     ((((k) / (group)) % 2) * FASTCD_SIMD_LANES \
@@ -126,7 +127,7 @@ typedef long long FastCDVecIndex __attribute__((vector_size(8 * FASTCD_SIMD_LANE
 #define FASTCD_SIMD_ODD_RUNS(k, group) \
     (FASTCD_SIMD_EVEN_RUNS(k, group) + (group))
 
-// Apply one rearrangement to runs of group lanes, for a constant group
+// Apply one rearrangement, branching on group so that each index is constant
 #if FASTCD_SIMD_LANES == 2
 #define FASTCD_SIMD_BY_GROUP(a, b, index, group) \
     return FASTCD_SIMD_SELECT(a, b, index, 1)
@@ -220,22 +221,21 @@ FASTCD_SIMD_INLINE void simd_transpose(FastCDVec* v) {
 #endif
 }
 
-/* ---------- Packing elements into lanes ---------- */
+/* ---------- Packing elements into planes ---------- */
 
 /*
- * A batch kernel holds FASTCD_SIMD_LANES elements as one vector per
- * coordinate, with element l in lane l. simd_pack reads count coordinates of
- * FASTCD_SIMD_LANES elements stride doubles apart, and writes the vector of
- * coordinate j to planes[j * step], so that step interleaves several packed
- * arrays. simd_unpack is its inverse. Both take FASTCD_SIMD_LANES coordinates
- * at a time and transpose them, so count must be a multiple of
- * FASTCD_SIMD_LANES, and the elements need no particular alignment.
+ * simd_pack copies count coordinates of FASTCD_SIMD_LANES elements, stride
+ * doubles apart, into vectors with element l in lane l, and writes the vector
+ * of coordinate j to planes[j * step]: a step of 1 fills one plane, and a
+ * larger step interleaves several. simd_unpack is its inverse. Both
+ * transpose FASTCD_SIMD_LANES coordinates at a time, so count must be a
+ * multiple of FASTCD_SIMD_LANES. The elements need no particular alignment.
  *
- * With 2 lanes the transposition is one interleaving, which both loops write
- * out without the array of the general case. simd_leaf_batch needs the
- * compiler to unroll these loops, and Clang counts the copies to and from
- * the array against the size it allows an unrolled loop, which the 16 steps
- * of dimension 32 would then exceed.
+ * With 2 lanes the transposition is one interleaving, which both functions
+ * write out without the array v of the general case. simd_leaf_batch needs
+ * the compiler to unroll these loops completely, and Clang counts the copies
+ * through v against the size it allows an unrolled loop, so it would not
+ * unroll the 16 iterations that 2 lanes take at dimension 32.
  */
 // Pack count coordinates of FASTCD_SIMD_LANES strided elements into vectors
 FASTCD_SIMD_INLINE void simd_pack(FastCDVec* restrict planes, size_t step,
@@ -293,8 +293,8 @@ FASTCD_SIMD_INLINE void simd_unpack(double* restrict elements, size_t stride,
 typedef void FastCDSimdPlaneKernel(FastCDVec* restrict out, const FastCDVec* x,
         const FastCDVec* y, size_t dimension, FastCDVec* restrict scratch);
 
-/* The workspace holds the planes of both operands and of the result, then
- * the scratch of the kernel, each plane dimension vectors long. */
+/* The workspace holds three planes of dimension vectors, for both operands
+ * and the result, and then the scratch of the kernel. */
 // Evaluate a batch through a kernel on planes, one element per lane
 FASTCD_SIMD_INLINE void simd_plane_batch(double* restrict out,
         size_t out_stride, const double* x, size_t x_stride, const double* y,
@@ -318,17 +318,15 @@ typedef void FastCDSimdLeaf(FastCDVec* restrict out, const FastCDVec* x,
         const FastCDVec* y);
 
 /*
- * A batch whose product is one generated leaf, of dimension 16 through
+ * A batch whose product is one leaf, of dimension 16 through
  * FASTCD_SIMD_LEAF_MAX, keeps its three planes in an array of its own frame,
  * at most 6 KiB, and the function that calls simd_leaf_batch is marked
- * FASTCD_SIMD_FLATTEN, which compiles the leaf into the loop. The compiler
- * then sees every store to a plane and every load from it and keeps those
- * values in registers: the packed operands enter the leaf, and its results
- * reach the elements, without passing through memory. With the planes in a
- * workspace, which the compiler must assume other pointers reach, or with
- * the leaf out of line, every coordinate is stored and loaded again on the
- * way in and on the way out, which at these dimensions costs up to a
- * quarter of the time of a product.
+ * FASTCD_SIMD_FLATTEN, which compiles the leaf and the packing loops into
+ * one body. The compiler then sees every access to the planes and can carry
+ * the packed operands into the leaf, and its results out to the elements, in
+ * registers. Planes in a workspace, which other pointers might reach, or a
+ * leaf out of line would send every coordinate through memory on the way in
+ * and on the way out, which measured slower at these dimensions.
  */
 // Evaluate a batch through a generated leaf compiled into the loop
 FASTCD_SIMD_INLINE void simd_leaf_batch(double* restrict out,
@@ -353,9 +351,9 @@ FASTCD_SIMD_INLINE void simd_leaf_batch(double* restrict out,
 #define FASTCD_DIRECT_LEAF 16
 #endif
 
-/* The lane types narrower than FastCDVec appear in the levels of a single
- * quasilinear product that double the lanes, which need the kernel leaf and
- * the balanced sums at those types. */
+/* The levels of a single quasilinear product that double the lanes run calls
+ * on fewer than FASTCD_SIMD_LANES lanes, which need the octonion leaf and the
+ * balanced sums at the narrower lane types. */
 #if FASTCD_HAVE_SIMD_QL && FASTCD_SIMD_LANES >= 4
 #define FASTCD_REAL FastCDLanes2
 #define FASTCD_ZERO ((FastCDLanes2){0.0, 0.0})
@@ -443,7 +441,7 @@ const FastCDSimdKernels FASTCD_SIMD_PASTE(fastcd_simd_kernels_, FASTCD_SIMD_LANE
 
 #else
 
-// A scalar build compiles this file to nothing
+// ISO C forbids an empty translation unit, which a scalar build would give
 typedef int fastcd_simd_unused;
 
 #endif

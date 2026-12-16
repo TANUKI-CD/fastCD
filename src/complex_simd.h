@@ -1,28 +1,26 @@
 /*
  * Quasilinear products of elements with complex coefficients on the kernels
- * of quasilinear_simd.h. It is included by simd_impl.h after that file.
+ * of quasilinear_simd.h, which simd_impl.h includes before this file.
  *
- * As complex.c explains, identifying iota with the complex unit makes the
- * kernel C_k compute X cross Y for the imaginary parts of two complex
- * elements, from the planes of the real and imaginary parts of their
- * coefficients, so a product is one call of the kernel at the full dimension
- * followed by the terms that complete
- * xy = (alpha beta - <X, Y>) + alpha Y + beta X + X cross Y. The two entry
- * points make that call in the two ways of quasilinear_simd.h, and both
- * complete the product with the operations of product() in complex.c, in the
- * same order, so the result is that of the scalar code.
+ * As in product() of complex.c, a product is one call of the kernel C_k at
+ * the full dimension, which gives X cross Y, followed by the terms that
+ * complete xy = (alpha beta - <X, Y>) + alpha Y + beta X + X cross Y. The
+ * single product fills the lanes with recursive calls of the kernel, and
+ * the batch with different products, as quasilinear_simd.h describes. Both
+ * complete the product with the operations of product() in the same order,
+ * so the result is that of the scalar code.
  */
 
 /* ---------- Single products ---------- */
 
 /*
- * The workspace holds the four planes of the operands and the two of
- * X cross Y, N doubles each, and then the scratch of the kernel. Once the
- * kernel returns, its scratch holds the terms x_i y_i of the pairing <X, Y>,
- * as a plane of real parts and one of imaginary parts, which are summed
- * separately as dot_blocks does. Each loop takes FASTCD_SIMD_LANES
- * coefficients at a time and so also computes coordinate 0, which is
- * replaced by the scalar part at the end.
+ * The workspace holds the planes of the real and imaginary parts of x, y,
+ * and X cross Y, N doubles each, and then the scratch of the kernel. After
+ * the kernel, the loop that completes the product writes the terms x_i y_i
+ * of the pairing <X, Y> into that scratch, as a plane of real parts and one
+ * of imaginary parts, which are summed separately as dot_blocks does. The
+ * loop takes FASTCD_SIMD_LANES coefficients at a time, so it also computes
+ * coordinate 0, which the scalar part overwrites at the end.
  */
 // Multiply two complex elements of dimension 16 or more
 static void c128_simd_mul(double* restrict out, const double* x,
@@ -88,10 +86,11 @@ static void c128_simd_mul(double* restrict out, const double* x,
 
 /* ---------- Batches: one product in each lane ---------- */
 
-/* On entry v[l] holds FASTCD_SIMD_LANES / 2 adjacent coefficients of element
- * l, and the transposed vectors are the real and imaginary parts of those
- * coordinates in turn, with one element in each lane. */
-// Pack coordinates of FASTCD_SIMD_LANES complex elements into the adjacent layout
+/* Each step loads FASTCD_SIMD_LANES / 2 adjacent coefficients of element l
+ * into v[l], so that after the transposition v holds the real part and then
+ * the imaginary part of each of those coordinates, with element l in lane l,
+ * as the adjacent layout wants them. */
+// Pack FASTCD_SIMD_LANES complex elements as one operand of the adjacent layout
 FASTCD_SIMD_INLINE void c128_simd_pack(FastCDVec* restrict operands,
         const double* elements, size_t stride, size_t dimension) {
     for (size_t j = 0; j < dimension; j += FASTCD_SIMD_LANES / 2) {
@@ -110,12 +109,9 @@ FASTCD_SIMD_INLINE void c128_simd_pack(FastCDVec* restrict operands,
 
 /*
  * The workspace holds the operands in the adjacent layout, 4N vectors, then
- * the result, 2N vectors, and the scratch of the kernel, 4N vectors. The
- * coefficients of an element are already adjacent pairs of doubles, so
- * transposing FASTCD_SIMD_LANES elements gives the real and imaginary
- * vectors of a coordinate next to each other, as the layout wants them. The
- * pass after the kernel adds alpha Y + beta X and the terms of the pairing
- * <X, Y>, the latter in blocks of eight whose totals take the scratch of the
+ * the result, 2N vectors, and the scratch of the kernel, 4N vectors. After
+ * the kernel, one pass adds alpha Y + beta X and sums the terms of the
+ * pairing <X, Y> in blocks of eight, whose totals take the scratch of the
  * kernel.
  */
 // Evaluate a strided batch of complex quasilinear products, one per lane
@@ -173,7 +169,7 @@ static void c128_simd_batch(double* restrict out, size_t out_stride,
             - scratch[0];
         product[1] = (alpha_real * beta_imag + alpha_imag * beta_real)
             - scratch[1];
-        // Transpose each pair of result vectors back into the elements
+        // Unpack the result into the elements, as c128_simd_pack in reverse
         for (size_t j = 0; j < dimension; j += FASTCD_SIMD_LANES / 2) {
             FastCDVec v[FASTCD_SIMD_LANES];
 

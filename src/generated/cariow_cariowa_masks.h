@@ -8,9 +8,9 @@
  * kernel looks up each of its eight bytes in two tables: for the byte value v
  * in byte b of a word, fastcd_cc_byte_positions[b][v] lists the positions
  * 8b + j of the set bits j of v, padded with zeros to eight entries, and
- * fastcd_cc_byte_popcount[v] is the number of set bits of v. An includer
- * that defines FASTCD_CC_BYTE_TABLES_ONLY receives the two byte tables
- * without the masks.
+ * fastcd_cc_byte_popcount[v] is the number of set bits of v. A translation
+ * unit that defines FASTCD_CC_BYTE_TABLES_ONLY before including this header
+ * gets the two byte tables without the masks.
  */
 #ifndef FASTCD_CARIOW_CARIOWA_MASKS_H
 #define FASTCD_CARIOW_CARIOWA_MASKS_H

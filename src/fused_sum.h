@@ -17,8 +17,8 @@
 
 /* The distance in doubles between consecutive rows of an operand block, in
  * which the kernels store each coordinate of up to FASTCD_FUSED_CHUNK elements
- * as one row. The eight spare doubles keep rows that are a power of two apart
- * from sharing a cache set. */
+ * as one row. The eight spare doubles keep the rows from lying a power of two
+ * apart, which would place many of them in the same cache set. */
 #define FASTCD_FUSED_PITCH (FASTCD_FUSED_CHUNK + 8)
 
 /* An affine map that the kernels apply to each coordinate of an operand's

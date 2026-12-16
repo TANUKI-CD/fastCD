@@ -7,14 +7,14 @@
  * The selection among the SIMD kernels of real and complex multiplication,
  * and the public functions that report it.
  *
- * The 2-lane kernels need only the instructions that every processor of
- * their target has, so a build that has them can always use them. On x86 the
- * 4-lane and 8-lane kernels need AVX2 and AVX-512F, which every selection
- * tests with __builtin_cpu_supports. That test reads a word the C runtime
- * fills at startup, so the selection keeps no state of its own. Because
- * every lane count returns the same result, the selection may differ between
- * calls, between products of one batch, and between processors without any
- * effect on the values computed.
+ * The 2-lane kernels need only instructions that every processor of their
+ * target has, so a build that has them can always use them. On x86 the
+ * 4-lane and 8-lane kernels need AVX2 and AVX-512F, which each selection
+ * tests with __builtin_cpu_supports. That test reads a word that the
+ * compiler's runtime library fills at startup, so the selection needs no
+ * initialization or cache of its own. Because every lane count returns the
+ * same result, the selection may differ between calls, between the products
+ * of one batch, and between processors without changing any value computed.
  */
 
 #if FASTCD_HAVE_SIMD
@@ -32,18 +32,28 @@ _Static_assert(FASTCD_SIMD_MAX_LANES == 1
                 <= FASTCD_SIMD_STACK_DOUBLES),
         "the quasilinear batches must fit FASTCD_SIMD_STACK_DOUBLES");
 
-// The largest lane count in use, which only fastcd_simd_set_limit changes
+/* FASTCD_SIMD_LANE_LIMIT, a tuning definition for measurements (see
+ * FASTCD_TUNING_DEFINITIONS in CMakeLists.txt), bounds the lane count of
+ * every selection: 4 keeps the 8-lane kernels from being selected, and 2
+ * leaves only the 2-lane kernels. Workspace lengths do not depend on it;
+ * FASTCD_SIMD_MAX_LANES sets them. */
+#ifndef FASTCD_SIMD_LANE_LIMIT
+#define FASTCD_SIMD_LANE_LIMIT SIZE_MAX
+#endif
+
+// The limit that fastcd_simd_set_limit sets, SIZE_MAX for none
 static size_t simd_limit = SIZE_MAX;
 
-// Use kernels with at most lanes lanes from now on
+// Set the largest lane count that a selection may return
 void fastcd_simd_set_limit(size_t lanes) {
     simd_limit = lanes;
 }
 
-// Return the widest kernels this processor runs with at most lanes lanes
+// Return the widest kernels in use with at most lanes lanes, or NULL
 const FastCDSimdKernels* fastcd_simd_kernels(size_t lanes) {
 #if FASTCD_HAVE_SIMD
     if (lanes > simd_limit) lanes = simd_limit;
+    if (lanes > FASTCD_SIMD_LANE_LIMIT) lanes = FASTCD_SIMD_LANE_LIMIT;
 #if defined(FASTCD_SIMD_X86)
     if (lanes >= 8 && __builtin_cpu_supports("avx512f")) {
         return &fastcd_simd_kernels_8;
@@ -115,10 +125,10 @@ static int simd_batch_in_frame(FastCDSimdBatchKind kind, size_t dimension) {
     return 0;
 }
 
-/* The array stays out of the frame of fastcd_simd_batch, so that batches
- * that take their storage from the caller, or need none, do not reserve
- * it. */
-// Run a batch whose packing storage is FASTCD_SIMD_STACK_DOUBLES of stack
+/* The function is out of line so that its array stays out of the frame of
+ * fastcd_simd_batch, and batches that take their storage from the caller,
+ * or need none, do not reserve it. */
+// Run a batch with its packing storage in a stack array
 static __attribute__((noinline)) size_t simd_batch_on_stack(FastCDSimdBatchKind kind,
         double* restrict out, size_t out_stride, const double* x,
         size_t x_stride, const double* y, size_t y_stride, size_t count,
@@ -130,11 +140,11 @@ static __attribute__((noinline)) size_t simd_batch_on_stack(FastCDSimdBatchKind 
 }
 #endif
 
-/* A batch whose kernel keeps its planes in its own frame is given no
- * storage. Any other batch whose planes fit the stack at the largest lane
- * count of the build runs there. A larger direct batch has its storage in
- * the workspace, and a larger batch of another kind runs with as many lanes
- * as the stack holds, or in scalar code when that is fewer than 2. */
+/* A batch whose kernel keeps its planes in its own frame is given no packing
+ * storage. Any other batch takes it from the caller's workspace when
+ * fastcd_simd_batch_workspace asks for it, and otherwise from the stack array
+ * of simd_batch_on_stack, with as many lanes as the array holds, which leaves
+ * the batch to the scalar code when that is fewer than 2. */
 // Evaluate the leading products of a validated batch and return their number
 size_t fastcd_simd_batch(FastCDSimdBatchKind kind, double* restrict out,
         size_t out_stride, const double* x, size_t x_stride, const double* y,
@@ -174,16 +184,21 @@ size_t fastcd_simd_batch(FastCDSimdBatchKind kind, double* restrict out,
 
 /* ---------- Public queries ---------- */
 
-// Return the lane count of the multiplication kernels in use
+// Return the lane count of the widest kernels that a selection may return
 int fastcd_simd_lanes(void) {
     const FastCDSimdKernels* kernels = fastcd_simd_kernels(SIZE_MAX);
 
     return kernels != NULL ? (int)kernels->lanes : 1;
 }
 
-// Return the name of the instruction set of the multiplication kernels in use
+// Return the instruction set of the widest kernels a selection may return
 const char* fastcd_simd_name(void) {
     const FastCDSimdKernels* kernels = fastcd_simd_kernels(SIZE_MAX);
 
     return kernels != NULL ? kernels->name : "scalar";
+}
+
+// Return the name of the kernel that the fused sums run
+const char* fastcd_sum_simd_name(void) {
+    return fastcd_fused_sum_kernel_name();
 }

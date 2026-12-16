@@ -6,7 +6,9 @@ with two builds of the measured library, the SIMD build and the scalar build
 reference, it requires the scalar build's single product and the products of
 both builds' batches, one batch per domain and dimension, to match it bit for
 bit. Quasilinear products are checked for every pair, and Cariow-Cariowa
-products for the real pairs through dimension 1024.
+products for the real pairs through dimension 1024. The SIMD build runs the
+kernels that it selects on the processor, so the comparison covers that lane
+count, which the output records.
 """
 
 from __future__ import annotations
@@ -62,7 +64,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--accuracy", type=Path, required=True, help="stability.py JSON results")
     parser.add_argument("--simd", type=Path, required=True, help="measured shared library")
-    parser.add_argument("--scalar", type=Path, required=True, help="measured scalar shared library")
+    parser.add_argument("--scalar", type=Path, required=True, help="shared library of the measured build without SIMD kernels")
     parser.add_argument("--output", type=Path, required=True, help="JSON file to write")
     args = parser.parse_args()
     document = json.loads(args.accuracy.read_text())
@@ -73,13 +75,17 @@ def main() -> None:
         scalar = checked_library(args.scalar, document["scalar_modified_library"])
     else:
         scalar = study.Library(args.scalar)
+    kernels = {"simd": simd.kernels(), "scalar": scalar.kernels()}
+    if kernels["scalar"] is not None and kernels["scalar"]["name"] != "scalar":
+        raise SystemExit(f"{args.scalar} selects {kernels['scalar']['name']} kernels; it is not a scalar build")
     with np.load(args.accuracy.with_name(document["corpus"]["path"])) as corpus:
         result = check(document, corpus, simd, scalar)
     output = {"schema": "fastcd-stability-agreement-1", "completed": True,
               "command": [sys.executable, *sys.argv],
               "accuracy_sha256": hashlib.sha256(args.accuracy.read_bytes()).hexdigest(),
               "simd_library_sha256": hashlib.sha256(args.simd.read_bytes()).hexdigest(),
-              "scalar_library_sha256": hashlib.sha256(args.scalar.read_bytes()).hexdigest(), **result}
+              "scalar_library_sha256": hashlib.sha256(args.scalar.read_bytes()).hexdigest(),
+              "kernels": kernels, **result}
     args.output.write_text(json.dumps(output, indent=2, allow_nan=False) + "\n")
     if result["mismatches"]:
         raise SystemExit(f"{len(result['mismatches'])} outputs differ; see {args.output}")

@@ -81,14 +81,17 @@ void fastcd_direct_mul_batch(double* restrict out, size_t out_stride,
 
 struct FastCDSumJob;
 
-// Return the scratch length of a fused sum of either schedule
+// Return the scratch length of a fused sum with either algorithm
 size_t fastcd_fused_sum_workspace(size_t dimension);
 
 // Evaluate one validated fused sum with the fastest kernel of this processor
 void fastcd_fused_sum(double* restrict out, const struct FastCDSumJob* job,
         double* restrict workspace);
 
-// Kernels this processor can run: 1 portable, 2 with AVX2, 3 with AVX-512
+// Return the best kernel available: 1 portable, 2 AVX2 and FMA, 3 AVX-512
 int fastcd_fused_sum_kernels(void);
+
+// Return the static lowercase name of the kernel that fastcd_fused_sum runs
+const char* fastcd_fused_sum_kernel_name(void);
 
 #endif

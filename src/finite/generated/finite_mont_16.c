@@ -5,9 +5,9 @@
  * fastcd_ff_mont16_prime_tensor serves prime fields, and
  * fastcd_ff_extension16_tensor serves extension fields with p >= 2d - 1 by
  * evaluation at 2d - 1 points, through the point-array functions
- * fastcd_ff_points16_*. fastcd_ff_prepare_linear, at the end of the file,
- * builds the Lagrange output map for evaluation at the 2d - 1 points and
- * lives here because it uses this file's AVX-512 arithmetic.
+ * fastcd_ff_points16_*. fastcd_ff_prepare_linear builds the Lagrange output
+ * map for evaluation at the 2d - 1 points and lives here because it uses
+ * this file's AVX-512 arithmetic.
  *
  * The entry points that serve a field read and write canonical residues and
  * keep their encoded values in the caller's workspace.
@@ -1290,7 +1290,7 @@ static Context fastcd_ff_points16_context(const FastCDPlanFF* p) {
     return c;
 }
 
-// Run the CD schedule on Montgomery-encoded point arrays
+// Multiply Montgomery-encoded point arrays
 void fastcd_ff_points16_cd_encoded(uint32_t* restrict out, const uint32_t* x,
         const uint32_t* y, const FastCDPlanFF* p, uint32_t* restrict work,
         size_t points, int direct) {

@@ -1,39 +1,41 @@
 /*
- * The quasilinear recursion of quasilinear_impl.h with FASTCD_SIMD_LANES
- * independent calls of the kernel C_k in the lanes of every vector. It is
- * included by simd_impl.h, after the lane types and the generated leaves, and
- * uses the notation of docs/mathematics.md.
+ * The quasilinear recursion of quasilinear_impl.h on the lane types: single
+ * products and batches of real elements, and the kernel C_k, which
+ * complex_simd.h also uses. It is included by simd_impl.h after the lane
+ * types and the generated leaves, and uses the notation of
+ * docs/mathematics.md.
  *
- * The lanes are filled in two ways. A batch puts a different product in each
- * lane from the start, so the whole recursion of a product runs in one lane.
- * A single product has only one call of the kernel at the top, whose two
- * recursive calls, for Z_+ and Z_-, can share a vector, and their four calls
- * in turn, so its top levels double the lanes until FASTCD_SIMD_LANES calls
- * run side by side. In both, each lane performs the operations of the
- * scalar recursion in the same order, and each balanced sum receives its
- * terms in the same order, so the result is that of the scalar code.
+ * The lanes are filled in two ways. A batch puts one product in each lane,
+ * so the whole recursion of a product runs in one lane. A single product
+ * starts with one call of the kernel, but the two recursive calls of a call,
+ * for Z_+ and Z_-, are independent, so each level below the top runs twice
+ * as many calls side by side as the level above, until the calls fill the
+ * FASTCD_SIMD_LANES lanes or reach the octonion leaf. Either way each lane
+ * performs the operations of the scalar recursion in its order, and each
+ * balanced sum receives its terms in the same order, so the result is that
+ * of the scalar code.
  *
- * Once the lanes are full, the recursion runs on the adjacent layout, in
- * which coordinate j of a call is four adjacent vectors, the real and
- * imaginary parts of the coefficient of x and then of y, and coordinate j of
- * its result is two. A level then reads its operands and writes those of its
- * recursive calls as one stream, where the planes of the scalar code are
- * four.
+ * A call that fills the lanes and is above the octonion leaf runs on the
+ * adjacent layout, and so do the calls below it. In this layout coordinate j
+ * of the operands of a call is four consecutive vectors, the real and
+ * imaginary parts of coordinate j of x and then of y, and coordinate j of
+ * the result is two, its real and imaginary parts. The operands of a call
+ * are then one array, where quasilinear_impl.h has four planes.
  */
 
 /* ---------- The kernel on the adjacent layout ---------- */
 
-// Compute the kernel C_3 on the adjacent layout, in its own stack frame
+// Compute the kernel C_3 on the adjacent layout, out of line
 static FASTCD_NOINLINE void ql_simd_leaf(FastCDVec* restrict out,
         const FastCDVec* operands) {
     FASTCD_VEC(ql_adjacent_cross_8)(out, operands);
 }
 
-/* Each column of sums holds one block total per block of eight terms, in
- * order. A sum of 8m - 1 terms has m blocks, the last of seven terms, and
- * for m a power of two adding adjacent totals in pairs, level by level,
- * performs the additions of balanced_sum.h in its order. */
-// Reduce the block totals of several sums to one total each, in sums[0..columns)
+/* Column c of sums holds the block totals of one sum in order, total b at
+ * sums[b * columns + c]. When the number of blocks is a power of two,
+ * adding consecutive totals in pairs, level by level, performs the
+ * additions of balanced_sum.h in its order. */
+// Reduce each column of block totals to one total, left in sums[0..columns)
 FASTCD_SIMD_INLINE void ql_simd_reduce(FastCDVec* restrict sums, size_t blocks,
         size_t columns) {
     for (; blocks > 1; blocks >>= 1) {
@@ -48,10 +50,11 @@ FASTCD_SIMD_INLINE void ql_simd_reduce(FastCDVec* restrict sums, size_t blocks,
 
 /*
  * The first pass over the operands of a call of dimension 2 * half. It
- * writes the operands u + iota s and v + iota t of Z_+ to plus, and those of
- * Z_- after them when both is set, and it adds the terms of lambda from
- * Delta, Omega, and W in blocks of eight, leaving lambda in lambda[0] and
- * lambda[1]. sums is scratch for three block totals per block.
+ * writes the operands u + iota s and v + iota t of Z_+ to plus and, when
+ * both is set, those of Z_- at plus + 4 * half. It also adds the terms of
+ * lambda from Delta, Omega, and W in blocks of eight, with three vectors of
+ * sums for the totals of each block, and leaves the real and imaginary
+ * parts of lambda in lambda[0] and lambda[1].
  */
 // Form the operands of the recursive calls and sum the terms of lambda
 FASTCD_SIMD_INLINE void ql_simd_split(FastCDVec* restrict lambda,
@@ -72,8 +75,7 @@ FASTCD_SIMD_INLINE void ql_simd_split(FastCDVec* restrict lambda,
             FastCDVec t_real = high[2], t_imag = high[3];
             FastCDVec u_sum = u_real + u_imag, v_sum = v_real + v_imag;
             FastCDVec s_sum = s_real + s_imag, t_sum = t_real + t_imag;
-            // The scalar coordinate of B_k on the real parts, imaginary parts,
-            // and sums
+            // The terms of lambda from Delta, Omega, and W at coordinate i
             FastCDVec p = s_real * v_real - t_real * u_real;
             FastCDVec q = s_imag * v_imag - t_imag * u_imag;
             FastCDVec w = s_sum * v_sum - t_sum * u_sum;
@@ -126,8 +128,8 @@ FASTCD_SIMD_INLINE void ql_simd_minus(FastCDVec* restrict minus,
 }
 
 /* On entry out holds Z_+ in its lower half and Z_- in its upper half, and
- * on return it holds F and G, apart from coordinate 0 of F, which no caller
- * reads. */
+ * on return it holds F and G. Coordinate 0 of F is that of Z_+, which is
+ * zero. */
 // Assemble the halves (F, G) of C_k(X, Y) from Z_+, Z_-, and lambda
 FASTCD_SIMD_INLINE void ql_simd_assemble(FastCDVec* restrict out,
         const FastCDVec* operands, size_t half, const FastCDVec* lambda) {
@@ -144,8 +146,7 @@ FASTCD_SIMD_INLINE void ql_simd_assemble(FastCDVec* restrict out,
         FastCDVec* second = first + 2 * half;
         FastCDVec plus_real = first[0], plus_imag = first[1];
         FastCDVec minus_real = second[0], minus_imag = second[1];
-        // The first and last coordinates of B_k on the real parts, imaginary
-        // parts, and sums
+        // The first and last outputs of Delta, Omega, and W at coordinate i
         FastCDVec p_first = gamma_real * high[2] - delta_real * high[0];
         FastCDVec q_first = gamma_imag * high[3] - delta_imag * high[1];
         FastCDVec w_first = gamma_sum * (high[2] + high[3])
@@ -158,7 +159,7 @@ FASTCD_SIMD_INLINE void ql_simd_assemble(FastCDVec* restrict out,
         first[0] = (plus_real + minus_real) * 0.5 + (p_first - q_first);
         first[1] = (plus_imag + minus_imag) * 0.5
             + ((w_first - p_first) - q_first);
-        // Adding iota (Z_+ - Z_-) / 2 subtracts its imaginary part here
+        // G adds iota (Z_+ - Z_-) / 2, and iota (a + iota b) = -b + iota a
         second[0] = (p_second - q_second) - (plus_imag - minus_imag) * 0.5;
         second[1] = ((w_second - p_second) - q_second)
             + (plus_real - minus_real) * 0.5;
@@ -171,13 +172,12 @@ static void ql_simd_kernel(FastCDVec* restrict out, const FastCDVec* operands,
         size_t dimension, FastCDVec* restrict scratch);
 
 /*
- * One call of the kernel above the leaf. scratch holds the operands of a
- * recursive call, 2 * dimension vectors, and after them the scratch of the
- * two calls, which run one after the other and share both. When the calls
- * are leaves, the operands of both are formed in one pass and take
- * 4 * dimension vectors, which is the 64 vectors of dimension 16. The
- * balanced sums of the first pass use the result as scratch before any call
- * writes to it.
+ * One call of the kernel above the leaf. scratch holds the operands of one
+ * recursive call, 2 * dimension vectors, and then the scratch of the
+ * recursive calls, which run one after the other and share both. At
+ * dimension 16, where the recursive calls are leaves and need no scratch,
+ * the first pass forms the operands of both, in 4 * dimension vectors. The
+ * first pass keeps its block totals in out, before any call writes to it.
  */
 // Compute one call of the kernel on the adjacent layout
 FASTCD_SIMD_INLINE void ql_simd_node(FastCDVec* restrict out,
@@ -218,19 +218,24 @@ static FASTCD_NOINLINE void ql_simd_kernel(FastCDVec* restrict out,
 /* ---------- Batches: one product in each lane ---------- */
 
 /*
- * The one-call root and the reconstruction for FASTCD_SIMD_LANES products at
- * once. With half = N / 2, coordinate j of operands holds x_j, x_(half + j),
- * y_j, and y_(half + j), which are the coefficients of u + iota s and
- * v + iota t that the kernel needs, and on return coordinate j of out holds
- * coordinates j and half + j of the product.
+ * The one-call root and the reconstruction of FASTCD_SIMD_LANES products,
+ * one in each lane. With half = N / 2, coordinate j of operands holds x_j,
+ * x_(half + j), y_j, and y_(half + j), which for j > 0 are the real and
+ * imaginary parts of coordinate j of u + iota s and of v + iota t, so the
+ * kernel reads its operands in place. Coordinate 0 holds alpha, gamma,
+ * beta, and delta, which the kernel ignores. On return coordinate j of out
+ * holds coordinates j and half + j of the product.
  *
  * After the kernel, one pass completes F and G, adds alpha Y + beta X, and
  * adds the terms of lambda and of the pairing <X, Y> in blocks of eight. The
- * pairing runs over coordinates 1 to N - 1: the pass adds its terms below
- * half in one column of block totals and those above half in another, and
- * the term at half, gamma delta, is the eighth term of the last block below
- * it. Each column then has a power of two of blocks, and the two totals are
- * the halves of the balanced sum of the scalar code.
+ * scalar code adds the terms x_i y_i of the pairing, i = 1 to N - 1, in the
+ * blocks i = 1 to 8, 9 to 16, and so on. The pass therefore forms the totals
+ * of the blocks with i <= half in one column and of those with i > half in
+ * another, with gamma delta, the term at i = half, as the eighth term of the
+ * last block of the first column. Each column has half / 8 blocks, a power
+ * of two, so each column total is the balanced sum of its half of the terms,
+ * and adding the two performs the last addition of the balanced sum of the
+ * scalar code.
  */
 // Multiply FASTCD_SIMD_LANES pairs of elements held in the adjacent layout
 static void ql_simd_root(FastCDVec* restrict out, const FastCDVec* operands,
@@ -274,7 +279,7 @@ static void ql_simd_root(FastCDVec* restrict out, const FastCDVec* operands,
     out[1] = scratch[2] + (alpha * delta + beta * gamma);
 }
 
-// Evaluate a batch of products of dimension 16 through the generated leaf
+// Evaluate a batch of products of dimension 16 with the generated leaf
 static FASTCD_NOINLINE FASTCD_SIMD_FLATTEN void ql_simd_batch_16(
         double* restrict out, size_t out_stride, const double* x,
         size_t x_stride, const double* y, size_t y_stride, size_t count) {
@@ -285,10 +290,9 @@ static FASTCD_NOINLINE FASTCD_SIMD_FLATTEN void ql_simd_batch_16(
 /*
  * From dimension 32 the workspace holds the operands in the adjacent layout,
  * 2N vectors, then the result, N vectors, and the scratch of the kernel, 2N
- * vectors. The operands are packed eight coordinates at a time across their
- * four streams, which keeps the packed vectors of a coordinate together. At
- * dimension 16 the product is the generated leaf, which ql_simd_batch_16
- * evaluates on planes of its own.
+ * vectors. The operands are packed eight coordinates at a time, a multiple
+ * of every lane count, from the lower and upper halves of x and of y in
+ * turn, so that each pass of the loop fills 32 consecutive vectors.
  */
 // Evaluate a strided batch of quasilinear products, one product per lane
 static void ql_simd_batch(double* restrict out, size_t out_stride,
@@ -329,15 +333,16 @@ static void ql_simd_batch(double* restrict out, size_t out_stride,
 /* ---------- Single products: recursive calls in the lanes ---------- */
 
 /*
- * A plane of the levels below holds lanes doubles per coordinate, one for
- * each call of the kernel that runs side by side: 1 at the top, where the
- * planes are those of the caller, and twice as many at each level until
- * FASTCD_SIMD_LANES. Every loop of these levels takes one whole vector at a
- * time, FASTCD_SIMD_LANES / lanes coordinates, and so also computes
- * coordinate 0, which the scalar code skips. The value there is discarded:
- * the operands of the recursive calls and the result are given a zero at
- * coordinate 0 afterwards, and the sums leave it out. Computing it can
- * raise floating-point exception flags that the scalar code would not.
+ * In the levels of a single product that double the lanes, a plane holds
+ * lanes doubles per coordinate, one for each call that runs side by side:
+ * 1 at the top, where the planes are those of the caller, and twice as many
+ * at each level below. Every loop of this code takes one vector at a time,
+ * FASTCD_SIMD_LANES / lanes coordinates of every call, and so also computes
+ * coordinate 0, which the scalar code skips. The values there are
+ * discarded: coordinate 0 of each operand of the recursive calls is set to
+ * zero, coordinate 0 of F and of G is written afterwards, and the sums start
+ * at coordinate 1. Computing them can raise floating-point exception flags
+ * that the scalar code would not.
  */
 
 static void ql_simd_planes(double* restrict out_real, double* restrict out_imag,
@@ -345,10 +350,10 @@ static void ql_simd_planes(double* restrict out_real, double* restrict out_imag,
         const double* y_imag, size_t dimension, double* restrict workspace,
         size_t lanes);
 
-/* The terms are consecutive doubles, count = 8m - 1 of them with m a power
- * of two. The totals of the full blocks are formed FASTCD_SIMD_LANES blocks
- * at a time, with one block in each lane, so that the terms of a block are
- * still added in order. totals is scratch for m doubles. */
+/* The terms are count = 8m - 1 consecutive doubles, with m a power of two,
+ * and totals is scratch for m doubles. The full blocks are added
+ * FASTCD_SIMD_LANES at a time, one block in each lane, so that the terms of
+ * each block are added in order, as in the scalar code. */
 // Add terms in blocks of eight with the additions of balanced_sum.h
 static double ql_simd_sum(const double* terms, size_t count,
         double* restrict totals) {
@@ -359,7 +364,7 @@ static double ql_simd_sum(const double* terms, size_t count,
     for (; b + FASTCD_SIMD_LANES < blocks; b += FASTCD_SIMD_LANES) {
         FastCDVec column[8];
 
-        // Transpose the blocks so that column[j] holds term j of each
+        // Transpose so that lane l of column[j] holds term j of block b + l
         for (size_t first = 0; first < 8; first += FASTCD_SIMD_LANES) {
             FastCDVec v[FASTCD_SIMD_LANES];
 
@@ -393,10 +398,10 @@ static double ql_simd_sum(const double* terms, size_t count,
     return totals[0];
 }
 
-/* The three arrays hold the terms of lambda from Delta, Omega, and W, with
- * lanes doubles per term. With one lane the sums are those of ql_simd_sum,
- * and with more they are the balanced sums of balanced_sum.h at the lane
- * type. */
+/* p, q, and w hold the terms of lambda from Delta, Omega, and W, lanes
+ * doubles per term. With 2 or 4 lanes the sums of balanced_sum.h run at
+ * that lane type, and with 1 lane ql_simd_sum computes the same sums with
+ * several blocks in the lanes of a vector. */
 // Sum the terms of lambda and store it for every call in the lanes
 FASTCD_SIMD_INLINE void ql_simd_lambda(double* restrict lambda_real,
         double* restrict lambda_imag, const double* p, const double* q,
@@ -439,12 +444,13 @@ FASTCD_SIMD_INLINE void ql_simd_lambda(double* restrict lambda_real,
 }
 
 /*
- * The coefficients u +- iota s of one operand, for the calls Z_+ and Z_- of
- * every call in the lanes. The run of lanes doubles of a coordinate becomes
- * 2 * lanes doubles, those of Z_+ and then those of Z_-, so interleaving the
- * runs of the two results fills the vectors of the wider plane. Coordinate i
- * of a result plane starts i * step doubles into it, which is 2 * lanes for
- * a plane of its own and 8 * lanes for the adjacent layout.
+ * The wider call runs Z_+ and Z_- of every call in the lanes side by side:
+ * in a coordinate of its planes, the lanes doubles of Z_+ come first and
+ * those of Z_- follow. Since a vector holds FASTCD_SIMD_LANES / lanes
+ * coordinates of the narrower planes, interleaving the runs of lanes doubles
+ * of u + iota s and u - iota s gives the vectors of the wider planes.
+ * Coordinate i of a wider plane starts i * step doubles into it, where step
+ * is 2 * lanes for separate planes and 8 * lanes for the adjacent layout.
  */
 // Form the real and imaginary planes of u + iota s and u - iota s
 FASTCD_SIMD_INLINE void ql_simd_widen_operand(double* restrict wide_real,
@@ -471,7 +477,7 @@ FASTCD_SIMD_INLINE void ql_simd_widen_operand(double* restrict wide_real,
         simd_store(wide_imag + (i + group / 2) * step,
                 simd_interleave_high(plus, minus, lanes));
     }
-    // The operands of the recursive calls are imaginary
+    // The operands of the recursive calls are imaginary: coordinate 0 is zero
     for (size_t l = 0; l < 2 * lanes; l++) {
         wide_real[l] = 0.0;
         wide_imag[l] = 0.0;
@@ -479,15 +485,15 @@ FASTCD_SIMD_INLINE void ql_simd_widen_operand(double* restrict wide_real,
 }
 
 /*
- * One call of the kernel on planes with lanes doubles per coordinate, whose
- * recursive calls Z_+ and Z_- run as one call with twice the lanes. The
- * workspace holds the operands of that call, four planes of half coordinates
- * of 2 * lanes doubles, then its result, two planes, and its scratch. When
- * the wider call fills FASTCD_SIMD_LANES and is not a leaf, its operands and
- * result are written in the adjacent layout, which the same six planes hold.
- * The terms of lambda are kept in the operand planes, which are dead once
- * the wider call returns, and the result planes then serve the sums as
- * scratch.
+ * One call of the kernel on planes of lanes doubles per coordinate, whose
+ * recursive calls Z_+ and Z_- run as one wider call with 2 * lanes lanes.
+ * The workspace holds the operands of the wider call, four planes of half
+ * coordinates of 2 * lanes doubles each, then its result, two such planes,
+ * and its scratch. When the wider call fills the FASTCD_SIMD_LANES lanes and
+ * is not a leaf, its operands and result take the same storage in the
+ * adjacent layout. Once the wider call returns, the first three operand
+ * planes hold the terms of lambda, and the result planes serve their sums
+ * as scratch.
  */
 // Compute one call of the kernel by a call with twice the lanes
 FASTCD_SIMD_INLINE void ql_simd_widen(double* restrict out_real,
@@ -533,7 +539,7 @@ FASTCD_SIMD_INLINE void ql_simd_widen(double* restrict out_real,
         ql_simd_planes(child, child_imag, wide, wide_x_imag, wide_y_real,
                 wide_y_imag, half, child_scratch, 2 * lanes);
     }
-    // Assemble F and G, with the lanes holding adjacent coordinates
+    // Assemble F and G
     for (size_t i = 0; i < half; i += group) {
         FastCDVec u_real = simd_load(x_real + i * lanes);
         FastCDVec u_imag = simd_load(x_imag + i * lanes);
@@ -552,7 +558,7 @@ FASTCD_SIMD_INLINE void ql_simd_widen(double* restrict out_real,
         FastCDVec d1 = simd_load(child_imag + (i + group / 2) * child_step);
         FastCDVec plus_imag = simd_even_runs(d0, d1, lanes);
         FastCDVec minus_imag = simd_odd_runs(d0, d1, lanes);
-        // B_k as a whole on the real parts, imaginary parts, and sums
+        // All three outputs of Delta, Omega, and W at coordinate i
         FastCDVec u_sum = u_real + u_imag, v_sum = v_real + v_imag;
         FastCDVec s_sum = s_real + s_imag, t_sum = t_real + t_imag;
         FastCDVec p_first = gamma_real * t_real - delta_real * s_real;
@@ -577,7 +583,7 @@ FASTCD_SIMD_INLINE void ql_simd_widen(double* restrict out_real,
         simd_store(w_terms + i * lanes, w_scalar);
         first_real = (plus_real + minus_real) * 0.5 + first_real;
         first_imag = (plus_imag + minus_imag) * 0.5 + first_imag;
-        // mixed = iota (Z_+ - Z_-) / 2
+        // G adds iota (Z_+ - Z_-) / 2, and iota (a + iota b) = -b + iota a
         second_real = second_real - difference_imag;
         second_imag = second_imag + difference_real;
         simd_store(out_real + i * lanes, first_real);
@@ -627,13 +633,13 @@ static FASTCD_NOINLINE void ql_simd_widen_4(double* restrict out_real,
 #endif
 
 /*
- * The kernel C_k of dimension 16 or more on planes of doubles, or of
- * dimension 8 or more on the planes of 2, 4, or 8 lanes per coordinate that
- * ql_simd_widen passes on, which are aligned for their lane type. A call of
- * dimension 8 is the generated leaf at the lane type, and a larger call
- * doubles the lanes again, which FASTCD_SIMD_LANES always allows: a level
- * that fills the lanes continues on the adjacent layout unless its calls
- * are leaves.
+ * Planes of 1 lane come from the caller and have dimension 16 or more.
+ * Planes of 2, 4, or 8 lanes come from ql_simd_widen, aligned for their
+ * lane type, and have dimension 8 or more. A call of dimension 8 is the
+ * generated leaf at the lane type, and a larger call doubles the lanes
+ * again. That never exceeds FASTCD_SIMD_LANES, because ql_simd_widen sends
+ * a call that fills the lanes and is above the leaf to the adjacent layout
+ * instead.
  */
 // Compute the kernel on planes that hold lanes calls side by side
 static void ql_simd_planes(double* restrict out_real, double* restrict out_imag,
@@ -686,13 +692,13 @@ static void ql_simd_planes(double* restrict out_real, double* restrict out_imag,
 }
 
 /*
- * The one-call root, as ql_cross_recursive: the kernel takes the halves of x
- * and y as its planes and leaves Re_C Z in the lower half of out and Im_C Z
- * in the upper half. One pass then completes the halves (F, G) with a vector
- * of adjacent coordinates at a time and, for a complete product, adds
- * alpha Y + beta X as reconstruct does and keeps the terms of the pairing
- * <X, Y>. The terms of lambda and of the pairing are stored in the scratch
- * of the kernel, which is dead by then, and summed afterwards.
+ * The one-call root, as in ql_cross_recursive: the kernel takes the halves
+ * of x and y as its planes and leaves Re_C Z in the lower half of out and
+ * Im_C Z in the upper half. One pass then completes the halves (F, G),
+ * FASTCD_SIMD_LANES coordinates at a time, and for a complete product also
+ * adds alpha Y + beta X, as reconstruct does, and stores the terms of the
+ * pairing <X, Y>. The terms of lambda and of the pairing go to the scratch
+ * of the kernel, which is dead by then, and are summed after the pass.
  */
 // Compute an alternating product, or a complete product when product is set
 FASTCD_SIMD_INLINE void ql_simd_single(double* restrict out, const double* x,

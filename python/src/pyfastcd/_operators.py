@@ -14,7 +14,7 @@ _Handler = Callable[[Any, tuple[Any, ...]], Any]
 
 
 def _supported_operand(value: Any) -> bool:
-    """Return whether *value* belongs to the intentional ufunc surface."""
+    """Return whether *value* is an operand type the ufunc dispatch accepts."""
 
     return isinstance(value, (Element, ElementArray)) or _is_real_scalar(value)
 

@@ -114,7 +114,7 @@ def expected(kind: str, n: int) -> tuple[int, int, int]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path)
+    parser.add_argument("--output", type=Path, help="JSON report to write")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     compiler = shlex.split(os.environ.get("CXX", "c++"))
@@ -133,8 +133,11 @@ def main() -> None:
              "src/generated/quasilinear_kernels.h",
              "tools/generate_kernels.py", "tools/check_quasilinear_counts.py")
     document = {
-        "status": "ok", "method": "operator-instrumented scalar C++ instantiation",
-        "convention": "paper arithmetic; fixed-zero operations and signs excluded",
+        "status": "ok",
+        "method": "the scalar kernels compiled as C++ with a number type that "
+                  "counts its own operations",
+        "convention": "the counts of docs/mathematics.md, in which sign changes "
+                      "and operations on known zeros are free",
         "compiler": compiler, "counts": rows,
         "source_sha256": {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
                           for name in files},

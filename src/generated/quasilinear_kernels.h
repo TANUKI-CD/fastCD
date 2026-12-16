@@ -11,12 +11,12 @@
  * Coordinate 0 of an input to an alternating product or to the kernel is
  * never read, so callers may pass arrays that hold other data there.
  *
- * ql_adjacent_cross_8 is the octonion leaf with the same operations on the
- * adjacent layout of src/quasilinear_simd.h, in which coordinate j of both
- * operands is the four values operands[4j] to operands[4j + 3], the real and
- * imaginary parts of x and then of y, and coordinate j of the result is
- * out[2j] and out[2j + 1]. It is compiled only when the includer defines
- * FASTCD_QL_ADJACENT_LEAF.
+ * ql_adjacent_cross_8 performs the operations of ql_complex_cross_8 on the
+ * adjacent layout of src/quasilinear_simd.h, in which operands[4j] through
+ * operands[4j + 3] hold the real and imaginary parts of coordinate j of x
+ * and then of y, and out[2j] and out[2j + 1] those of coordinate j of the
+ * result. It is compiled only in a translation unit that defines
+ * FASTCD_QL_ADJACENT_LEAF before including this header.
  *
  * This header has no include guard, because a translation unit may include
  * it more than once, with FASTCD_REAL, FASTCD_ZERO, and FASTCD_NAME selecting

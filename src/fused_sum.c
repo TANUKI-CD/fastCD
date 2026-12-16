@@ -127,6 +127,13 @@ int fastcd_fused_sum_kernels(void) {
     return 1;
 }
 
+// Return the static lowercase name of the kernel that fastcd_fused_sum runs
+const char* fastcd_fused_sum_kernel_name(void) {
+    const int kernel = fastcd_fused_sum_kernels();
+
+    return kernel == 3 ? "avx512" : kernel == 2 ? "avx2" : "portable";
+}
+
 // Return the scratch length of a fused sum of either schedule
 size_t fastcd_fused_sum_workspace(size_t dimension) {
     // Seven doubles of slack align the kernel's storage to 64 bytes

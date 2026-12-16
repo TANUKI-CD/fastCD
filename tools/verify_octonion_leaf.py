@@ -85,10 +85,10 @@ class Num:
 # ---- Complex helpers on pairs; they work for Fraction and for Num ----
 def cadd(a, b): return (a[0] + b[0], a[1] + b[1])
 def csub(a, b): return (a[0] - b[0], a[1] - b[1])
-def times_i(a): return (-a[1], a[0])                    # free: swap and one sign
+def times_i(a): return (-a[1], a[0])                # free: swap and one sign
 def chalf(a): return (a[0].half(), a[1].half())
 def cmul(a, b): return (a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0])
-def cross(a, b):                                        # 6 products, 3 subtractions
+def cross(a, b):                                    # 6 products, 3 subtractions
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
             a[0] * b[1] - a[1] * b[0]]
 
@@ -102,11 +102,12 @@ def leaf_maps(X):
     return [(x1, y1, p), (cadd(bp, cm), csub(bm, cp), p),
             (cadd(z, times_i(y1)), bp, cp), (csub(z, times_i(y1)), bm, cm)]
 
-# ---- Check 1: the identity as stated, with ordinary (unconjugated) transposes ----
+# ---- Check 1: the identity as stated, with unconjugated transposes ----
 def check_identity():
     zero, one = (Fraction(0), Fraction(0)), (Fraction(1), Fraction(0))
     basis = [[one if k == a else zero for k in range(7)] for a in range(7)]
-    columns = [leaf_maps(e) for e in basis]             # columns[k][j][i] = (L_j)_{i,k}
+    # columns[k][j][i] = (L_j)_{i,k}
+    columns = [leaf_maps(e) for e in basis]
     def ccross(u, v):
         return [csub(cmul(u[i], v[j]), cmul(u[j], v[i]))
                 for i, j in ((1, 2), (2, 0), (0, 1))]
@@ -116,11 +117,12 @@ def check_identity():
             rhs = [zero] * 7
             for j in range(4):
                 c = ccross(columns[a][j], columns[b][j])    # L_j e_a x L_j e_b
-                for k in range(7):                          # coordinate k of L_j^T c
+                # coordinate k of L_j^T c
+                for k in range(7):
                     t = zero
                     for i in range(3):
                         t = cadd(t, cmul(columns[k][j][i], c[i]))
-                    # weight -iota for j = 1 and 1/2 for j = 2, 3, 4
+                    # weight -iota for L_1 and 1/2 for L_2, L_3, and L_4
                     t = times_i((-t[0], -t[1])) if j == 0 else (t[0] / 2, t[1] / 2)
                     rhs[k] = cadd(rhs[k], t)
             assert [r[0] for r in rhs] == alt(unit(a), unit(b)), (a, b)
@@ -183,9 +185,9 @@ def c_kernel(text):
             lhs, rhs = line.replace("const FASTCD_REAL ", "").split(" = ")
             tok = rhs.split()
             if rhs == "FASTCD_ZERO":
-                continue                               # scalar coordinate of the output
+                continue                       # scalar coordinate of the output
             if len(tok) == 1:
-                env[lhs] = val(tok[0])                  # copy or sign change: free
+                env[lhs] = val(tok[0])         # copy or sign change: free
             elif tok[1] in "+-":
                 env[lhs] = (val(tok[0]) + val(tok[2]) if tok[1] == "+"
                             else val(tok[0]) - val(tok[2]))
@@ -211,7 +213,7 @@ def check_program(program, with_stages=False):
             values = tuple([n.v for n in plane] for plane in got)
             assert values == reference(*planes), (a, b)
             assert (COUNT["M"], COUNT["A"], COUNT["E"]) == (72, 156, 15), COUNT
-            if with_stages:                             # the stage table in the paper
+            if with_stages:                       # the stage table in the paper
                 s1, s2, s3 = [(s["M"], s["A"], s["E"]) for s in stages]
                 assert s1 == (0, 36, 0)
                 assert tuple(q - p for p, q in zip(s1, s2, strict=True)) == (72, 88, 0)
@@ -220,15 +222,15 @@ def check_program(program, with_stages=False):
 
 # ---- Check 4: closed forms against the recurrences ----
 def check_closed_forms(top=40):
-    M, P, E = 72, 156, 15                               # the leaf, level k = 3
+    M, P, E = 72, 156, 15                         # the leaf, level k = 3
     for k in range(3, top + 1):
-        if k > 3:                                       # one two-call node at level k
+        if k > 3:                                 # one two-call node at level k
             m = 2 ** (k - 1) - 1
             M, P, E = 2 * M + 18 * m, 2 * P + 38 * m + 2, 2 * E + 4 * m
         assert (M, P, E) == ((36 * k - 81) * 2 ** (k - 2) + 18,
                              (76 * k - 168) * 2 ** (k - 2) + 36,
                              (16 * k - 37) * 2 ** (k - 3) + 4)
-        n, N = k + 1, 2 ** (k + 1)                 # full product: root + reconstruction
+        n, N = k + 1, 2 ** (k + 1)         # full product: root + reconstruction
         full = (M + 6 * (N // 2 - 1) + 3 * N - 2, P + (3 * N - 7) + (3 * N - 3), E)
         assert full == ((36 * n - 69) * N // 8 + 10, (76 * n - 196) * N // 8 + 26,
                         (16 * n - 53) * N // 16 + 4)

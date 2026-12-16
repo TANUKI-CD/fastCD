@@ -42,7 +42,8 @@ import numpy as np
 try:
     import gmpy2 as gp
 except ImportError as exc:
-    raise SystemExit("Experiment only: install optional gmpy2 (python -m pip install gmpy2)") from exc
+    raise SystemExit("this script needs gmpy2, which fastCD itself does not use: "
+                     "python -m pip install gmpy2") from exc
 
 REAL_FAMILIES = (
     "gaussian", "uniform", "rademacher", "sparse_basis", "sparse_four",
@@ -151,7 +152,7 @@ def mp_product(x: np.ndarray, y: np.ndarray, precision: int) -> list[Any]:
 
 
 def defining_product(x: list[Fraction], y: list[Fraction]) -> list[Fraction]:
-    """Literal rational doubling recursion, independent of signed-XOR oracle."""
+    """Literal rational doubling recursion, independent of exact_product."""
     if len(x) == 1:
         return [x[0] * y[0]]
     h = len(x) // 2
@@ -318,6 +319,16 @@ class Library:
             function = getattr(self.lib, "fastcd_mul_with_algorithm_" + suffix)
             function.argtypes = [ct.c_void_p, ct.c_void_p, ct.c_void_p, ct.c_size_t, ct.c_int, ct.POINTER(Workspace)]
             function.restype = ct.c_int
+
+    def kernels(self) -> dict[str, Any] | None:
+        """Name the widest multiplication kernels that this processor runs.
+
+        A library that does not export the query gives None.
+        """
+        if not hasattr(self.lib, "fastcd_simd_name"):
+            return None
+        self.lib.fastcd_simd_name.restype = ct.c_char_p
+        return {"name": self.lib.fastcd_simd_name().decode(), "lanes": int(self.lib.fastcd_simd_lanes())}
 
     def multiply(self, x: np.ndarray, y: np.ndarray, algorithm: int) -> np.ndarray:
         n, size = len(x), ct.c_size_t()
@@ -501,16 +512,18 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     np.savez_compressed(corpus_path, **arrays)
     document = {"schema": "fastcd-stability-v1", "profile": args.profile, "completed": True,
                 "command": [sys.executable, *sys.argv], "seed": args.seed, "precision_bits": args.precision,
-                "oracle": "exact binary64-to-integer dyadic signed-XOR, arbitrary-integer sums; MPFR norms",
+                "oracle": "exact: every binary64 coefficient is an integer times a power of two, and "
+                          "every coordinate of a product is a signed sum of coefficient products in "
+                          "arbitrary-precision integers; norms and errors are evaluated in MPFR",
                 "oracle_validation": validation, "precision_checks": checks,
                 "environment": {"python": sys.version, "platform": platform.platform(), "processor": platform.processor(),
                                 "numpy": np.__version__, "gmpy2": gp.version(), "mpfr": gp.mpfr_version(),
                                 "cpu_model": next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")), None) if Path("/proc/cpuinfo").exists() else platform.processor(),
                                 "cpu_flags": next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("flags")), None) if Path("/proc/cpuinfo").exists() else None,
                                 "affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None},
-                "baseline_library": {"path": str(args.baseline.resolve()), "sha256": hashlib.sha256(args.baseline.read_bytes()).hexdigest()},
-                "modified_library": {"path": str(args.modified.resolve()), "sha256": hashlib.sha256(args.modified.read_bytes()).hexdigest()},
-                "scalar_modified_library": {"path": str(args.scalar_modified.resolve()), "sha256": hashlib.sha256(args.scalar_modified.read_bytes()).hexdigest()} if args.scalar_modified else None,
+                "baseline_library": {"path": str(args.baseline.resolve()), "sha256": hashlib.sha256(args.baseline.read_bytes()).hexdigest(), "kernels": baseline.kernels()},
+                "modified_library": {"path": str(args.modified.resolve()), "sha256": hashlib.sha256(args.modified.read_bytes()).hexdigest(), "kernels": modified.kernels()},
+                "scalar_modified_library": {"path": str(args.scalar_modified.resolve()), "sha256": hashlib.sha256(args.scalar_modified.read_bytes()).hexdigest(), "kernels": scalar_modified.kernels()} if scalar_modified else None,
                 "baseline_source": source_metadata(args.baseline_source), "modified_source": source_metadata(args.modified_source),
                 "tool_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (Path(__file__), Path(__file__).with_name("stability_report.py"))},
                 "build_records": {name: (path.parent / "fastcd-build-Release.txt").read_text() if (path.parent / "fastcd-build-Release.txt").exists() else None for name, path in (("baseline", args.baseline), ("modified", args.modified))},
@@ -519,9 +532,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 "agreement": {"direct_baseline_modified_cases": len(rows), "direct_mismatches": 0,
                               "modified_scalar_simd_cases": len(rows) if scalar_modified else 0, "modified_scalar_simd_mismatches": 0 if scalar_modified else None},
                 "elapsed_seconds": time.perf_counter() - start,
-                "limitations": ["Dimension-dependent finite samples: groups below 100 samples do not support reliable population-tail inference.",
-                                "Controlled finite exponent ranges; no overflow, underflow or exceptional-value study.",
-                                "Finite samples describe only the measured corpus."],
+                "limitations": ["The statistics describe the measured cases only, and a group of fewer than 100 "
+                                "cases is too small to estimate its 99th percentile reliably.",
+                                "The operands have moderate exponents, so the study does not cover overflow, "
+                                "underflow, infinities, or NaN."],
                 "samples": rows, "summaries": summarize(rows)}
     args.output.write_text(json.dumps(document, indent=2, allow_nan=False) + "\n")
     return document
@@ -529,18 +543,19 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--baseline", type=Path, required=True, help="immutable baseline shared library")
-    parser.add_argument("--modified", type=Path, required=True)
-    parser.add_argument("--scalar-modified", type=Path, help="optional scalar build for bitwise SIMD agreement checks")
-    parser.add_argument("--baseline-source", type=Path, required=True)
-    parser.add_argument("--modified-source", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--baseline", type=Path, required=True, help="shared library of the baseline build")
+    parser.add_argument("--modified", type=Path, required=True, help="shared library of the measured build")
+    parser.add_argument("--scalar-modified", type=Path, help="shared library of the measured build without SIMD kernels, to check that it "
+                             "agrees bit for bit with --modified")
+    parser.add_argument("--baseline-source", type=Path, required=True, help="source tree of the baseline build")
+    parser.add_argument("--modified-source", type=Path, default=Path(__file__).resolve().parents[1], help="source tree of the measured build")
     parser.add_argument("--output", type=Path, required=True, help="JSON results file; the corpus is written beside it")
-    parser.add_argument("--profile", choices=("smoke", "pilot", "full"), default="pilot")
-    parser.add_argument("--real-max", type=int, default=2048)
-    parser.add_argument("--complex-max", type=int, default=512)
-    parser.add_argument("--precision", type=int, default=256)
-    parser.add_argument("--seed", type=int, default=20261105)
-    parser.add_argument("--cpu", type=int, help="optional CPU affinity for experiment process")
+    parser.add_argument("--profile", choices=("smoke", "pilot", "full"), default="pilot", help="number of cases: smoke tests the tooling, pilot is a short study, and full is the complete one")
+    parser.add_argument("--real-max", type=int, default=2048, help="largest dimension over real coefficients")
+    parser.add_argument("--complex-max", type=int, default=512, help="largest dimension over complex coefficients")
+    parser.add_argument("--precision", type=int, default=256, help="MPFR precision of the error measures, in bits")
+    parser.add_argument("--seed", type=int, default=20261105, help="seed of the operands")
+    parser.add_argument("--cpu", type=int, help="logical CPU to pin the script to (default: not pinned)")
     return parser.parse_args()
 
 

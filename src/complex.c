@@ -15,10 +15,9 @@
  * both recursive calls at every level.
  *
  * This file holds the scalar code, which every build has. In builds with
- * SIMD kernels, a quasilinear product from dimension FASTCD_SIMD_C128_MIN
- * and the batches of dimensions FASTCD_SIMD_BATCH_MIN through
- * FASTCD_SIMD_C128_BATCH_MAX run the kernels of complex_simd.h, which
- * perform the operations of product() in each lane and so return its
+ * SIMD kernels, quasilinear products and batches run the kernels of
+ * complex_simd.h at the dimensions that simd.h sets, and those kernels
+ * perform the operations of product() in the same order, so they return its
  * result. Direct products are scalar in every build.
  */
 #include "fastcd/complex.h"
@@ -246,13 +245,14 @@ FastCDStatus fastcd_workspace_size_c128(size_t n, FastCDOperation op, size_t* le
     if (op < FASTCD_OP_MULTIPLY || op > FASTCD_OP_RIGHT_OPERATOR_COMMUTATOR)
         return FASTCD_UNSUPPORTED_ALGORITHM;
     if (n > (SIZE_MAX / sizeof(double) - 71) / 32) return FASTCD_SIZE_OVERFLOW;
-    /* The scalar quasilinear product uses six planes of N doubles and less
-     * than 4N doubles of recursion scratch, and the direct product less than
-     * 4N, so 10N doubles cover either, and the 64 extra doubles are a margin
-     * that neither uses. A build with SIMD kernels asks for the larger of
-     * that and the scratch of the single-product kernel, at most 28N + 7
-     * doubles, so that one length serves whichever code runs. The composites
-     * also hold two intermediate elements, 4N more doubles. */
+    /* A product asks for the larger of two lengths. The scalar code needs
+     * 10N doubles, since the quasilinear product uses six planes of N
+     * doubles and less than 4N of recursion scratch and the direct product
+     * less than 4N, and 64 more are a margin that neither uses. A build with
+     * SIMD kernels may run the single-product kernel instead, which needs at
+     * most 28N + 7. The composites also hold two intermediate elements, 4N
+     * more doubles, so no length exceeds 32N + 71, the bound of the overflow
+     * check above. */
     int composite = op == FASTCD_OP_ASSOCIATOR ||
             op == FASTCD_OP_LEFT_OPERATOR_COMMUTATOR ||
             op == FASTCD_OP_RIGHT_OPERATOR_COMMUTATOR;
@@ -464,8 +464,7 @@ FastCDStatus fastcd_mul_batch_c128(C* out, size_t os, const C* x, size_t xs, con
         if (x + i * xs != y + i * ys &&
                 overlap(x + i * xs, n * sizeof(C), y + i * ys, n * sizeof(C)))
             return FASTCD_OVERLAPPING_BUFFERS;
-    /* The SIMD kernels take the leading quasilinear products in whole
-     * groups, one product per lane, and product() evaluates the rest. */
+    // The SIMD batch kernels take the leading quasilinear products
     size_t done = 0;
     if (alg == FASTCD_ALGORITHM_QUASILINEAR ||
             (alg == FASTCD_ALGORITHM_AUTO &&

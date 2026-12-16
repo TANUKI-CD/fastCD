@@ -7,9 +7,9 @@
  * entries serve extension fields by running the channels of their CRT
  * tensor: fastcd_ff_small32_plain_tensor 32 channels at a time, one per
  * lane, and fastcd_ff_small32_tensor 8, 16, or 32 at a time, whichever pads
- * the channels least. fastcd_ff_prepare_small, at the end of the file,
- * reduces the tables of finite_maps.c by the field polynomial and lives here
- * because it uses this file's AVX-512BW arithmetic.
+ * the channels least. fastcd_ff_prepare_small reduces the tables of
+ * finite_maps.c by the field polynomial and lives here because it uses this
+ * file's AVX-512BW arithmetic.
  *
  * The entry points that serve a field read and write canonical residues and
  * keep their encoded values in the caller's workspace.
@@ -1848,7 +1848,7 @@ static void save_points(FastCDFFPacked16* out, Word a, size_t points) {
     memcpy(out, v, points * sizeof(FastCDFFPacked16));
 }
 
-// Run the CD schedule for the given lanes per coordinate
+// Multiply elements with the given lanes per coordinate
 static void small_cd(FastCDFFPacked16* out, const FastCDFFPacked16* x,
         const FastCDFFPacked16* y, size_t n, FastCDFFPacked16* work, size_t points,
         const Context* c) {

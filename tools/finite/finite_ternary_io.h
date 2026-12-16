@@ -24,7 +24,7 @@ static __m512i population_vector(__m512i a) {
     return _mm512_sad_epu8(_mm512_add_epi8(lo, hi), _mm512_setzero_si512());
 }
 
-// Reduce each 64-bit lane, a count below 256, modulo 3 with lookup tables
+// Reduce each 64-bit lane, a count of at most 128, modulo 3 with lookup tables
 static __m512i modulo_three(__m512i a) {
     static const uint8_t values[16] = {0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0};
     __m512i table = _mm512_broadcast_i32x4(_mm_loadu_si128((const void*)values));

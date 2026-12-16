@@ -36,7 +36,7 @@ def _index(value: Any, name: str) -> int:
 def _dimension_and_level(
     *, dimension: Any | None, level: Any | None
 ) -> tuple[int, int]:
-    """Validate an exclusive dimension/level specification."""
+    """Return the dimension and the level from whichever of the two is given."""
 
     if (dimension is None) == (level is None):
         raise TypeError("specify exactly one of dimension or level")

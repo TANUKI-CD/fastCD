@@ -68,21 +68,27 @@ def test_report_names_the_lane_counts_and_the_digest(tmp_path):
            "observations": observations(times)}
     run["summary"] = driver.summary(run)
     document = {
-        "cpu": "test", "configuration": {"trials": 32, "blocks": 5},
+        "cpu": "test", "machine": "aarch64",
+        "configuration": {"trials": 32, "blocks": 5, "cpu": None},
         "metadata": {"simd": "neon", "compiler": "cc", "lanes": [1, 2]},
         "runs": [run], "results_digest": driver.results_digest([run]),
     }
     driver.report(tmp_path / "r.md", document)
     text = (tmp_path / "r.md").read_text()
     assert "| N | Scalar, ns | 2 lanes |" in text
-    assert "| 64 | 800.00 | 2.00 (2.00-2.00) |" in text
+    assert "| 64 | 800.00 | 2.00 [2.00, 2.00] |" in text
+    assert "| Processor | test (aarch64), not pinned |" in text
+    assert "| Kernels selected | neon, 2 lanes |" in text
+    assert "on the machine specified in this report" in " ".join(text.split())
     assert document["results_digest"] in text
     # A build without kernels reports the scalar times alone
     document["metadata"]["lanes"] = [1]
     run["observations"] = observations({("real_batch", 1): 800})
     run["summary"] = driver.summary(run)
     driver.report(tmp_path / "r.md", document)
-    assert "only the scalar code ran" in (tmp_path / "r.md").read_text()
+    text = (tmp_path / "r.md").read_text()
+    assert "| N | Scalar, ns |\n|---:|---:|\n| 64 | 800.00 |\n" in text
+    assert "The build has no SIMD kernels" in " ".join(text.split())
 
 
 @pytest.fixture

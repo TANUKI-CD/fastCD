@@ -4,19 +4,22 @@
 The script writes, or reuses, one deterministic corpus of random operand pairs
 per dimension and times every algorithm over it in two modes with the C runner
 fastcd_benchmark, starting a new runner process for every observation. Batch
-mode makes one batch call per corpus pass, which uses the SIMD kernels where
-the build has them, and single mode makes one single-product call per pair.
+mode makes one batch call per corpus pass and single mode one single-product
+call per pair, and both run the SIMD kernels that the library selects on the
+processor, which the report names.
+
 Each block times every (algorithm, mode) task once, in an order shuffled once
 and then rotated by one position per block, and the first block of each task
 also verifies the pairs, all of them by default, against the recursive oracle
-of tests/reference_cd.h.
+of tests/reference_cd.h. The rotation gives every task each position equally
+often when the block count is divisible by the number of tasks, which is six
+where both modes of all three algorithms are timed, and four where
+Cariow-Cariowa is not. The default of 24 blocks satisfies both, as does every
+multiple of 12.
 
-The rotation gives every task each position equally often when the block count
-is divisible by the number of tasks, which is six where both modes of all three
-algorithms are timed, and four where Cariow-Cariowa is not. The default of 24
-blocks satisfies both, as does every multiple of 12. The observations are
-summarized with means, two-sided 95% Student-t intervals, paired ratios against
-the quasilinear algorithm, and the paired single/batch ratio of each algorithm.
+The observations are summarized with means, two-sided 95% Student-t
+intervals, paired ratios against the quasilinear algorithm, and the paired
+single/batch ratio of each algorithm.
 
 Example (from a configured build directory ``build``):
 
@@ -50,6 +53,11 @@ from typing import Any
 
 import numpy as np
 
+try:
+    from . import report
+except ImportError:  # Support direct execution from this directory
+    import report
+
 ALGORITHMS = ("direct", "cariow_cariowa", "quasilinear")
 MODES = ("batch", "single")
 BASELINE = "quasilinear"
@@ -82,19 +90,19 @@ def parse_arguments() -> argparse.Namespace:
                         help="sums: comma-separated elements per sample")
     parser.add_argument("--blas", type=Path,
                         help="sums: shared BLAS library providing cblas_dgemm")
-    parser.add_argument("--blas-symbol", default="cblas_dgemm")
+    parser.add_argument("--blas-symbol", default="cblas_dgemm", help="sums: name of the dgemm function in the BLAS library")
     parser.add_argument("--blas-ilp64", action="store_true",
                         help="sums: the BLAS library takes 64-bit integers")
     parser.add_argument("--blas-name", help="sums: BLAS name for the report")
-    parser.add_argument("--fields", help="char:deg pairs for domains/FLINT; C is 0:2")
+    parser.add_argument("--fields", help="domains and flint: comma-separated char:deg pairs, where C is 0:2")
     parser.add_argument("--domain-runner", type=Path,
-                        help="domain executable for all (default: beside --runner)")
+                        help="all: the fastcd_domains_benchmark executable (default: beside --runner)")
     parser.add_argument("--flint-runner", type=Path,
-                        help="FLINT executable for all (default: beside --runner)")
-    parser.add_argument("--domain-build-metadata", type=Path)
-    parser.add_argument("--flint-build-metadata", type=Path)
+                        help="all: the fastcd_flint_benchmark executable (default: beside --runner)")
+    parser.add_argument("--domain-build-metadata", type=Path, help="all: build record of the domains runner (default: the one beside it)")
+    parser.add_argument("--flint-build-metadata", type=Path, help="all: build record of the FLINT runner (default: the one beside it)")
     parser.add_argument("--workloads", default="scalar,cd",
-                        help="FLINT workloads: scalar,cd (default: both)")
+                        help="flint: comma-separated subset of scalar,cd (default: both)")
     parser.add_argument("--build-metadata", type=Path,
                         help="fastcd-build-CONFIG.txt (default: beside the runner)")
     parser.add_argument("--output", type=Path, required=True,
@@ -113,13 +121,13 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--warmup", type=int, default=2, help="untimed corpus passes")
     parser.add_argument("--min-time-ms", type=float, default=20.0,
                         help="minimum duration of one observation")
-    parser.add_argument("--seed", type=int, default=20260906, help="master corpus seed")
-    parser.add_argument("--norm-min", type=float, default=0.5)
-    parser.add_argument("--norm-max", type=float, default=2.0)
+    parser.add_argument("--seed", type=int, default=20260906, help="seed of the corpora")
+    parser.add_argument("--norm-min", type=float, default=0.5, help="smallest norm of an operand")
+    parser.add_argument("--norm-max", type=float, default=2.0, help="upper bound of the norm of an operand")
     parser.add_argument("--corpora", type=Path, default=Path("benchmark-corpora"),
                         help="directory holding corpus-nN.f64 files and manifest.json")
     parser.add_argument("--max-direct-dimension", type=int, default=None,
-                        help="largest dimension at which the quadratic direct product "
+                        help="largest dimension at which direct multiplication "
                              "is timed (default: 1024; sums: 64)")
     parser.add_argument("--max-cc-dimension", type=int, default=CC_TIMING_CAP,
                         help="largest dimension at which Cariow-Cariowa is timed "
@@ -127,7 +135,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--verify-trials", type=int, default=None,
                         help="pairs verified in the first block (default: all)")
     parser.add_argument("--cpu", type=int, default=None,
-                        help="logical CPU (Linux default: first allowed CPU)")
+                        help="logical CPU (Linux default: first allowed CPU of the highest maximum frequency)")
     parser.add_argument("--subprocess-timeout", type=float, default=3600.0,
                         help="seconds allowed for one runner invocation")
     arguments = parser.parse_args()
@@ -176,9 +184,47 @@ def cpu_state(cpu: int | None) -> dict[str, Any]:
     return state
 
 
-def cpu_name() -> str:
-    """Return the CPU model name, using /proc/cpuinfo on Linux."""
+def default_cpu() -> int | None:
+    """Return the CPU that a run uses when none is named, or None without pinning.
 
+    It is the first CPU the process may use among those with the highest
+    maximum frequency, so on a processor whose cores differ in speed a run
+    measures a fast core. Where the system reports no frequencies it is the
+    first CPU the process may use.
+    """
+
+    if not hasattr(os, "sched_getaffinity"):
+        return None
+    allowed = sorted(os.sched_getaffinity(0))
+    frequencies: dict[int, int] = {}
+    for cpu in allowed:
+        path = Path(f"/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq")
+        try:
+            frequencies[cpu] = int(path.read_text())
+        except (OSError, ValueError):
+            return allowed[0]
+    return max(allowed, key=lambda cpu: (frequencies[cpu], -cpu))
+
+
+def cpu_name(cpu: int | None = None) -> str:
+    """Return the processor model from whichever source the system has.
+
+    With a CPU number the name is that of its core, which matters on a
+    processor with two kinds of cores; lscpu reports it on Linux. Otherwise
+    Linux on x86 names the processor in /proc/cpuinfo, Linux on other
+    processors through lscpu, and macOS through sysctl.
+    """
+
+    if cpu is not None:
+        try:
+            output = subprocess.run(["lscpu", "-e=CPU,MODELNAME"], capture_output=True, text=True,
+                                    check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            output = ""
+        for line in output.splitlines()[1:]:
+            fields = line.split(None, 1)
+            if len(fields) == 2 and fields[0] == str(cpu) and fields[1].strip() not in ("", "-"):
+                return fields[1].strip()
     try:
         with open("/proc/cpuinfo", encoding="utf-8") as handle:
             for line in handle:
@@ -186,7 +232,18 @@ def cpu_name() -> str:
                     return line.split(":", 1)[1].strip()
     except OSError:
         pass
-    return platform.processor() or "unknown CPU"
+    for command, prefix in ((["lscpu"], "model name:"),
+                            (["sysctl", "-n", "machdep.cpu.brand_string"], "")):
+        try:
+            output = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        names = [line[len(prefix):].strip() for line in output.splitlines()
+                 if line.lower().startswith(prefix) and line[len(prefix):].strip()]
+        if names:
+            # A processor with two kinds of cores has a model name for each
+            return ", ".join(dict.fromkeys(names))
+    return platform.processor() or platform.machine() or "unknown CPU"
 
 
 def dimension_seed(master: int, dimension: int) -> list[int]:
@@ -224,16 +281,6 @@ def git_state(root: Path) -> dict[str, Any]:
     return {"commit": commit,
             "dirty": None if status is None else bool(status),
             "describe": run("describe", "--tags", "--always", "--dirty")}
-
-
-def git_summary(state: dict[str, Any]) -> str:
-    """Describe a git state in one clause for the report header."""
-
-    if not state.get("commit"):
-        return "Commit: unknown (not a git checkout)"
-    tree = ("with uncommitted changes to tracked files" if state["dirty"]
-            else "clean tree")
-    return f"Commit: {state['commit']} ({tree})"
 
 
 def provenance(arguments: argparse.Namespace) -> dict[str, Any]:
@@ -276,16 +323,19 @@ def generate_corpus(path: Path, dimension: int, trials: int, seed: list[int],
     np.ascontiguousarray(values, dtype=np.float64).tofile(path)
     return {"file": path.name, "dimension": dimension, "trials": trials, "seed": seed,
             "sha256": sha256_file(path), "bytes": path.stat().st_size,
-            "layout": "native float64 [operand=3][trial][coordinate], C order",
-            "direction": "independent Uniform[-1,1) coordinates normalized to unit norm",
-            "radius": f"Uniform[{norm_min},{norm_max})", "rng": "NumPy Generator(PCG64)"}
+            "layout": "float64 in native byte order: three blocks of [trial][coordinate] in C "
+                      "order, which are x, y, and an unused block",
+            "direction": "independent coordinates uniform on [-1, 1), scaled to unit norm",
+            "radius": f"norm uniform on [{norm_min}, {norm_max})",
+            "rng": "NumPy Generator(PCG64)"}
 
 
 def prepare_corpora(arguments: argparse.Namespace, dimensions: list[int]) -> dict[str, Any]:
     directory = arguments.corpora
     directory.mkdir(parents=True, exist_ok=True)
     manifest_path = directory / "manifest.json"
-    protocol = {"generator": "PCG64 SeedSequence([seed, dimension]); normalize then scale",
+    protocol = {"generator": "PCG64 seeded with SeedSequence([seed, dimension]); every operand is "
+                             "scaled to unit norm and then to its norm",
                 "trials": arguments.trials, "seed": arguments.seed,
                 "norm_min": arguments.norm_min, "norm_max": arguments.norm_max,
                 "byteorder": sys.byteorder}
@@ -387,18 +437,11 @@ def paired_ratio(competitor: list[float], baseline: list[float]) -> dict[str, An
     stats = summarize(logs)
     wins = sum(1 for c, b in zip(competitor, baseline, strict=True) if c < b)
     losses = sum(1 for c, b in zip(competitor, baseline, strict=True) if c > b)
-    return {"definition": "competitor_ns / baseline_ns per block, geometric mean",
+    return {"definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
             "paired_blocks": stats["count"],
             "geometric_mean": math.exp(stats["mean"]),
             "ci95": [None if v is None else math.exp(v) for v in stats["ci95"]],
             "competitor_faster_blocks": wins, "competitor_slower_blocks": losses}
-
-
-def format_ci(summary: dict[str, Any]) -> str:
-    lo, hi = summary["ci95"]
-    if lo is None:
-        return f"{summary['mean']:.2f}"
-    return f"{summary['mean']:.2f} [{lo:.2f}, {hi:.2f}]"
 
 
 def fastest_label(results: dict[str, Any]) -> str:
@@ -413,39 +456,40 @@ def fastest_label(results: dict[str, Any]) -> str:
                       key=lambda r: r["summary"]["mean"])
     if not verified:
         return "none verified"
+    first = report.algorithm(verified[0]["algorithm"])
     if len(verified) == 1:
-        return str(verified[0]["algorithm"])
+        return first
     ratio = paired_ratio(verified[0]["observations_ns_per_product"],
                          verified[1]["observations_ns_per_product"])
     lo, hi = ratio["ci95"]
     if lo is not None and lo <= 1.0 <= hi:
-        return f"tie ({verified[0]['algorithm']}, {verified[1]['algorithm']})"
-    return str(verified[0]["algorithm"])
+        return f"tie ({first}, {report.algorithm(verified[1]['algorithm'])})"
+    return first
 
 
 def mode_table(document: dict[str, Any], mode: str) -> list[str]:
-    """Render one mode's timing table with its fastest and default columns."""
+    """Render the times of one mode with the fastest and the selected algorithm."""
 
-    default_key = "default_batch_algorithm" if mode == "batch" else "default_algorithm"
-    lines = ["| N | direct | cariow_cariowa | quasilinear | fastest mean | default |",
-             "| ---: | --- | --- | --- | --- | --- |"]
+    selected = "default_batch_algorithm" if mode == "batch" else "default_algorithm"
+    heads = [report.capitalized(report.algorithm(name)) for name in ALGORITHMS]
+    lines = ["| N | " + " | ".join(heads) + " | Fastest | Selected |",
+             "|---:|" + ":---|" * (len(heads) + 2)]
     for entry in document["results"]:
         results = entry["modes"][mode]
         row = [str(entry["dimension"])]
         for name in ALGORITHMS:
             result = results[name]
-            row.append(format_ci(result["summary"]) if result["status"] == "ok"
-                       else absent_label(result))
-        row.append(fastest_label(results))
-        row.append(entry[default_key])
+            row.append(report.interval(result["summary"]["mean"], result["summary"]["ci95"], 2)
+                       if result["status"] == "ok" else absent_label(result))
+        row += [fastest_label(results), report.algorithm(entry[selected])]
         lines.append("| " + " | ".join(row) + " |")
     return lines
 
 
 def ratio_table(document: dict[str, Any], mode: str) -> list[str]:
-    """Render the paired competitor/quasilinear ratios of one mode."""
+    """Render the ratios of the other two algorithms to quasilinear in one mode."""
 
-    lines = ["| N | direct / quasilinear | cariow_cariowa / quasilinear |", "| ---: | --- | --- |"]
+    lines = ["| N | Direct / quasilinear | Cariow-Cariowa / quasilinear |", "|---:|:---|:---|"]
     for entry in document["results"]:
         cells = []
         for name in ("direct", "cariow_cariowa"):
@@ -453,16 +497,14 @@ def ratio_table(document: dict[str, Any], mode: str) -> list[str]:
             if ratio is None:
                 cells.append(absent_label(entry["modes"][mode][name]))
             else:
-                lo, hi = ratio["ci95"]
-                interval = "" if lo is None else f" [{lo:.3f}, {hi:.3f}]"
-                cells.append(f"{ratio['geometric_mean']:.3f}{interval} "
-                             f"({ratio['competitor_faster_blocks']}/{ratio['paired_blocks']} blocks faster)")
+                cells.append(f"{report.ratio(ratio)}, {ratio['competitor_faster_blocks']} of "
+                             f"{ratio['paired_blocks']}")
         lines.append(f"| {entry['dimension']} | " + " | ".join(cells) + " |")
     return lines
 
 
-def timing_cap_notes(document: dict[str, Any]) -> list[str]:
-    """Explain algorithms that the library supports but the run did not time."""
+def timing_caps(document: dict[str, Any]) -> list[str]:
+    """Name the algorithms that the library supports but the run did not time."""
 
     protocol = document["protocol"]
     dimensions = protocol["dimensions"]
@@ -471,84 +513,105 @@ def timing_cap_notes(document: dict[str, Any]) -> list[str]:
     notes = []
     cc_cap = min(cc_limit, protocol["max_cc_dimension"])
     if any(d > cc_cap for d in dimensions) and cc_limit > cc_cap:
-        notes.append(f"Cariow-Cariowa was timed only through dimension {cc_cap}, although "
-                     f"the library supports it through {cc_limit}. Above 64 its kernel is "
-                     "table-driven and this implementation does not vectorize its sparse "
-                     "sign corrections within a product, so timings there reflect its "
-                     "access pattern as well as its arithmetic count; the "
-                     "algorithm is not recommended above 64. See docs/benchmark.md.")
+        notes.append(f"Cariow-Cariowa was timed only through dimension {cc_cap} in this run, "
+                     f"although the library supports it through dimension {cc_limit}.")
     if any(d > protocol["max_direct_dimension"] for d in dimensions):
-        notes.append(f"Direct was timed only through dimension "
-                     f"{protocol['max_direct_dimension']} (--max-direct-dimension).")
-    return [" ".join(notes), ""] if notes else []
+        notes.append("Direct multiplication was timed only through dimension "
+                     f"{protocol['max_direct_dimension']}.")
+    return report.paragraph(*notes) if notes else []
+
+
+def verification(document: dict[str, Any]) -> list[str]:
+    """Describe the check of the products against the reference implementation."""
+
+    checks = [result["verification"] for entry in document["results"]
+              for results in entry["modes"].values() for result in results.values()
+              if "verification" in result]
+    verified = max((check["verified_trials"] for check in checks), default=0)
+    failed = sum(check["mismatched_trials"] for check in checks)
+    largest = max((check["max_norm_scaled_error"] for check in checks), default=0.0)
+    outcome = ("Every product passed" if not failed else
+               f"{report.count(failed, 'products')} failed, and their tasks have no times")
+    return ["## Verification", "", *report.paragraph(
+        "In the first block of each task, outside the timers, the runner compared",
+        ("all " if verified == document["protocol"]["trials"] else "")
+        + f"{report.count(verified, 'products')} of each corpus with the recursive reference",
+        "implementation of `tests/reference_cd.h`, which shares no code with the library, and",
+        "required every coordinate to agree within `128 * DBL_EPSILON * N * ||x|| * ||y||`.",
+        f"{outcome}, and the largest difference in a coordinate was {largest:.2e} times the",
+        "product of the operand norms.")]
 
 
 def write_markdown(path: Path, document: dict[str, Any]) -> None:
-    modes = document["protocol"]["modes"]
-    lines = ["# fastCD multiplication benchmark", "",
-             f"Host: {document['host']['processor']} ({document['host']['machine']}); "
-             f"{document['runner_metadata']['compiler']['name']} "
-             f"{document['runner_metadata']['compiler']['version']}; "
-             f"{document['protocol']['blocks']} blocks of {document['protocol']['trials']} pairs "
-             f"per dimension; each cell is the mean over blocks of ns per product with a "
-             f"two-sided 95% Student-t interval.", "",
-             "Batch mode times one validated batch call per corpus pass (two products per "
-             "SIMD instruction where the build supports it); single mode times one validated "
-             "single-product call per pair.  Python object overhead is excluded. Verification "
-             "uses an independent float64 oracle, not an exact product. Fastest names "
-             "the lowest verified mean, or a tie when the paired-ratio interval of "
-             "the two lowest means contains one; default is the library's automatic "
-             "selection for that mode.", "",
-             f"Seed: {document['protocol']['seed']}; CPU: {document['protocol']['cpu']}; "
-             f"status: {document['status']}. "
-             f"{git_summary(document['provenance'].get('git', {}))}. Build options, "
-             "source and executable hashes, corpus hashes, and raw observations are in "
-             "the accompanying JSON.", ""]
-    lines += timing_cap_notes(document)
+    """Write the report of a run of the real protocol."""
+
+    protocol = document["protocol"]
+    modes = protocol["modes"]
+    compiler = document["runner_metadata"]["compiler"]
+    outcome = {"ok": "complete, every product verified",
+               "verification_failure": "complete, with products that failed verification"}
+    lines = ["# Multiplication over real coefficients", "", *report.paragraph(
+        "fastCD multiplies real-coefficient elements with three algorithms, direct,",
+        "Cariow-Cariowa, and quasilinear, and selects one of them automatically from the",
+        "dimension. This report times all three at each dimension, in batches and in single",
+        "products, to show which is the fastest on the machine specified in this report and",
+        "whether it is the one that the library selects. `docs/benchmark.md` describes the",
+        "method in full and interprets the archived run."),
+        "## The run", "", *report.facts([
+            ("Processor", report.processor(document["host"]["processor"],
+                                           document["host"]["machine"], protocol["cpu"])),
+            ("Compiler", f"{compiler['name']} {compiler['version']}"),
+            ("Multiplication kernels", report.kernels(document["runner_metadata"])),
+            ("Source", report.source(document["provenance"].get("git"))),
+            ("Corpus", f"{report.count(protocol['trials'], 'operand pairs')} per dimension, "
+                       f"seed {protocol['seed']}"),
+            ("Blocks", f"{protocol['blocks']} per dimension"),
+            ("Outcome", outcome.get(document["status"], document["status"])),
+        ]), *timing_caps(document),
+        "## Reading the tables", "", *report.paragraph(
+            "Each algorithm is timed in two modes over the same corpus of operand pairs. In",
+            "batch mode an observation makes one validated batch call for the whole corpus,",
+            "which puts one product in each SIMD lane at the dimensions where the library has a",
+            "batch kernel, and in single mode it makes one validated call for each pair."),
+        *report.paragraph(
+            "A block takes one observation of every algorithm in every mode, each in a new",
+            "process, and the order of these tasks rotates from block to block. A time is the",
+            "mean over the blocks, in ns per product, followed in brackets by its two-sided 95%",
+            "Student-t interval. A ratio is the geometric mean of the ratios formed within each",
+            "block, with the same kind of interval."),
+        *report.paragraph(
+            "The last two columns of the tables of times compare the measurement with the",
+            "library. \"Fastest\" names the algorithm with the lowest mean, or a tie when the",
+            "interval of the ratio between the two lowest means contains 1, and \"selected\"",
+            "names the algorithm that the library selects automatically in that mode.")]
     for mode in modes:
-        lines += [f"## {mode.capitalize()} products (ns per product)", ""]
-        lines += mode_table(document, mode) + [""]
+        lines += [f"## {mode.capitalize()} products", "", "Times are in ns per product.", "",
+                  *mode_table(document, mode), ""]
+    lines += ["## Quasilinear against the other two algorithms", "", *report.paragraph(
+        "Each cell divides the time of the named algorithm by the time of the quasilinear",
+        "algorithm, so a value above 1 means that quasilinear was the faster, and the count",
+        "after it gives the blocks in which the named algorithm was the faster.")]
     for mode in modes:
-        lines += [f"## Paired ratios against quasilinear, {mode} mode", "",
-                  "Geometric mean of per-block ratios (competitor / quasilinear) with 95% interval; "
-                  "values above 1 mean quasilinear was faster.", ""]
-        lines += ratio_table(document, mode) + [""]
+        lines += [f"**{mode.capitalize()} mode**", "", *ratio_table(document, mode), ""]
     if len(modes) == 2:
-        lines += ["## Single-product time relative to batched time", "",
-                  "Geometric mean of per-block ratios (single / batch) for each algorithm; "
-                  "values above 1 mean batching was faster.", "",
-                  "| N | direct | cariow_cariowa | quasilinear |", "| ---: | --- | --- | --- |"]
+        heads = [report.capitalized(report.algorithm(name)) for name in ALGORITHMS]
+        lines += ["## Single products against batches", "", *report.paragraph(
+            "Each cell divides the time of a single product by the time of a batched product",
+            "of the same algorithm, so a value above 1 means that batching was the faster."),
+            "| N | " + " | ".join(heads) + " |", "|---:|" + ":---|" * len(heads)]
         for entry in document["results"]:
             cells = []
             for name in ALGORITHMS:
                 ratio = entry["single_over_batch"].get(name)
-                if ratio is None:
-                    cells.append(absent_label(entry["modes"][modes[0]][name]))
-                else:
-                    lo, hi = ratio["ci95"]
-                    interval = "" if lo is None else f" [{lo:.3f}, {hi:.3f}]"
-                    cells.append(f"{ratio['geometric_mean']:.3f}{interval}")
+                cells.append(absent_label(entry["modes"][modes[0]][name]) if ratio is None
+                             else report.ratio(ratio))
             lines.append(f"| {entry['dimension']} | " + " | ".join(cells) + " |")
         lines.append("")
-    lines += ["## Verification against the defining recursion", "",
-              "Maximum norm-scaled coordinate error |actual - oracle| / (||x|| ||y||) over the "
-              "verified pairs, and mismatches against the tolerance 128 eps N, for each mode.", "",
-              "| N | direct | cariow_cariowa | quasilinear |", "| ---: | --- | --- | --- |"]
-    for entry in document["results"]:
-        cells = []
-        for name in ALGORITHMS:
-            parts = []
-            for mode in modes:
-                result = entry["modes"][mode][name]
-                if result["status"] in ("unavailable", "not_timed"):
-                    parts.append(f"{mode}: {absent_label(result)}")
-                else:
-                    v = result["verification"]
-                    parts.append(f"{mode}: {v['max_norm_scaled_error']:.2e} "
-                                 f"({v['mismatched_trials']}/{v['verified_trials']})")
-            cells.append("; ".join(parts))
-        lines.append(f"| {entry['dimension']} | " + " | ".join(cells) + " |")
-    lines.append("")
+    lines += verification(document)
+    lines += report.recorded(
+        "every observation", "the settings of the run",
+        "the hashes of the corpora, the runner, and every source file",
+        "the build record with the compiler options")
     path.write_text("\n".join(lines))
 
 
@@ -567,8 +630,8 @@ def main() -> int:
     for dimension in dimensions:
         if dimension <= 0 or dimension & (dimension - 1):
             raise SystemExit(f"dimension {dimension} is not a power of two")
-    if arguments.cpu is None and hasattr(os, "sched_getaffinity"):
-        arguments.cpu = min(os.sched_getaffinity(0))
+    if arguments.cpu is None:
+        arguments.cpu = default_cpu()
     if arguments.cpu is not None:
         if not hasattr(os, "sched_setaffinity"):
             raise SystemExit("CPU pinning requires Linux")
@@ -674,8 +737,9 @@ def main() -> int:
                      "max_cc_dimension": arguments.max_cc_dimension,
                      "cariow_cariowa_supported_dimension": cc_limit,
                      "modes": list(arguments.modes),
-                     "cpu": arguments.cpu, "method_order": "shuffled (algorithm, mode) order rotated per block"},
-        "host": {"machine": platform.machine(), "processor": cpu_name(),
+                     "cpu": arguments.cpu, "method_order": "the (algorithm, mode) tasks in an order shuffled once and "
+                                     "rotated by one position per block"},
+        "host": {"machine": platform.machine(), "processor": cpu_name(arguments.cpu),
                  "system": platform.platform(), "python": sys.version.split()[0],
                  "numpy": np.__version__, "cpu_state": cpu_state(arguments.cpu)},
         "runner_metadata": runner_metadata, "provenance": {**identity, "git": git},

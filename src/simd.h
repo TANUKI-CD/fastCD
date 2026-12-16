@@ -4,23 +4,33 @@
 #include <stddef.h>
 
 /*
- * The SIMD kernels of real and complex multiplication: which builds have
- * them, the entry points that one lane count provides, the dimensions at
- * which they run, and the scratch they need.
+ * The interface between the scalar code of real and complex multiplication
+ * and its SIMD kernels: which builds have the kernels, the dimensions at
+ * which they run, their entry points, and the workspace they need.
  *
- * A kernel with L lanes carries L independent computations through every
- * instruction, either L products of a batch or L recursive calls of one
- * quasilinear product, and each lane performs the operations of the scalar
- * code in the same order. The lane count therefore changes the speed of a
- * product and never its result, so the scalar code, which every build keeps,
- * and the kernels of any lane count can serve the same call.
+ * A vector of L doubles has L lanes, and a kernel with L lanes carries L
+ * independent computations through each instruction, either L products of
+ * a batch or L recursive calls of one quasilinear product. Every lane
+ * performs the operations of the scalar code in the same order, so the
+ * kernels of every lane count return the result of the scalar code, which
+ * every build has and which evaluates the products the kernels do not take.
+ *
+ * The kernels keep operands, results, and scratch in planes, arrays that
+ * hold one coordinate after another with one double at each coordinate for
+ * each computation running side by side, so that with the lanes full each
+ * coordinate of a plane is one vector. A batch kernel packs L elements into
+ * planes, element l into lane l, and unpacks its results the same way. Its
+ * packing storage, the storage it is given for its planes and scratch, is a
+ * stack array or the caller's workspace, and a single-product kernel takes
+ * its scratch from the workspace. A leaf is a generated straight-line
+ * function of one dimension, from the headers in generated/, which
+ * simd_impl.h compiles with vectors in place of doubles.
  *
  * GCC and Clang compile kernels with 2 lanes for every target with SSE2 or
  * AArch64 SIMD, unless FASTCD_DISABLE_SIMD is defined. On x86, builds that
  * define FASTCD_SIMD_X86 also compile kernels with 4 and 8 lanes, for AVX2
- * and AVX-512, and simd.c chooses among the three when a product runs. In
- * every other build FASTCD_HAVE_SIMD is 0 and every product runs the scalar
- * code.
+ * and AVX-512, and simd.c chooses among them when a product runs. In every
+ * other build FASTCD_HAVE_SIMD is 0 and every product runs the scalar code.
  */
 #if !defined(FASTCD_DISABLE_SIMD) && (defined(__GNUC__) || defined(__clang__)) \
         && (defined(__SSE2__) || defined(__aarch64__))
@@ -29,9 +39,9 @@
 #define FASTCD_HAVE_SIMD 0
 #endif
 
-/* The largest lane count this build can select. It sizes the scratch, which
- * must serve whichever kernel a processor selects, so the scratch of a
- * dimension is the same on every processor that runs one build. */
+/* The largest lane count that this build can select. The workspace lengths
+ * below are computed for it, so that one length serves whichever kernels a
+ * processor selects and is the same on every processor that runs the build. */
 #if !FASTCD_HAVE_SIMD
 #define FASTCD_SIMD_MAX_LANES 1
 #elif defined(FASTCD_SIMD_X86)
@@ -42,8 +52,9 @@
 
 /* The quasilinear kernels add the terms of each long sum in blocks of eight,
  * as the scalar recursion does when FASTCD_SUM_BLOCK has its default value.
- * A build that changes the block length keeps the scalar quasilinear code,
- * whose results the kernels would no longer match. */
+ * Their results would differ from the scalar code at any other block length,
+ * so a build that sets one runs its quasilinear products, real and complex,
+ * in scalar code. */
 #if FASTCD_HAVE_SIMD && (!defined(FASTCD_SUM_BLOCK) || FASTCD_SUM_BLOCK == 8)
 #define FASTCD_HAVE_SIMD_QL 1
 #else
@@ -51,20 +62,23 @@
 #endif
 
 /*
- * The kernels run at the dimensions below, which are measured choices, like
- * the tables of FASTCD_ALGORITHM_AUTO in fastcd.c, and may be retuned freely
- * because none of them changes a result.
+ * The dimensions at which the kernels run. They are measured choices, like
+ * the tables of FASTCD_ALGORITHM_AUTO in fastcd.c, and none of them changes
+ * a result, but they cannot go below the smallest dimensions that the
+ * kernels handle: 16 for FASTCD_SIMD_BATCH_MIN and FASTCD_SIMD_C128_MIN, and
+ * 32 for FASTCD_SIMD_QL_MIN.
  *
- * Batches put one product in each lane from dimension FASTCD_SIMD_BATCH_MIN.
- * A quasilinear batch above FASTCD_SIMD_QL_BATCH_MAX instead evaluates its
- * products one at a time with the single-product kernel, which is faster
- * there, and the same holds over C above FASTCD_SIMD_C128_BATCH_MAX. A
- * single quasilinear product uses a kernel from FASTCD_SIMD_QL_MIN over R
- * and FASTCD_SIMD_C128_MIN over C, and over R the 8-lane kernel only from
- * FASTCD_SIMD_QL_WIDE_MIN, below which the 4-lane kernel is faster. A direct
- * batch with 2 lanes starts at FASTCD_SIMD_DIRECT_PAIR_MIN, which is higher
- * on x86, where the compiler vectorizes the scalar leaves within one product
- * and they are faster than two products in the lanes up to dimension 32.
+ * A batch puts one product in each lane from dimension FASTCD_SIMD_BATCH_MIN,
+ * except that a direct batch on the 2-lane kernels starts at
+ * FASTCD_SIMD_DIRECT_PAIR_MIN. That is higher on x86, where GCC vectorizes
+ * the scalar direct leaves within one product, which then beat two products
+ * in the lanes through dimension 32. A quasilinear batch above
+ * FASTCD_SIMD_QL_BATCH_MAX over R, or FASTCD_SIMD_C128_BATCH_MAX over C,
+ * instead runs its products one at a time on the single-product kernel, which
+ * is faster there. A single quasilinear product uses a kernel from
+ * FASTCD_SIMD_QL_MIN over R and FASTCD_SIMD_C128_MIN over C, and over R the
+ * 8-lane kernels only from FASTCD_SIMD_QL_WIDE_MIN, below which the 4-lane
+ * kernels are faster.
  */
 #define FASTCD_SIMD_BATCH_MIN ((size_t)16)
 #if defined(__aarch64__)
@@ -78,31 +92,34 @@
 #define FASTCD_SIMD_C128_MIN ((size_t)16)
 #define FASTCD_SIMD_C128_BATCH_MAX ((size_t)64)
 
-/* The doubles of packing storage that a batch may take from the stack, 40
- * KiB, which a fixed array can hold on small thread stacks. A batch that
- * needs no more keeps its planes there and asks nothing of the caller, so
- * the products that need no workspace in scalar code, which include every
- * product through dimension 16, need none in a batch either. Both
- * quasilinear batches stay within it at every dimension they run, at any
- * lane count. */
+/* The length in doubles of the stack array that holds the packing storage
+ * of a batch when it fits, 40 KiB in all, which small thread stacks can
+ * spare. It is large enough that a batch needs no workspace wherever the
+ * scalar product needs none, which includes every product through dimension
+ * 16, and that the quasilinear batches, real and complex, fit it at every
+ * dimension and lane count at which they run, as simd.c checks. */
 #define FASTCD_SIMD_STACK_DOUBLES ((size_t)5120)
 
-/* The largest dimension at which a batch evaluates one generated leaf on
- * planes in the frame of its kernel, as simd_leaf_batch in simd_impl.h
- * explains. Such a batch takes no packing storage at all. It is a
- * quasilinear batch at dimension 16, or a Cariow-Cariowa batch of a
- * straight-line dimension through this one. */
+/* The largest dimension of a batch that runs one leaf on planes in the frame
+ * of its kernel, as simd_leaf_batch in simd_impl.h explains, and so takes no
+ * packing storage: a quasilinear batch at dimension 16, or a Cariow-Cariowa
+ * batch at a dimension through this one that has a straight-line kernel. The
+ * constant also sizes the array of those planes, so it must equal 32, the
+ * largest dimension at which a kernel calls simd_leaf_batch. */
 #define FASTCD_SIMD_LEAF_MAX ((size_t)32)
 
-/* One product of validated elements. Over R the arrays hold dimension
- * doubles, and over C they hold the real and imaginary part of each of
- * dimension coefficients in turn. */
+/* A single-product kernel, for validated elements and a workspace of
+ * fastcd_simd_product_workspace doubles. Over R the arrays hold dimension
+ * doubles, and over C the real and imaginary parts of each of dimension
+ * coefficients in turn. */
 typedef void FastCDSimdProduct(double* restrict out, const double* x,
         const double* y, size_t dimension, double* restrict workspace);
 
-/* A validated strided batch whose count is a multiple of the lane count.
- * Strides count coefficients, which are doubles over R and pairs of doubles
- * over C, and an input stride of 0 repeats one element. */
+/* A batch kernel, for a validated strided batch whose count is a multiple of
+ * its lane count. Strides count coefficients, which are doubles over R and
+ * pairs of doubles over C, and an input stride of 0 repeats one element. The
+ * workspace is the packing storage, which need not be aligned, or NULL for
+ * a kernel that keeps its planes in its own frame. */
 typedef void FastCDSimdBatch(double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,
         size_t count, size_t dimension, double* restrict workspace);
@@ -131,39 +148,40 @@ typedef struct FastCDSimdKernels {
     FastCDSimdBatch* batch[FASTCD_SIMD_BATCH_KINDS];
 } FastCDSimdKernels;
 
-// Return the widest kernels this processor runs with at most lanes lanes
+// Return the widest kernels in use with at most lanes lanes, or NULL
 const FastCDSimdKernels* fastcd_simd_kernels(size_t lanes);
 
 // Return the kernel for one product of a dimension, or NULL for the scalar code
 FastCDSimdProduct* fastcd_simd_product(FastCDSimdProductKind kind,
         size_t dimension);
 
-/* The kernels take whole groups of products, the widest lane count first and
- * each narrower one on what the last left over, so that fewer products remain
- * than the narrowest kernel has lanes. The caller evaluates those with its
- * scalar code, and all of the batch when the return value is 0. */
+/* The kernels take whole groups of products, the widest kernels first and
+ * each narrower one on what the last left over. The caller evaluates the
+ * products that remain with its scalar code, all of them when the return
+ * value is 0. */
 // Evaluate the leading products of a validated batch and return their number
 size_t fastcd_simd_batch(FastCDSimdBatchKind kind, double* restrict out,
         size_t out_stride, const double* x, size_t x_stride, const double* y,
         size_t y_stride, size_t count, size_t dimension,
         double* restrict workspace);
 
-/* Tests lower the limit to run every lane count on one processor, and 1
- * selects the scalar code. The limit is not synchronized, so it must not
- * change while another thread multiplies. */
-// Use kernels with at most lanes lanes from now on
+/* The limit caps the lane count of every later selection, including what
+ * fastcd_simd_lanes and fastcd_simd_name report, and a limit of 1 selects
+ * the scalar code. Tests and benchmarks lower it to run each lane count on
+ * one processor. The limit is not synchronized, so it must not change while
+ * another thread multiplies. */
+// Set the largest lane count that a selection may return
 void fastcd_simd_set_limit(size_t lanes);
 
-// Return floor(log2(lanes)) for a lane count of 1, 2, 4, or 8
+// Return log2(lanes) for a lane count of 1, 2, 4, or 8
 static inline size_t fastcd_simd_levels(size_t lanes) {
     return lanes >= 8 ? 3 : lanes >= 4 ? 2 : lanes >= 2 ? 1 : 0;
 }
 
 /*
- * A batch kernel packs its operands and its results into planes with one
- * vector per coordinate. Over R it needs at most five planes of dimension
- * vectors, three for the operands and the result and two of scratch, and
- * over C, where every coefficient has two parts, twice as many.
+ * The packing storage of a batch kernel is at most five planes of dimension
+ * vectors over R, three for the operands and the result and two of scratch,
+ * and twice as much over C, where every coefficient has two parts.
  */
 // Return the vectors of packing storage of a batch kernel, or 0 where none runs
 static inline size_t fastcd_simd_batch_vectors(FastCDSimdBatchKind kind,
@@ -195,16 +213,14 @@ static inline size_t fastcd_simd_batch_vectors(FastCDSimdBatchKind kind,
 }
 
 /*
- * Only direct batches take packing storage from the workspace of the
- * caller, when the storage of the largest lane count of the build exceeds
+ * Only direct batches take their packing storage from the caller's
+ * workspace, when the storage at the largest lane count of the build exceeds
  * FASTCD_SIMD_STACK_DOUBLES, with seven more doubles that let the kernel
- * align its planes to 64 bytes. The length is the same whichever kernel a
- * processor selects. The other batches always use the stack: the
- * quasilinear ones fit it, and a Cariow-Cariowa batch narrows its lane
- * count until its planes do, so that its workspace is that of the scalar
- * product.
+ * align its planes to 64 bytes. A Cariow-Cariowa batch instead narrows its
+ * lane count until its storage fits the stack array, so that its workspace
+ * is that of the scalar product, and the quasilinear batches always fit.
  */
-// Return the scratch length that a batch kernel needs from its caller
+// Return the workspace length that a batch kernel needs from its caller
 static inline size_t fastcd_simd_batch_workspace(FastCDSimdBatchKind kind,
         size_t dimension) {
     size_t doubles = FASTCD_SIMD_MAX_LANES
@@ -215,15 +231,17 @@ static inline size_t fastcd_simd_batch_workspace(FastCDSimdBatchKind kind,
 }
 
 /*
- * A single-product kernel calls the kernel C_k on planes of doubles, of
- * dimension N / 2 over R and N over C. Each level that doubles the lanes
- * holds six planes of that many doubles, and the kernel at the full lane
- * count needs four more, which is 3N doubles per level and 2N over R and
- * twice both over C. A product over C first splits its operands and its
- * result into six planes of N doubles. Seven more doubles let the kernel
- * align its planes to 64 bytes.
+ * A single-product kernel runs the kernel C_k on planes of N / 2 doubles over
+ * R and N doubles over C, a length that every level of its recursion keeps,
+ * because a level that doubles the lanes halves the dimension. Each such
+ * level, one per doubling up to FASTCD_SIMD_MAX_LANES, holds six planes, the
+ * operands and the result of its wider call, and the recursion at the full
+ * lane count needs four more as scratch. Over R that is 3N doubles per level
+ * plus 2N, and over C twice both, plus six planes of N doubles into which
+ * the product first splits its operands and its result. Seven more doubles
+ * let the kernel align its planes to 64 bytes.
  */
-// Return the scratch length of a single-product kernel, or 0 where none runs
+// Return the workspace length of a single-product kernel, or 0 where none runs
 static inline size_t fastcd_simd_product_workspace(FastCDSimdProductKind kind,
         size_t dimension) {
 #if FASTCD_HAVE_SIMD_QL

@@ -139,21 +139,33 @@ FASTCD_API const char* fastcd_status_string(FastCDStatus status);
 FASTCD_API const char* fastcd_algorithm_string(FastCDAlgorithm algorithm);
 
 /*
- * The SIMD kernels of real and complex multiplication carry several
+ * GCC and Clang builds for targets with SSE2 or AArch64 SIMD have SIMD
+ * kernels of real and complex multiplication, which carry several
  * independent computations in the lanes of each instruction: 2 with SSE2 or
- * AArch64 SIMD, 4 with AVX2, and 8 with AVX-512. A build that has them
- * selects the widest that the processor runs, and every lane count returns
- * the result of the scalar code, so the two functions below describe the
- * speed of a product and never its value. They report 1 and "scalar" when
- * the build has no SIMD kernels, and otherwise the lane count in use and one
- * of "sse2", "neon", "avx2", and "avx512". The fused sums and the
- * finite-field kernels select their instruction sets separately.
+ * AArch64 SIMD and, in x86 builds with FASTCD_ENABLE_MUL_SIMD on (the
+ * default), 4 with AVX2 and 8 with AVX-512. Every lane count returns the
+ * result of the scalar code, so the two functions below describe the speed
+ * of a product and never its value. They report the lane count and the
+ * instruction set of the widest kernels that the processor runs, the name
+ * being one of "sse2", "neon", "avx2", and "avx512", or 1 and "scalar" when
+ * the build has no SIMD kernels. The fused sums and the finite-field kernels
+ * select their instruction sets separately.
  */
-// Return the lane count of the multiplication kernels in use
+// Return the lane count of the widest kernels that this processor runs
 FASTCD_API int fastcd_simd_lanes(void);
 
 // Return the static lowercase name of their instruction set
 FASTCD_API const char* fastcd_simd_name(void);
+
+/*
+ * The fused sums have kernels of their own, of which the library runs the
+ * best that the processor supports: "avx512", "avx2", which also needs the
+ * fused multiply-add instructions of the processor, or "portable", which is
+ * the only kernel of a build for another target or without
+ * FASTCD_ENABLE_SUM_SIMD.
+ */
+// Return the static lowercase name of the kernel that the fused sums run
+FASTCD_API const char* fastcd_sum_simd_name(void);
 
 /* ---------- Dimension utilities ---------- */
 

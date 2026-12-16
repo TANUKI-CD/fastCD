@@ -275,6 +275,40 @@ static size_t checked_words(size_t n, size_t factor, size_t extra) {
 
 /* ---------- Representation and instruction dispatch ---------- */
 
+// Return the static lowercase name of a backend, which is its enumerator
+const char* fastcd_ff_finite_backend_name(FastCDFFBackend backend) {
+    static const char* const names[] = {
+        [FASTCD_FF_FINITE_GENERIC] = "generic",
+        [FASTCD_FF_FINITE_BYTE_PRIME] = "byte_prime",
+        [FASTCD_FF_FINITE_BYTE_QUADRATIC] = "byte_quadratic",
+        [FASTCD_FF_FINITE_TERNARY16] = "ternary16",
+        [FASTCD_FF_FINITE_TERNARY32] = "ternary32",
+        [FASTCD_FF_FINITE_TERNARY64] = "ternary64",
+        [FASTCD_FF_FINITE_MEDIUM_BAR] = "medium_bar",
+        [FASTCD_FF_FINITE_MEDIUM_MONT] = "medium_mont",
+        [FASTCD_FF_FINITE_MEDIUM_BAR_PRIME] = "medium_bar_prime",
+        [FASTCD_FF_FINITE_SHORT_PRIME] = "short_prime",
+        [FASTCD_FF_FINITE_MEDIUM_MONT_PRIME] = "medium_mont_prime",
+        [FASTCD_FF_FINITE_MONT4] = "mont4",
+        [FASTCD_FF_FINITE_MONT8] = "mont8",
+        [FASTCD_FF_FINITE_MONT16] = "mont16",
+        [FASTCD_FF_FINITE_EXT4] = "ext4",
+        [FASTCD_FF_FINITE_EXT8] = "ext8",
+        [FASTCD_FF_FINITE_EXT16] = "ext16",
+        [FASTCD_FF_FINITE_SMALL8] = "small8",
+        [FASTCD_FF_FINITE_SMALL16] = "small16",
+        [FASTCD_FF_FINITE_SMALL32] = "small32",
+        [FASTCD_FF_FINITE_SMALL_PRIME32] = "small_prime32",
+        [FASTCD_FF_FINITE_SMALL_PLAIN32] = "small_plain32",
+        [FASTCD_FF_FINITE_SHORT8] = "short8",
+        [FASTCD_FF_FINITE_SHORT16] = "short16",
+        [FASTCD_FF_FINITE_SHORT32] = "short32",
+    };
+
+    if ((size_t)backend >= sizeof names / sizeof names[0]) return "unknown";
+    return names[backend] != NULL ? names[backend] : "unknown";
+}
+
 // Select a backend and report its scratch requirement in uint32 words
 FastCDFFBackend fastcd_ff_finite_select(
         const FastCDPlanFF* p, int loop, size_t* words) {
@@ -482,7 +516,7 @@ int fastcd_ff_finite_execute(uint32_t* out, const uint32_t* x, const uint32_t* y
 #else
     (void)backend;
 #endif
-    // The prime value schedule has no direct mode, so direct falls back
+    // fastcd_ff_finite_prime_scalar has no direct mode, so direct falls back
     if (p->field.degree == 1 && schedule != FASTCD_FF_SCHEDULE_DIRECT) {
         fastcd_ff_finite_prime_scalar(out, x, y, p, work, loop);
         return 1;

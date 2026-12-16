@@ -89,7 +89,12 @@ def test_native_runner_verifies_and_balances_modes(tmp_path, p, d, n):
     run = json.loads(subprocess.check_output(command, text=True))
     assert run["verified"] == 5 and len(run["observations"]) == 16
     assert run["default_algorithm"] == ("direct" if n <= 4 else "quasilinear")
-    assert run["backend"] == ("finite_shared_dispatch" if p else "complex_quasilinear")
+    if p:
+        # A packed backend serves no dimension below 16
+        assert run["backend"] != "unknown"
+        assert n >= 16 or run["backend"] == "generic"
+    else:
+        assert run["backend"] == "complex_quasilinear"
     for block in range(4):
         current = [o for o in run["observations"] if o["block"] == block]
         assert {(o["algorithm"], o["mode"]) for o in current} == {

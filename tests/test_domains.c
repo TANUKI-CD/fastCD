@@ -34,7 +34,7 @@ static int basis_sign(size_t n, size_t i, size_t j) {
     return (j == h ? -1 : 1) * basis_sign(h, j - h, i - h);
 }
 
-// Generate repeatable canonical residues without modifying library state
+// Draw a repeatable canonical residue modulo p from a xorshift64* generator
 static uint32_t next_word(uint64_t* state, uint32_t p) {
     *state ^= *state >> 12;
     *state ^= *state << 25;
@@ -157,7 +157,7 @@ static int finite_case(uint32_t prime, uint32_t degree, size_t level) {
     return 1;
 }
 
-// Use dense integer-valued complex inputs with an exact signed-basis reference
+// Check both algorithms, exact scratch bounds, and the associator over C
 static int complex_case(size_t n) {
     size_t len;
     CHECK(fastcd_workspace_size_c128(n, FASTCD_OP_ASSOCIATOR, &len) == FASTCD_SUCCESS);
@@ -347,7 +347,7 @@ static int validation(void) {
 }
 
 #if defined(FASTCD_TEST_SIMD_LIMIT)
-// Use kernels with at most lanes lanes from now on (src/simd.h)
+// Use SIMD kernels with at most lanes lanes (internal, from src/simd.h)
 void fastcd_simd_set_limit(size_t lanes);
 #endif
 

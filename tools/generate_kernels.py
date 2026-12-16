@@ -7,12 +7,11 @@ writes five headers:
 
 - quasilinear_kernels.h: quasilinear products at dimensions 1 through 32,
   alternating products at 4 through 32, and the kernel C_k on coefficients
-  a + iota b at 2 through 16, with the octonion leaf at 8, following the
-  recursion of src/quasilinear_impl.h, which uses them as its base cases,
-  and the octonion leaf again in the adjacent layout of
-  src/quasilinear_simd.h;
-- direct_kernels.h: direct products at dimensions 1 through 32, with the
-  output coordinates advancing eight at a time;
+  a + iota b at 2 through 16, with the octonion leaf at 8, as base cases of
+  the recursion in src/quasilinear_impl.h, and a second octonion leaf on
+  the adjacent layout of src/quasilinear_simd.h;
+- direct_kernels.h: direct products at dimensions 1 through 32, which
+  advance the sums of up to eight consecutive output coordinates together;
 - cariow_cariowa_kernels.h: Cariow-Cariowa products at dimensions 1 through
   64;
 - cariow_cariowa_masks.h: the sign-correction tables of the table-driven
@@ -55,12 +54,12 @@ QL_HEADER = """/*
  * Coordinate 0 of an input to an alternating product or to the kernel is
  * never read, so callers may pass arrays that hold other data there.
  *
- * ql_adjacent_cross_8 is the octonion leaf with the same operations on the
- * adjacent layout of src/quasilinear_simd.h, in which coordinate j of both
- * operands is the four values operands[4j] to operands[4j + 3], the real and
- * imaginary parts of x and then of y, and coordinate j of the result is
- * out[2j] and out[2j + 1]. It is compiled only when the includer defines
- * FASTCD_QL_ADJACENT_LEAF.
+ * ql_adjacent_cross_8 performs the operations of ql_complex_cross_8 on the
+ * adjacent layout of src/quasilinear_simd.h, in which operands[4j] through
+ * operands[4j + 3] hold the real and imaginary parts of coordinate j of x
+ * and then of y, and out[2j] and out[2j + 1] those of coordinate j of the
+ * result. It is compiled only in a translation unit that defines
+ * FASTCD_QL_ADJACENT_LEAF before including this header.
  *
  * This header has no include guard, because a translation unit may include
  * it more than once, with FASTCD_REAL, FASTCD_ZERO, and FASTCD_NAME selecting
@@ -74,9 +73,10 @@ DIRECT_HEADER = """/*
  * Straight-line direct products of dimension 1 through 32, the leaves of the
  * recursion in src/direct_impl.h. Each output coordinate k is the signed sum
  * of the products x_i y_(i xor k), with the basis signs fixed in the code,
- * added in one chain in increasing order of i. The chains of eight output
- * coordinates advance together, one term each in turn, which keeps eight
- * independent sums in progress without changing the order of any of them.
+ * added in one chain in increasing order of i. To keep several independent
+ * sums in progress, the code advances the chains of each group of up to
+ * eight consecutive coordinates together, one term of each in turn, which
+ * does not change the order within any chain.
  *
  * This header has no include guard, because a translation unit may include
  * it more than once, with FASTCD_REAL, FASTCD_ZERO, and FASTCD_NAME selecting
@@ -123,7 +123,7 @@ def sign(dimension: int, i: int, j: int) -> int:
 
 
 def cc_masks(dimension: int) -> list[int]:
-    """Bit i of row k is set when x[i] y[i^k] needs the CC sign correction."""
+    """Bit i of row k is set when x[i] y[i^k] needs the sign correction."""
 
     # Row k holds M_k of src/cariow_cariowa.c, with sigma_N from sign()
     rows = []
@@ -228,8 +228,7 @@ def balanced_sum(e: Emitter, terms: list[str]) -> str:
     balanced tree, and the last partial block and the tree levels then fold
     from the lowest level up, so the leaves round as the runtime recursion does
     in the default build. The block size stays 8 even if FASTCD_SUM_BLOCK
-    changes; since no generated sum has more than 31 terms, its depth stays
-    small either way.
+    changes.
     """
 
     levels: dict[int, str] = {}
@@ -654,9 +653,9 @@ MASK_HEADER = """/*
  * kernel looks up each of its eight bytes in two tables: for the byte value v
  * in byte b of a word, fastcd_cc_byte_positions[b][v] lists the positions
  * 8b + j of the set bits j of v, padded with zeros to eight entries, and
- * fastcd_cc_byte_popcount[v] is the number of set bits of v. An includer
- * that defines FASTCD_CC_BYTE_TABLES_ONLY receives the two byte tables
- * without the masks.
+ * fastcd_cc_byte_popcount[v] is the number of set bits of v. A translation
+ * unit that defines FASTCD_CC_BYTE_TABLES_ONLY before including this header
+ * gets the two byte tables without the masks.
  */
 #ifndef FASTCD_CARIOW_CARIOWA_MASKS_H
 #define FASTCD_CARIOW_CARIOWA_MASKS_H

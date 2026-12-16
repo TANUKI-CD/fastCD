@@ -6,6 +6,11 @@ balanced accumulation. Both are checked out as clean detached worktrees under
 --work-dir and built there, and the study directory receives the published
 and raw files in the layout that stability_archive.py defines.
 
+Accuracy is measured with the default builds, whose SIMD kernels return the
+bits of the scalar code. The timings that compare the two commits, or two
+block sizes, use builds without the SIMD kernels of multiplication, because the commits
+can differ in those kernels as well as in the order of their sums.
+
 Every step records its inputs and outputs in study.json. Rerunning the same
 command skips each measurement step whose recorded inputs and outputs are
 unchanged, so an interrupted study resumes where it stopped. The key figures,
@@ -58,8 +63,8 @@ BUILDS = {
     "baseline-scalar": ("baseline", "FASTCD_DISABLE_SIMD=1"),
     "balanced-simd": ("measured", None),
     "balanced-scalar": ("measured", "FASTCD_DISABLE_SIMD=1"),
-    "block-4": ("measured", "FASTCD_SUM_BLOCK=4"),
-    "block-16": ("measured", "FASTCD_SUM_BLOCK=16"),
+    "block-4": ("measured", "FASTCD_SUM_BLOCK=4;FASTCD_DISABLE_SIMD=1"),
+    "block-16": ("measured", "FASTCD_SUM_BLOCK=16;FASTCD_DISABLE_SIMD=1"),
 }
 FIGURES = [f"{name}.{extension}" for name in (
     "relative-error-real", "relative-error-complex", "speed-real-single", "speed-real-batch",
@@ -117,7 +122,16 @@ class Study:
             "command_line": shlex.join(["python3", *sys.argv]),
             "tools": "measured commit" if args.tools is None else str(args.tools),
             "timing_cpu": args.cpu, "accuracy_cpu": args.accuracy_cpu,
+            "report_format": self.report_format(),
         })
+
+    # The format of the generated tables, which the scripts in use define
+    def report_format(self) -> int:
+        sys.path.insert(0, str(self.tools / "benchmarks"))
+        import stability_archive as archive
+
+        # Scripts from before the format was recorded write format 1
+        return int(getattr(archive, "REPORT_FORMAT", 1))
 
     # ---------- bookkeeping ----------
 
@@ -226,6 +240,7 @@ class Study:
                            and (p.name in ("fastcd_benchmark", "fastcd_domains_benchmark")
                                 or p.name.startswith("libfastcd.so.")))
             records[name] = {"source": role, "commit": expected["commit"], "tuning_definitions": definitions,
+                             "kernels": kernels(directory / "fastcd_benchmark"),
                              "directory": self.relative(directory),
                              "configure_command": configure, "build_command": build,
                              "build_record": (directory / "fastcd-build-Release.txt").read_text(),
@@ -271,12 +286,10 @@ class Study:
                                   "--output", str(raw / "cc-accuracy.json"),
                                   "--summary", str(out / "cc-accuracy-summary.json")],
                   analysis, [raw / "cc-accuracy.json", out / "cc-accuracy-summary.json"], self.args.accuracy_cpu)
-        timed = [self.library(name) for name in ("baseline-simd", "baseline-scalar", "balanced-simd", "balanced-scalar")]
+        timed = [self.library(name) for name in ("baseline-scalar", "balanced-scalar")]
         self.step("speed", [*self.tool("stability_speed.py"),
-                            "--sequential", str(directory("baseline-simd")),
-                            "--sequential-scalar", str(directory("baseline-scalar")),
-                            "--balanced", str(directory("balanced-simd")),
-                            "--balanced-scalar", str(directory("balanced-scalar")),
+                            "--sequential", str(directory("baseline-scalar")),
+                            "--balanced", str(directory("balanced-scalar")),
                             "--output", str(raw / "speed.json"), "--corpora", str(raw / "speed-corpora"),
                             *p["speed"], *timing_cpu],
                   timed, [raw / "speed.json"])
@@ -284,17 +297,15 @@ class Study:
                                    "--tables", str(out / "speed-tables.md"), "--csv", str(out / "speed-summary.csv")],
                   [raw / "speed.json"], [out / "speed-tables.md", out / "speed-summary.csv"])
         self.step("cc-speed", [*self.tool("stability_cc_performance.py"),
-                               "--baseline", str(directory("baseline-simd")),
-                               "--baseline-scalar", str(directory("baseline-scalar")),
-                               "--measured", str(directory("balanced-simd")),
-                               "--measured-scalar", str(directory("balanced-scalar")),
+                               "--baseline", str(directory("baseline-scalar")),
+                               "--measured", str(directory("balanced-scalar")),
                                "--output", str(raw / "cc-speed.json"), "--corpora", str(raw / "cc-speed-corpora"),
                                "--tables", str(out / "cc-speed-tables.md"), "--csv", str(out / "cc-speed-summary.csv"),
                                *p["cc-speed"], *timing_cpu],
                   timed, [raw / "cc-speed.json", out / "cc-speed-tables.md", out / "cc-speed-summary.csv"])
-        blocks = [self.library("block-4"), balanced, self.library("block-16")]
+        blocks = [self.library("block-4"), scalar, self.library("block-16")]
         self.step("block-size", [*self.tool("stability_block_size.py"),
-                                 "--build", f"4={directory('block-4')}", "--build", f"8={directory('balanced-simd')}",
+                                 "--build", f"4={directory('block-4')}", "--build", f"8={directory('balanced-scalar')}",
                                  "--build", f"16={directory('block-16')}",
                                  "--output", str(raw / "block-size.json"), "--corpora", str(raw / "block-size-corpora"),
                                  "--tables", str(out / "block-size-tables.md"),
@@ -350,6 +361,17 @@ class Study:
             shutil.rmtree(self.work / "builds")
 
 
+def kernels(runner: Path) -> dict[str, Any] | None:
+    """Ask a build's runner for the widest kernels of its library.
+
+    A runner that does not report its kernels gives None.
+    """
+    metadata = json.loads(subprocess.check_output([str(runner), "--metadata"], text=True))
+    if "simd" not in metadata:
+        return None
+    return {"name": metadata["simd"], "lanes": metadata["simd_lanes"]}
+
+
 def environment() -> dict[str, Any]:
     import gmpy2
     import matplotlib
@@ -379,12 +401,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--baseline-commit", required=True, help="commit with sequential accumulation")
     parser.add_argument("--commit", default="HEAD", help="measured commit (default: HEAD)")
-    parser.add_argument("--output", type=Path, required=True, help="study directory, e.g. benchmark-results/stability-YYYYMMDD")
+    parser.add_argument("--output", type=Path, required=True, help="study directory, such as benchmark-results/stability-YYYYMMDD")
     parser.add_argument("--work-dir", type=Path, default=Path("build/stability-work"),
                         help="directory for the worktrees and builds (default: build/stability-work)")
     parser.add_argument("--cpu", type=int, required=True, help="CPU for every timing step")
     parser.add_argument("--accuracy-cpu", type=int, help="CPU for the accuracy steps (default: not pinned)")
-    parser.add_argument("--profile", choices=tuple(PROFILES), default="full")
+    parser.add_argument("--profile", choices=tuple(PROFILES), default="full", help="size of the study: smoke tests the tooling, and full is the complete study")
     parser.add_argument("--tools", type=Path,
                         help="tree whose benchmarks/ scripts run the study (default: the measured commit's worktree)")
     parser.add_argument("--document", type=Path, help="docs/stability.md, to update its delimited tables")
