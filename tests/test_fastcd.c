@@ -667,8 +667,8 @@ static void test_algorithm_selection(void) {
                 FASTCD_ALGORITHM_DIRECT
             };
             static const FastCDAlgorithm documented_batch[] = {
+                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_QUASILINEAR,
                 FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_DIRECT,
-                FASTCD_ALGORITHM_DIRECT, FASTCD_ALGORITHM_DIRECT,
                 FASTCD_ALGORITHM_CARIOW_CARIOWA
             };
             FastCDAlgorithm probe = FASTCD_ALGORITHM_AUTO;

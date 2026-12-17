@@ -509,3 +509,49 @@ def test_field_buffer_contiguity_requests():
         get(x, ctypes.byref(view), 0x58 | 4)
     assert get(x, ctypes.byref(view), 0x38 | 4) == 0  # C_CONTIGUOUS | FORMAT
     release(ctypes.byref(view))
+
+
+@pytest.mark.parametrize("complex_field", [False, True])
+def test_octonion_kernel_is_selected_by_name(complex_field):
+    kwargs = {"char": 0, "deg": 2} if complex_field else {}
+    A = fcd.Algebra(dimension=8, **kwargs)
+    rng = np.random.default_rng(44)
+
+    def integers(shape):
+        values = rng.integers(-1000, 1001, size=shape).astype(float)
+        if complex_field:
+            values = values + 1j * rng.integers(-1000, 1001, size=shape)
+        return values
+
+    # Integer coordinates make every operation exact, so the kernel and the
+    # direct product must return the same value
+    x, y = A(integers(8)), A(integers(8))
+    single = A.multiply(x, y, algorithm="octonion_rank44")
+    np.testing.assert_array_equal(
+        single.coefficients, A.multiply(x, y, algorithm="direct").coefficients
+    )
+    X, Y = A.array(integers((5, 8))), A.array(integers((5, 8)))
+    batch = A.multiply(X, Y, algorithm="octonion_rank44")
+    np.testing.assert_array_equal(
+        batch.coefficients, A.multiply(X, Y, algorithm="direct").coefficients
+    )
+    assert A.default_algorithm != "octonion_rank44"
+    assert A.default_batch_algorithm != "octonion_rank44"
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"char": 0, "deg": 2}])
+@pytest.mark.parametrize("n", [1, 4, 16])
+def test_octonion_kernel_is_rejected_at_other_dimensions(kwargs, n):
+    A = fcd.Algebra(dimension=n, **kwargs)
+    with pytest.raises(ValueError, match="does not support dimension"):
+        A.multiply(A.one(), A.one(), algorithm="octonion_rank44")
+
+
+def test_octonion_kernel_is_rejected_over_finite_fields_and_in_sums():
+    A = fcd.Algebra(dimension=8, char=7, deg=1)
+    with pytest.raises(ValueError, match="unavailable"):
+        A.multiply(A.one(), A.one(), algorithm="octonion_rank44")
+    R = fcd.Algebra(dimension=8)
+    X = R.array(np.ones((3, 8)))
+    with pytest.raises(ValueError):
+        R.multiply_sum(X, X, algorithm="octonion_rank44")

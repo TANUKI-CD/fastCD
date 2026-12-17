@@ -147,11 +147,16 @@ def is_field(parent: Any) -> bool:
     return isinstance(parent, FiniteField)
 
 
-def algorithm_code(name: Any) -> int:
+def algorithm_code(name: Any, parent: Any) -> int:
     """Validate an algorithm name for a complex or finite-field parent."""
 
     if type(name) is str and name == "auto":
         return _AUTO
+    # The specialized octonion kernel exists over C, at dimension 8 only
+    if type(name) is str and name == "octonion_rank44":
+        if parent.char:
+            raise ValueError(f"algorithm {name!r} is unavailable for this field")
+        return _core._algorithm(name, parent.dimension)
     # Reuse the real API's name parsing at dimension one, where every real
     # algorithm is valid, so only Cariow-Cariowa needs a field-specific check
     code = _core._algorithm(name, 1)
@@ -522,7 +527,7 @@ def apply(
     of raising ``TypeError``.
     """
 
-    code = algorithm_code(algorithm)
+    code = algorithm_code(algorithm, parent)
     scaling = op == "scale" or op == "divide"
     if out is None and not scaling:
         # Elements of this parent need no coercion, broadcasting, or buffers
@@ -628,7 +633,7 @@ def multiply(
 ) -> Any:
     """Scale by a coefficient scalar or field array, or form the CD product."""
 
-    code = algorithm_code(algorithm)
+    code = algorithm_code(algorithm, parent)
     if (
         out is None
         and type(x) is Element

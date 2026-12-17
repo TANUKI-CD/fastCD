@@ -78,7 +78,8 @@ static void print_usage(const char* program) {
            " [--min-time-ms X] [--verify-trials V]\n\n"
            "FILE holds 3*T*N native doubles: the x block, the y block, and an"
            " unused\nthird block.  NAME is direct, cariow_cariowa (alias cc),"
-           " quasilinear, or auto.\nMode batch (default) times one validated"
+           " quasilinear, or auto,\nor at dimension 8 the kernel"
+           " octonion_rank44.  Mode batch (default) times one validated"
            " batch call per corpus pass; mode single\ntimes T validated"
            " single-product calls per pass.  Unsupported dimensions print\na"
            " JSON document with status \"unavailable\".\n", program, program);
@@ -127,6 +128,8 @@ static bool parse_algorithm(const char* text, FastCDAlgorithm* algorithm) {
         *algorithm = FASTCD_ALGORITHM_CARIOW_CARIOWA;
     } else if (strcmp(text, "quasilinear") == 0) {
         *algorithm = FASTCD_ALGORITHM_QUASILINEAR;
+    } else if (strcmp(text, "octonion_rank44") == 0) {
+        *algorithm = FASTCD_ALGORITHM_OCTONION_RANK44;
     } else {
         return false;
     }
@@ -392,7 +395,8 @@ static void print_metadata(void) {
     print_metadata_fields(false);
     printf(",\"algorithms\":[\"direct\",\"cariow_cariowa\",\"quasilinear\","
            "\"auto\"],\"modes\":[\"batch\",\"single\"],"
-           "\"cariow_cariowa_max_dimension\":%zu}\n",
+           "\"cariow_cariowa_max_dimension\":%zu,"
+           "\"kernels\":{\"octonion_rank44\":8}}\n",
             FASTCD_CARIOW_CARIOWA_MAX_DIMENSION);
 }
 

@@ -352,7 +352,7 @@ static int pyfastcd_algorithm_from_name(PyObject* name,
     }
     PyErr_Format(PyExc_ValueError,
             "unknown multiplication algorithm %R; expected one of "
-            "'%s', '%s', '%s', '%s', or '%s'", name,
+            "'%s', '%s', '%s', or '%s', or '%s' at dimension 8", name,
             fastcd_algorithm_string(FASTCD_ALGORITHM_AUTO),
             fastcd_algorithm_string(FASTCD_ALGORITHM_DIRECT),
             fastcd_algorithm_string(FASTCD_ALGORITHM_CARIOW_CARIOWA),
@@ -1510,9 +1510,11 @@ static PyObject* pyfastcd_apply_elements_entry(PyObject* Py_UNUSED(module),
         PyErr_SetString(PyExc_ValueError, "invalid operation or basis index");
         return NULL;
     }
+    // The library rejects the octonion kernel where it does not exist
     if (algorithm_value != FASTCD_ALGORITHM_AUTO
             && algorithm_value != FASTCD_ALGORITHM_DIRECT
-            && algorithm_value != FASTCD_ALGORITHM_QUASILINEAR) {
+            && algorithm_value != FASTCD_ALGORITHM_QUASILINEAR
+            && algorithm_value != FASTCD_ALGORITHM_OCTONION_RANK44) {
         PyErr_SetString(PyExc_ValueError,
                 "unsupported multiplication algorithm");
         return NULL;

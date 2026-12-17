@@ -163,6 +163,34 @@ class BenchmarkStatisticsTests(unittest.TestCase):
         self.assertIsNone(state["scaling_governor"])
 
 
+def test_specialized_kernels_are_timed_only_at_their_dimension():
+    metadata = {"kernels": {"octonion_rank44": 8}}
+    assert driver.kernels_at(8, metadata) == ["octonion_rank44"]
+    assert driver.kernels_at(16, metadata) == []
+    assert driver.kernels_at(8, {}) == []
+
+
+def test_kernel_section_compares_a_kernel_with_the_selected_algorithm():
+    observations = [4.0, 4.2, 3.8, 4.0]
+    ratio = driver.paired_ratio(observations, [5.0, 5.0, 5.0, 5.0])
+    kernel = {"algorithm": "octonion_rank44", "status": "ok",
+              "summary": driver.summarize(observations), "ratio_vs_selected": ratio}
+    document = {"results": [
+        {"dimension": 4, "default_algorithm": "direct", "default_batch_algorithm": "quasilinear"},
+        {"dimension": 8, "default_algorithm": "direct", "default_batch_algorithm": "direct",
+         "kernels": {"batch": {"octonion_rank44": kernel}}}]}
+    lines = driver.kernel_section(document)
+    assert lines[0] == "## Specialized kernels"
+    assert "| Kernel | N | Mode | Time | Kernel / selected | Selected |" in lines
+    row = next(line for line in lines if line.startswith("| `octonion_rank44`"))
+    assert row.startswith("| `octonion_rank44` | 8 | batch | 4.00 [")
+    assert ", 4 of 4 | direct |" in row
+    text = " ".join(lines)
+    assert "three algorithms" in text and "four" not in text
+    assert all(len(line) <= 80 for line in lines if not line.startswith("|"))
+    assert driver.kernel_section({"results": document["results"][:1]}) == []
+
+
 def test_kernels_name_the_selection_a_runner_reports():
     assert report.kernels({"simd": "avx512", "simd_lanes": 8}) == "avx512, 8 lanes"
     assert report.kernels({"simd": "scalar", "simd_lanes": 1}).startswith("none")

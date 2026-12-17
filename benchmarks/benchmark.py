@@ -391,6 +391,33 @@ def available_algorithms(dimension: int, arguments: argparse.Namespace,
     return names
 
 
+def task_result(name: str, mode: str, observations: list[float],
+                raw: list[dict[str, Any]], verification: dict[str, Any],
+                workspace: int) -> dict[str, Any]:
+    """Collect the observations of one task and whether its products verified."""
+
+    checksums_match = len({item["checksum"] for item in raw}) == 1
+    valid = verification["mismatched_trials"] == 0 and checksums_match
+    return {"algorithm": name, "mode": mode,
+            "status": "ok" if valid else "verification_failure",
+            "workspace_doubles": workspace, "observations_ns_per_product": observations,
+            "observations": raw, "checksums_match": checksums_match,
+            "summary": summarize(observations), "verification": verification}
+
+
+def kernels_at(dimension: int, runner_metadata: dict[str, Any]) -> list[str]:
+    """List the specialized kernels that the runner has at *dimension*.
+
+    A kernel is a fixed circuit for one algebra, which a caller selects by
+    name and the library never selects automatically. The runner reports each
+    with its dimension, and a runner built before the library had any reports
+    none.
+    """
+
+    return [name for name, supported in runner_metadata.get("kernels", {}).items()
+            if supported == dimension]
+
+
 def absent_status(name: str, dimension: int, arguments: argparse.Namespace,
                   cc_limit: int) -> tuple[str, str]:
     """Return the status and reason of an algorithm that was not timed.
@@ -503,6 +530,40 @@ def ratio_table(document: dict[str, Any], mode: str) -> list[str]:
     return lines
 
 
+def kernel_section(document: dict[str, Any]) -> list[str]:
+    """Render the times of the specialized kernels, if the run timed any."""
+
+    rows = []
+    for entry in document["results"]:
+        for mode, results in entry.get("kernels", {}).items():
+            for name, result in results.items():
+                selected = entry["default_batch_algorithm" if mode == "batch"
+                                 else "default_algorithm"]
+                ratio = result.get("ratio_vs_selected")
+                rows.append([
+                    f"`{name}`", str(entry["dimension"]), mode,
+                    report.interval(result["summary"]["mean"], result["summary"]["ci95"], 2)
+                    if result["status"] == "ok" else "failed verification",
+                    "not available" if ratio is None else
+                    f"{report.ratio(ratio)}, {ratio['competitor_faster_blocks']} of "
+                    f"{ratio['paired_blocks']}",
+                    report.algorithm(selected)])
+    if not rows:
+        return []
+    return ["## Specialized kernels", "", *report.paragraph(
+        "Besides its three algorithms, the library has kernels that are fixed circuits for",
+        "one algebra. A caller selects such a kernel by name, and the library never selects",
+        "one automatically. `octonion_rank44` multiplies octonions with 44 multiplications",
+        "and 60 additions, where direct multiplication uses 64 and 56. The table gives the",
+        "time of each kernel in ns per product and divides it by the time of the algorithm",
+        "that the library selects at that dimension in that mode, so a ratio below 1 means",
+        "that the kernel was the faster, and the count after it gives the blocks in which",
+        "the kernel was the faster."),
+        "| Kernel | N | Mode | Time | Kernel / selected | Selected |",
+        "|:---|---:|:---|:---|:---|:---|",
+        *("| " + " | ".join(row) + " |" for row in rows), ""]
+
+
 def timing_caps(document: dict[str, Any]) -> list[str]:
     """Name the algorithms that the library supports but the run did not time."""
 
@@ -607,6 +668,7 @@ def write_markdown(path: Path, document: dict[str, Any]) -> None:
                              else report.ratio(ratio))
             lines.append(f"| {entry['dimension']} | " + " | ".join(cells) + " |")
         lines.append("")
+    lines += kernel_section(document)
     lines += verification(document)
     lines += report.recorded(
         "every observation", "the settings of the run",
@@ -655,7 +717,9 @@ def main() -> int:
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     for dimension in dimensions:
         names = available_algorithms(dimension, arguments, cc_limit)
-        tasks = [(name, mode) for mode in arguments.modes for name in names]
+        kernel_names = kernels_at(dimension, runner_metadata)
+        tasks = [(name, mode) for mode in arguments.modes
+                 for name in [*names, *kernel_names]]
         base_order = list(tasks)
         rng.shuffle(base_order)
         observations: dict[tuple[str, str], list[float]] = {task: [] for task in tasks}
@@ -687,6 +751,7 @@ def main() -> int:
             print(f"N={dimension} block {block + 1}/{arguments.blocks} done", file=sys.stderr)
         entry: dict[str, Any] = {"dimension": dimension, **defaults, "modes": {},
                                  "ratios_vs_quasilinear": {}, "single_over_batch": {}}
+
         for mode in arguments.modes:
             results: dict[str, Any] = {}
             for name in ALGORITHMS:
@@ -695,17 +760,20 @@ def main() -> int:
                     results[name] = {"algorithm": name, "status": status,
                                      "reason": reason}
                     continue
-                task = (name, mode)
-                checksums_match = len({item["checksum"] for item in raw[task]}) == 1
-                valid = verification[task]["mismatched_trials"] == 0 and checksums_match
-                results[name] = {
-                    "algorithm": name, "mode": mode,
-                    "status": "ok" if valid else "verification_failure",
-                    "workspace_doubles": workspace[name],
-                    "observations_ns_per_product": observations[task],
-                    "observations": raw[task], "checksums_match": checksums_match,
-                    "summary": summarize(observations[task]), "verification": verification[task]}
+                results[name] = task_result(name, mode, observations[(name, mode)], raw[(name, mode)],
+                                            verification[(name, mode)], workspace[name])
             entry["modes"][mode] = results
+            # The kernels stay apart from the algorithms, whose tables and
+            # "fastest" labels compare the three algorithms only
+            selected = defaults["default_batch_algorithm" if mode == "batch"
+                                else "default_algorithm"]
+            for name in kernel_names:
+                result = task_result(name, mode, observations[(name, mode)], raw[(name, mode)],
+                                     verification[(name, mode)], workspace[name])
+                if result["status"] == "ok" and results.get(selected, {}).get("status") == "ok":
+                    result["ratio_vs_selected"] = paired_ratio(
+                        observations[(name, mode)], observations[(selected, mode)])
+                entry.setdefault("kernels", {}).setdefault(mode, {})[name] = result
             entry["ratios_vs_quasilinear"][mode] = {}
             for name in names:
                 if name != BASELINE and results[name]["status"] == "ok" \
@@ -727,7 +795,8 @@ def main() -> int:
         "schema": "fastcd-benchmark-results-2",
         "status": "verification_failure" if any(
             r["status"] == "verification_failure" for entry in results_list
-            for mode_results in entry["modes"].values() for r in mode_results.values()) else "ok",
+            for group in (entry["modes"], entry.get("kernels", {}))
+            for mode_results in group.values() for r in mode_results.values()) else "ok",
         "started": started, "finished": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "protocol": {"dimensions": dimensions, "trials": arguments.trials, "blocks": arguments.blocks,
                      "warmup": arguments.warmup, "min_time_ms": arguments.min_time_ms,
@@ -736,6 +805,9 @@ def main() -> int:
                      "max_direct_dimension": arguments.max_direct_dimension,
                      "max_cc_dimension": arguments.max_cc_dimension,
                      "cariow_cariowa_supported_dimension": cc_limit,
+                     "kernels": {name: supported for name, supported
+                                 in runner_metadata.get("kernels", {}).items()
+                                 if supported in dimensions},
                      "modes": list(arguments.modes),
                      "cpu": arguments.cpu, "method_order": "the (algorithm, mode) tasks in an order shuffled once and "
                                      "rotated by one position per block"},

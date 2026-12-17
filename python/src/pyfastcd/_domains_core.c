@@ -307,8 +307,10 @@ static PyObject* apply(PyObject* module, PyObject* args) {
         PyErr_SetString(PyExc_ValueError, "invalid operation or basis index");
         return NULL;
     }
+    // The library rejects the octonion kernel where it does not exist
     if (algorithm != FASTCD_ALGORITHM_AUTO && algorithm != FASTCD_ALGORITHM_DIRECT &&
-            algorithm != FASTCD_ALGORITHM_QUASILINEAR) {
+            algorithm != FASTCD_ALGORITHM_QUASILINEAR &&
+            algorithm != FASTCD_ALGORITHM_OCTONION_RANK44) {
         PyErr_SetString(PyExc_ValueError, "unsupported multiplication algorithm");
         return NULL;
     }

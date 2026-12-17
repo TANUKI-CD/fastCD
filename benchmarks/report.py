@@ -20,6 +20,8 @@ ALGORITHM_NAMES = {
     "direct": "direct",
     "cariow_cariowa": "Cariow-Cariowa",
     "quasilinear": "quasilinear",
+    # A specialized kernel, which the reports keep apart from the algorithms
+    "octonion_rank44": "octonion kernel of rank 44",
 }
 # The values a runner stores where it timed no packed finite-field backend
 UNNAMED_BACKENDS = (None, "complex_quasilinear", "field_mul", "finite_shared_dispatch",
