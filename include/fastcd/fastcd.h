@@ -89,12 +89,18 @@ typedef enum {
  * its signs with sparse sums, using N(N-1)/2 + 2 multiplications, through
  * dimension 1024 (FASTCD_CARIOW_CARIOWA_MAX_DIMENSION below); above dimension
  * 64 it runs a slower table-driven kernel and is not recommended. QUASILINEAR
- * uses O(N log N) real arithmetic at every dimension. OCTONION_RANK44
- * multiplies octonions only, by a bilinear algorithm of rank 44, with 44
- * real multiplications and 60 additions against the 64 and 56 of DIRECT.
- * AUTO chooses by dimension and kind of call, and fastcd_default_algorithm,
+ * uses O(N log N) real arithmetic at every dimension. AUTO chooses by
+ * dimension and kind of call, and fastcd_default_algorithm,
  * fastcd_default_batch_algorithm, and fastcd_default_sum_algorithm report its
  * choice for single products, batches, and fused sums.
+ *
+ * These three are the algorithms of the library, each defined at every level
+ * of the Cayley-Dickson tower. A further value of the type selects a
+ * specialized kernel, a fixed circuit for one algebra: OCTONION_RANK44
+ * multiplies octonions, over R or C, with 44 multiplications and 60
+ * additions where DIRECT uses 64 and 56, and its results can differ from
+ * those of DIRECT in the last bits. It is supported at dimension 8 only, and
+ * AUTO does not select it.
  */
 typedef enum {
     FASTCD_ALGORITHM_AUTO = 0,

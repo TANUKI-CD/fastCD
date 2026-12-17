@@ -567,6 +567,7 @@ const FastCDSimdKernels FASTCD_SIMD_PASTE(fastcd_simd_kernels_, FASTCD_SIMD_LANE
         [FASTCD_SIMD_CC_BATCH] = cc_simd_batch,
         [FASTCD_SIMD_C128_DIRECT_BATCH] = c128_simd_direct_batch,
         [FASTCD_SIMD_OCTONION_BATCH] = octonion_simd_batch,
+        [FASTCD_SIMD_C128_OCTONION_BATCH] = c128_simd_octonion_batch,
     },
 };
 

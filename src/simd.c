@@ -98,7 +98,8 @@ FastCDSimdProduct* fastcd_simd_product(FastCDSimdProductKind kind,
 // Return the doubles per coefficient of the arrays of a batch
 static size_t simd_batch_width(FastCDSimdBatchKind kind) {
     return kind == FASTCD_SIMD_C128_BATCH
-        || kind == FASTCD_SIMD_C128_DIRECT_BATCH ? 2 : 1;
+        || kind == FASTCD_SIMD_C128_DIRECT_BATCH
+        || kind == FASTCD_SIMD_C128_OCTONION_BATCH ? 2 : 1;
 }
 
 /*

@@ -467,7 +467,8 @@ static void test_library_info(void) {
         {FASTCD_ALGORITHM_AUTO, "auto"},
         {FASTCD_ALGORITHM_DIRECT, "direct"},
         {FASTCD_ALGORITHM_CARIOW_CARIOWA, "cariow_cariowa"},
-        {FASTCD_ALGORITHM_QUASILINEAR, "quasilinear"}
+        {FASTCD_ALGORITHM_QUASILINEAR, "quasilinear"},
+        {FASTCD_ALGORITHM_OCTONION_RANK44, "octonion_rank44"}
     };
     const char* version = fastcd_version_string();
     const char* unknown_status = fastcd_status_string((FastCDStatus)999);
@@ -513,7 +514,11 @@ static void test_library_info(void) {
         bool lowercase = text != NULL;
 
         for (const char* c = text; lowercase && *c != '\0'; c++) {
-            if (!islower((unsigned char)*c) && *c != '_') lowercase = false;
+            // A name is made of lowercase letters, digits, and underscores
+            if (!islower((unsigned char)*c) && !isdigit((unsigned char)*c)
+                    && *c != '_') {
+                lowercase = false;
+            }
         }
         CHECK(text != NULL && strcmp(text, algorithm_names[i].name) == 0,
                 "algorithm %d is named %s", (int)algorithm_names[i].algorithm,
@@ -523,8 +528,8 @@ static void test_library_info(void) {
     }
     CHECK(strcmp(fastcd_algorithm_string((FastCDAlgorithm)7), "unknown") == 0,
             "algorithm value 7 is unknown");
-    CHECK(strcmp(fastcd_algorithm_string((FastCDAlgorithm)4), "unknown") == 0,
-            "algorithm value 4 is unknown");
+    CHECK(strcmp(fastcd_algorithm_string((FastCDAlgorithm)5), "unknown") == 0,
+            "algorithm value 5 is unknown");
     CHECK(strcmp(fastcd_algorithm_string((FastCDAlgorithm)1000), "unknown")
             == 0, "algorithm value 1000 is unknown");
 }
@@ -587,7 +592,7 @@ static void test_dimension_utilities(void) {
 static void test_algorithm_selection(void) {
     const size_t max_level = 20;
     const FastCDAlgorithm invalid_algorithms[] = {
-        (FastCDAlgorithm)4, (FastCDAlgorithm)7, (FastCDAlgorithm)1000
+        (FastCDAlgorithm)5, (FastCDAlgorithm)7, (FastCDAlgorithm)1000
     };
     const size_t invalid_count =
         sizeof(invalid_algorithms) / sizeof(invalid_algorithms[0]);
@@ -693,6 +698,10 @@ static void test_algorithm_selection(void) {
                 == (dimension <= FASTCD_CARIOW_CARIOWA_MAX_DIMENSION),
                 "cariow_cariowa support matches its maximum dimension N=%zu",
                 dimension);
+        CHECK(fastcd_algorithm_supports_dimension(
+                    FASTCD_ALGORITHM_OCTONION_RANK44, dimension)
+                == (dimension == 8),
+                "octonion_rank44 supports only N=8, N=%zu", dimension);
         for (size_t i = 0; i < invalid_count; i++) {
             CHECK(!fastcd_algorithm_supports_dimension(invalid_algorithms[i],
                         dimension), "invalid algorithm %d is unsupported N=%zu",
@@ -783,6 +792,14 @@ static void test_algorithm_selection(void) {
                     FASTCD_ALGORITHM_CARIOW_CARIOWA, &workspace)
                 == FASTCD_UNSUPPORTED_ALGORITHM && array_is(out, wide, SENTINEL),
                 "cariow_cariowa product above its maximum is unsupported without writing");
+        CHECK(fastcd_mul_with_algorithm_f64(out, x, y, 16,
+                    FASTCD_ALGORITHM_OCTONION_RANK44, &workspace)
+                == FASTCD_UNSUPPORTED_ALGORITHM && array_is(out, wide, SENTINEL),
+                "octonion_rank44 product at N=16 is unsupported without writing");
+        CHECK(fastcd_mul_batch_with_algorithm_f64(out, 4, x, 4, y, 4, 2, 4,
+                    FASTCD_ALGORITHM_OCTONION_RANK44, &workspace)
+                == FASTCD_UNSUPPORTED_ALGORITHM && array_is(out, wide, SENTINEL),
+                "octonion_rank44 batch at N=4 is unsupported without writing");
         for (size_t i = 0; i < invalid_count; i++) {
             CHECK(fastcd_mul_with_algorithm_f64(out, x, y, 8,
                         invalid_algorithms[i], &workspace)

@@ -2,8 +2,9 @@
 #include "simd.h"
 
 /*
- * The product of two octonions by the generated kernel of
- * generated/octonion_kernels.h, single and in batches. The kernel is a fixed
+ * FASTCD_ALGORITHM_OCTONION_RANK44, the product of two octonions by the
+ * generated kernel of generated/octonion_kernels.h, single and in batches.
+ * The kernel is a fixed
  * bilinear algorithm of rank 44 with 104 operations, where the direct
  * product has 120, and it adds coordinates of an operand before it
  * multiplies, so its results can differ from those of the direct product in

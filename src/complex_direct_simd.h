@@ -141,6 +141,33 @@ FASTCD_SIMD_INLINE void c128_simd_quasilinear(FastCDVecComplex* restrict out,
 }
 #endif
 
+// Multiply octonions over C by the generated kernel of rank 44
+FASTCD_SIMD_INLINE void c128_simd_octonion(FastCDVecComplex* restrict out,
+        const FastCDVecComplex* x, const FastCDVecComplex* y) {
+    FastCDVec x_real[8], x_imag[8], y_real[8], y_imag[8];
+    FastCDVec out_real[8], out_imag[8];
+
+    for (size_t i = 0; i < 8; i++) {
+        x_real[i] = x[i].real;
+        x_imag[i] = x[i].imag;
+        y_real[i] = y[i].real;
+        y_imag[i] = y[i].imag;
+    }
+    FASTCD_VEC(octonion_complex_mul_8)(out_real, out_imag, x_real, x_imag,
+            y_real, y_imag);
+    for (size_t i = 0; i < 8; i++) {
+        out[i].real = out_real[i];
+        out[i].imag = out_imag[i];
+    }
+}
+
+// The products that c128_simd_small_batch evaluates
+enum {
+    C128_SIMD_DIRECT,
+    C128_SIMD_QUASILINEAR,
+    C128_SIMD_OCTONION  // the kernel of rank 44, at dimension 8 only
+};
+
 /* The planes stay in the frame, as in simd_leaf_batch, and the function
  * that calls this one is marked FASTCD_SIMD_FLATTEN. With more lanes than
  * the 2N doubles of an element, the elements of each array must be
@@ -148,7 +175,7 @@ FASTCD_SIMD_INLINE void c128_simd_quasilinear(FastCDVecComplex* restrict out,
 // Evaluate a batch of complex products of dimension 2, 4, or 8
 FASTCD_SIMD_INLINE void c128_simd_small_batch(double* restrict out,
         size_t out_stride, const double* x, size_t x_stride, const double* y,
-        size_t y_stride, size_t count, size_t dimension, int quasilinear) {
+        size_t y_stride, size_t count, size_t dimension, int method) {
     const size_t doubles = 2 * dimension;
     FastCDVec planes[3 * 16];
     FastCDVec* x_plane = planes;
@@ -175,12 +202,13 @@ FASTCD_SIMD_INLINE void c128_simd_small_batch(double* restrict out,
             y_lanes[j].imag = y_plane[2 * j + 1];
         }
 #if FASTCD_HAVE_SIMD_QL
-        if (quasilinear) {
+        if (method == C128_SIMD_QUASILINEAR) {
             c128_simd_quasilinear(out_lanes, x_lanes, y_lanes, dimension);
         } else
 #endif
-        {
-            (void)quasilinear;
+        if (method == C128_SIMD_OCTONION) {
+            c128_simd_octonion(out_lanes, x_lanes, y_lanes);
+        } else {
             c128_simd_direct(out_lanes, x_lanes, y_lanes, dimension);
         }
         for (size_t j = 0; j < dimension; j++) {
@@ -198,23 +226,37 @@ FASTCD_SIMD_INLINE void c128_simd_small_batch(double* restrict out,
     }
 }
 
-// Define the batch function of one algorithm at one dimension
-#define FASTCD_SIMD_C128_SMALL_BATCH(name, dimension, quasilinear) \
+// Define the batch function of one product at one dimension
+#define FASTCD_SIMD_C128_SMALL_BATCH(name, dimension, method) \
     static FASTCD_NOINLINE FASTCD_SIMD_FLATTEN void name(double* restrict out, \
             size_t out_stride, const double* x, size_t x_stride, \
             const double* y, size_t y_stride, size_t count) { \
         c128_simd_small_batch(out, out_stride, x, x_stride, y, y_stride, \
-                count, dimension, quasilinear); \
+                count, dimension, method); \
     }
 
-FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_direct_batch_2, 2, 0)
-FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_direct_batch_4, 4, 0)
-FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_direct_batch_8, 8, 0)
+FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_direct_batch_2, 2, C128_SIMD_DIRECT)
+FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_direct_batch_4, 4, C128_SIMD_DIRECT)
+FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_direct_batch_8, 8, C128_SIMD_DIRECT)
+FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_octonion_batch_8, 8, C128_SIMD_OCTONION)
 #if FASTCD_HAVE_SIMD_QL
-FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_quasilinear_batch_2, 2, 1)
-FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_quasilinear_batch_4, 4, 1)
-FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_quasilinear_batch_8, 8, 1)
+FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_quasilinear_batch_2, 2,
+        C128_SIMD_QUASILINEAR)
+FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_quasilinear_batch_4, 4,
+        C128_SIMD_QUASILINEAR)
+FASTCD_SIMD_C128_SMALL_BATCH(c128_simd_quasilinear_batch_8, 8,
+        C128_SIMD_QUASILINEAR)
 #endif
+
+// Evaluate a strided batch of octonion products over C, one per lane
+static void c128_simd_octonion_batch(double* restrict out, size_t out_stride,
+        const double* x, size_t x_stride, const double* y, size_t y_stride,
+        size_t count, size_t dimension, double* restrict workspace) {
+    (void)dimension;
+    (void)workspace;
+    c128_simd_octonion_batch_8(out, out_stride, x, x_stride, y, y_stride,
+            count);
+}
 
 /* simd.c calls this kernel only below dimension 16, and gives it no
  * workspace. */

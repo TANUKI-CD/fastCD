@@ -154,7 +154,9 @@ OCTONION_HEADER = """/*
  * product. It is a bilinear algorithm of rank 44: it forms 6 sums of the
  * coordinates of x and 10 of those of y, multiplies 44 pairs of coordinates
  * and sums, and adds the products into the eight output coordinates, with
- * no constants other than signs.
+ * no constants other than signs. The second function runs the same schedule
+ * over complex coefficients, held as a plane of real parts and a plane of
+ * imaginary parts.
  *
  * This header has no include guard, because a translation unit may include
  * it more than once, with FASTCD_REAL, FASTCD_ZERO, and FASTCD_NAME selecting
@@ -634,6 +636,44 @@ def emit_octonion() -> list[str]:
             lines.append(f"    const double {name} = {operand(expression)};")
     return lines + ["}"]
 
+
+def emit_octonion_complex() -> list[str]:
+    """Emit the octonion schedule over complex coefficients held as two planes.
+
+    Every sum becomes a sum of real parts and a sum of imaginary parts, and
+    every product the four real products of a complex multiplication, in the
+    order of mul() in src/complex.c.
+    """
+
+    def part(name: str, suffix: str) -> str:
+        plane = "real" if suffix == "r" else "imag"
+        if name[0] in "xy":
+            return f"{name[0]}_{plane}[{name[1:]}]"
+        return f"{name}_{suffix}"
+
+    def parts(expression: str, suffix: str) -> str:
+        return re.sub(r"\b([a-z]\d+)\b", lambda m: part(m.group(1), suffix),
+                      expression)
+
+    lines = ["// Multiply two octonions over C with 44 complex multiplications",
+             "static inline void fastcd_octonion_complex_mul_8("
+             "double* restrict out_real, double* restrict out_imag, "
+             "const double* x_real, const double* x_imag, "
+             "const double* y_real, const double* y_imag) {"]
+    for name, expression in octonion_steps():
+        if name[0] == "z":
+            lines.append(f"    out_real[{name[1]}] = {parts(expression, 'r')};")
+            lines.append(f"    out_imag[{name[1]}] = {parts(expression, 'i')};")
+        elif "*" in expression:
+            left, right = (operand.strip() for operand in expression.split("*"))
+            a_r, a_i = part(left, "r"), part(left, "i")
+            b_r, b_i = part(right, "r"), part(right, "i")
+            lines.append(f"    const double {name}_r = {a_r} * {b_r} - {a_i} * {b_i};")
+            lines.append(f"    const double {name}_i = {a_r} * {b_i} + {a_i} * {b_r};")
+        else:
+            lines.append(f"    const double {name}_r = {parts(expression, 'r')};")
+            lines.append(f"    const double {name}_i = {parts(expression, 'i')};")
+    return lines + ["}"]
 
 
 OCTONION_SIMD_HEADER = """/*
@@ -1132,7 +1172,8 @@ def main() -> int:
         sums += emit_sum_direct(n) + [""]
     (directory / "fused_sum_kernels.h").write_text(
         "\n".join(sums).rstrip() + "\n")
-    octonion = [OCTONION_HEADER, "#include <stddef.h>", ""] + emit_octonion()
+    octonion = ([OCTONION_HEADER, "#include <stddef.h>", ""] + emit_octonion()
+                + [""] + emit_octonion_complex())
     (directory / "octonion_kernels.h").write_text(
         "\n".join(parameterize(octonion)).rstrip() + "\n")
     octonion_simd = [OCTONION_SIMD_HEADER]

@@ -309,7 +309,8 @@ static const FastCDAlgorithm pyfastcd_algorithms[] = {
     FASTCD_ALGORITHM_AUTO,
     FASTCD_ALGORITHM_DIRECT,
     FASTCD_ALGORITHM_CARIOW_CARIOWA,
-    FASTCD_ALGORITHM_QUASILINEAR
+    FASTCD_ALGORITHM_QUASILINEAR,
+    FASTCD_ALGORITHM_OCTONION_RANK44
 };
 
 #define PYFASTCD_ALGORITHM_COUNT \
@@ -351,11 +352,12 @@ static int pyfastcd_algorithm_from_name(PyObject* name,
     }
     PyErr_Format(PyExc_ValueError,
             "unknown multiplication algorithm %R; expected one of "
-            "'%s', '%s', '%s', or '%s'", name,
+            "'%s', '%s', '%s', '%s', or '%s'", name,
             fastcd_algorithm_string(FASTCD_ALGORITHM_AUTO),
             fastcd_algorithm_string(FASTCD_ALGORITHM_DIRECT),
             fastcd_algorithm_string(FASTCD_ALGORITHM_CARIOW_CARIOWA),
-            fastcd_algorithm_string(FASTCD_ALGORITHM_QUASILINEAR));
+            fastcd_algorithm_string(FASTCD_ALGORITHM_QUASILINEAR),
+            fastcd_algorithm_string(FASTCD_ALGORITHM_OCTONION_RANK44));
     return -1;
 }
 

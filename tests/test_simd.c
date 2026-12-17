@@ -16,7 +16,6 @@
 
 #include "fastcd/complex.h"
 #include "fastcd/fastcd.h"
-#include "fastcd_internal.h"
 #include "simd.h"
 
 #define CHECK(c) do { if (!(c)) { \
@@ -342,12 +341,11 @@ static int selection_cases(void) {
 }
 
 /*
- * The octonion kernel of rank 44 has no public entry point of its own, so
- * the test calls it through fastcd_internal.h. On operands with small
- * integer coordinates every operation of both kernels is exact, so the
- * kernel must return the value of the direct product. On every kind of
- * operand a batch at each lane count must equal the batch of the scalar
- * code, with the layouts of batch_cases.
+ * The octonion algorithm of rank 44, FASTCD_ALGORITHM_OCTONION_RANK44. On
+ * operands with small integer coordinates every operation of it and of the
+ * direct product is exact, so the two must return the same value. On every
+ * kind of operand a single product and a batch at each lane count must
+ * equal those of the scalar code, with the layouts of batch_cases.
  */
 // Compare the octonion kernel with the direct product and across lane counts
 static int octonion_cases(void) {
@@ -368,7 +366,8 @@ static int octonion_cases(void) {
         }
         CHECK(fastcd_mul_with_algorithm_f64(direct, x, y, 8,
                     FASTCD_ALGORITHM_DIRECT, NULL) == FASTCD_SUCCESS);
-        fastcd_octonion_mul(out, x, y);
+        CHECK(fastcd_mul_with_algorithm_f64(out, x, y, 8,
+                    FASTCD_ALGORITHM_OCTONION_RANK44, NULL) == FASTCD_SUCCESS);
         for (size_t i = 0; i < 8; i++) CHECK(out[i] == direct[i]);
     }
     for (size_t k = 0; k < 11; k++) {
@@ -377,10 +376,14 @@ static int octonion_cases(void) {
         // Single products, whose kernels hold one product in the lanes
         for (size_t i = 0; i + 8 <= MOST * PITCH; i += 8) {
             fastcd_simd_set_limit(1);
-            fastcd_octonion_mul(reference, x + i, y + i);
+            CHECK(fastcd_mul_with_algorithm_f64(reference, x + i, y + i, 8,
+                        FASTCD_ALGORITHM_OCTONION_RANK44, NULL)
+                    == FASTCD_SUCCESS);
             for (size_t lanes = top; lanes >= 2; lanes /= 2) {
                 fastcd_simd_set_limit(lanes);
-                fastcd_octonion_mul(out, x + i, y + i);
+                CHECK(fastcd_mul_with_algorithm_f64(out, x + i, y + i, 8,
+                            FASTCD_ALGORITHM_OCTONION_RANK44, NULL)
+                        == FASTCD_SUCCESS);
                 CHECK(memcmp(out, reference, 8 * sizeof(double)) == 0);
             }
         }
@@ -393,13 +396,17 @@ static int octonion_cases(void) {
 
             for (size_t i = 0; i < length; i++) reference[i] = -555.0;
             fastcd_simd_set_limit(1);
-            fastcd_octonion_mul_batch(reference, stride, x, x_stride, second,
-                    y_stride, counts[k]);
+            CHECK(fastcd_mul_batch_with_algorithm_f64(reference, stride, x,
+                        x_stride, second, y_stride, counts[k], 8,
+                        FASTCD_ALGORITHM_OCTONION_RANK44, NULL)
+                    == FASTCD_SUCCESS);
             for (size_t lanes = top; lanes >= 2; lanes /= 2) {
                 for (size_t i = 0; i < length; i++) out[i] = -555.0;
                 fastcd_simd_set_limit(lanes);
-                fastcd_octonion_mul_batch(out, stride, x, x_stride, second,
-                        y_stride, counts[k]);
+                CHECK(fastcd_mul_batch_with_algorithm_f64(out, stride, x,
+                            x_stride, second, y_stride, counts[k], 8,
+                            FASTCD_ALGORITHM_OCTONION_RANK44, NULL)
+                        == FASTCD_SUCCESS);
                 CHECK(memcmp(out, reference, length * sizeof(double)) == 0);
             }
         }
@@ -412,8 +419,56 @@ static int octonion_cases(void) {
     return 1;
 }
 
+/* The same kernel over C, where a coefficient is two doubles. On Gaussian
+ * integers every operation is exact, so the kernel must return the value of
+ * the direct product over C, and on every kind of operand a single product
+ * and a batch at each lane count must equal those of the scalar code. */
+// Compare the complex octonion kernel with direct and across lane counts
+static int octonion_complex_cases(void) {
+    enum { PITCH = 11, MOST = 33 };
+    uint64_t state = 8045;
+    double* x = make(2 * MOST * PITCH);
+    double* y = make(2 * MOST * PITCH);
+    double direct[16], out[16];
+
+    for (int trial = 0; trial < 64; trial++) {
+        Call c = {1, 0, FASTCD_ALGORITHM_DIRECT, 8, 1, 8, 8, 8, x, y};
+
+        for (size_t i = 0; i < 16; i++) {
+            x[i] = (double)((int)(draw(&state) % 2001) - 1000);
+            y[i] = (double)((int)(draw(&state) % 2001) - 1000);
+        }
+        CHECK(run(&c, direct, 0));
+        c.algorithm = FASTCD_ALGORITHM_OCTONION_RANK44;
+        CHECK(run(&c, out, 0));
+        for (size_t i = 0; i < 16; i++) CHECK(out[i] == direct[i]);
+    }
+    for (size_t k = 0; k < 11; k++) {
+        Call c = {1, 0, FASTCD_ALGORITHM_OCTONION_RANK44, 8, counts[k], 8, 8,
+            8, x, y};
+
+        fill(x, 2 * MOST * PITCH, &state, (int)(k % KINDS));
+        fill(y, 2 * MOST * PITCH, &state, (int)((2 * k + 1) % KINDS));
+        CHECK(agrees(&c, k % 8));
+        c.out_stride = c.x_stride = c.y_stride = PITCH;
+        CHECK(agrees(&c, (k + 5) % 8));
+        c.x_stride = 0;
+        CHECK(agrees(&c, 1));
+        c.x_stride = PITCH;
+        c.y_stride = 0;
+        CHECK(agrees(&c, 2));
+        c.y_stride = PITCH;
+        c.y = x;
+        CHECK(agrees(&c, 3));
+    }
+    free(x);
+    free(y);
+    return 1;
+}
+
 int main(void) {
     if (!selection_cases() || !real_single_cases() || !octonion_cases()
+            || !octonion_complex_cases()
             || !batch_cases(0, 1024, 256) || !complex_single_cases()
             || !batch_cases(1, 256, 64)) {
         return 1;

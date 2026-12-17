@@ -151,6 +151,7 @@ typedef enum FastCDSimdBatchKind {
     FASTCD_SIMD_C128_BATCH,     // quasilinear products over C
     FASTCD_SIMD_C128_DIRECT_BATCH,  // direct products over C, below dimension 16
     FASTCD_SIMD_OCTONION_BATCH, // octonion products of rank 44, dimension 8
+    FASTCD_SIMD_C128_OCTONION_BATCH,    // the same over C
     FASTCD_SIMD_BATCH_KINDS
 } FastCDSimdBatchKind;
 
@@ -220,6 +221,7 @@ static inline size_t fastcd_simd_batch_vectors(FastCDSimdBatchKind kind,
 #endif
         case FASTCD_SIMD_C128_DIRECT_BATCH:
         case FASTCD_SIMD_OCTONION_BATCH:
+        case FASTCD_SIMD_C128_OCTONION_BATCH:
             return 0;
         case FASTCD_SIMD_DIRECT_BATCH:
         case FASTCD_SIMD_CC_BATCH:

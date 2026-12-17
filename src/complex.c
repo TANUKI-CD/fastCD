@@ -43,6 +43,7 @@
 #define FASTCD_NAME(n) c128_##n
 #include "generated/quasilinear_kernels.h"
 #include "quasilinear_impl.h"
+#include "generated/octonion_kernels.h"
 #undef FASTCD_NAME
 #undef FASTCD_ZERO
 #undef FASTCD_REAL
@@ -197,6 +198,25 @@ static void product(
         direct(out, x, y, n, (C*)work);
         return;
     }
+    // The octonion kernel of rank 44 takes planes of real and imaginary parts
+    if (alg == FASTCD_ALGORITHM_OCTONION_RANK44) {
+        double x_real[8], x_imag[8], y_real[8], y_imag[8];
+        double out_real[8], out_imag[8];
+
+        for (size_t i = 0; i < 8; i++) {
+            x_real[i] = x[i].real;
+            x_imag[i] = x[i].imag;
+            y_real[i] = y[i].real;
+            y_imag[i] = y[i].imag;
+        }
+        c128_octonion_complex_mul_8(out_real, out_imag, x_real, x_imag, y_real,
+                y_imag);
+        for (size_t i = 0; i < 8; i++) {
+            out[i].real = out_real[i];
+            out[i].imag = out_imag[i];
+        }
+        return;
+    }
     // The SIMD kernel takes the coefficients as pairs of doubles
     if (n >= FASTCD_SIMD_C128_MIN) {
         FastCDSimdProduct* kernel = fastcd_simd_product(FASTCD_SIMD_C128_MUL, n);
@@ -240,6 +260,14 @@ static void product(
 
 /* ---------- Checked public operations ---------- */
 
+// Return whether a product over C accepts an algorithm at a dimension
+static int algorithm_supported(FastCDAlgorithm alg, size_t n) {
+    // The octonion kernel of rank 44 exists at dimension 8 only
+    if (alg == FASTCD_ALGORITHM_OCTONION_RANK44) return n == 8;
+    return alg == FASTCD_ALGORITHM_AUTO || alg == FASTCD_ALGORITHM_DIRECT ||
+            alg == FASTCD_ALGORITHM_QUASILINEAR;
+}
+
 // Query scratch in doubles, with all byte-size arithmetic checked first
 FastCDStatus fastcd_workspace_size_c128(size_t n, FastCDOperation op, size_t* length) {
     if (!length) return FASTCD_NULL_POINTER;
@@ -280,9 +308,7 @@ FastCDStatus fastcd_apply_c128(C* out, const C* x, const C* y, const C* z, size_
     size_t need;
     FastCDStatus s = fastcd_workspace_size_c128(n, op, &need);
     if (s) return s;
-    if (alg != FASTCD_ALGORITHM_AUTO && alg != FASTCD_ALGORITHM_DIRECT &&
-            alg != FASTCD_ALGORITHM_QUASILINEAR)
-        return FASTCD_UNSUPPORTED_ALGORITHM;
+    if (!algorithm_supported(alg, n)) return FASTCD_UNSUPPORTED_ALGORITHM;
     if (!out || !x) return FASTCD_NULL_POINTER;
     int binary = op == FASTCD_OP_MULTIPLY || op == FASTCD_OP_ADD ||
             op == FASTCD_OP_SUBTRACT || op == FASTCD_OP_SCALE ||
@@ -439,9 +465,7 @@ FastCDStatus fastcd_mul_batch_c128(C* out, size_t os, const C* x, size_t xs, con
     size_t need;
     FastCDStatus s = fastcd_workspace_size_c128(n, FASTCD_OP_MULTIPLY, &need);
     if (s) return s;
-    if (alg != FASTCD_ALGORITHM_AUTO && alg != FASTCD_ALGORITHM_DIRECT &&
-            alg != FASTCD_ALGORITHM_QUASILINEAR)
-        return FASTCD_UNSUPPORTED_ALGORITHM;
+    if (!algorithm_supported(alg, n)) return FASTCD_UNSUPPORTED_ALGORITHM;
     if (!count) return FASTCD_SUCCESS;
     if (count == 1) return fastcd_mul_with_algorithm_c128(out, x, y, n, alg, w);
     if (os < n || (xs && xs < n) || (ys && ys < n)) return FASTCD_INVALID_STRIDE;
@@ -470,7 +494,9 @@ FastCDStatus fastcd_mul_batch_c128(C* out, size_t os, const C* x, size_t xs, con
      * the dimensions that simd.h sets, and direct ones below dimension 16 */
     if (alg == FASTCD_ALGORITHM_AUTO) alg = fastcd_domain_auto_algorithm(n);
     size_t done = fastcd_simd_batch(alg == FASTCD_ALGORITHM_DIRECT
-                ? FASTCD_SIMD_C128_DIRECT_BATCH : FASTCD_SIMD_C128_BATCH,
+                ? FASTCD_SIMD_C128_DIRECT_BATCH
+                : alg == FASTCD_ALGORITHM_OCTONION_RANK44
+                ? FASTCD_SIMD_C128_OCTONION_BATCH : FASTCD_SIMD_C128_BATCH,
             (double*)(void*)out, os, (const double*)(const void*)x, xs,
             (const double*)(const void*)y, ys, count, n, w->data);
     for (size_t i = done; i < count; i++)
