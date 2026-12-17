@@ -7,21 +7,12 @@
  * products run the scalar code, for the reason given in cariow_cariowa.c.
  */
 
-// Evaluate a batch of products of dimension 16 with the generated leaf
-static FASTCD_NOINLINE FASTCD_SIMD_FLATTEN void cc_simd_batch_16(
-        double* restrict out, size_t out_stride, const double* x,
-        size_t x_stride, const double* y, size_t y_stride, size_t count) {
-    simd_leaf_batch(out, out_stride, x, x_stride, y, y_stride, count, 16,
-            FASTCD_VEC(cc_mul_16));
-}
-
-// Evaluate a batch of products of dimension 32 with the generated leaf
-static FASTCD_NOINLINE FASTCD_SIMD_FLATTEN void cc_simd_batch_32(
-        double* restrict out, size_t out_stride, const double* x,
-        size_t x_stride, const double* y, size_t y_stride, size_t count) {
-    simd_leaf_batch(out, out_stride, x, x_stride, y, y_stride, count, 32,
-            FASTCD_VEC(cc_mul_32));
-}
+// Batches of products of dimension 2 through 32 with the generated leaves
+FASTCD_SIMD_LEAF_BATCH(cc_simd_batch_2, 2, cc_mul_2)
+FASTCD_SIMD_LEAF_BATCH(cc_simd_batch_4, 4, cc_mul_4)
+FASTCD_SIMD_LEAF_BATCH(cc_simd_batch_8, 8, cc_mul_8)
+FASTCD_SIMD_LEAF_BATCH(cc_simd_batch_16, 16, cc_mul_16)
+FASTCD_SIMD_LEAF_BATCH(cc_simd_batch_32, 32, cc_mul_32)
 
 /* The leaf of dimension 64 keeps several times more values live than there
  * are registers, so most of them pass through memory wherever its planes
@@ -59,6 +50,15 @@ static void cc_simd_batch(double* restrict out, size_t out_stride,
         return;
     }
     switch (dimension) {
+        case 2:
+            cc_simd_batch_2(out, out_stride, x, x_stride, y, y_stride, count);
+            return;
+        case 4:
+            cc_simd_batch_4(out, out_stride, x, x_stride, y, y_stride, count);
+            return;
+        case 8:
+            cc_simd_batch_8(out, out_stride, x, x_stride, y, y_stride, count);
+            return;
         case 16:
             cc_simd_batch_16(out, out_stride, x, x_stride, y, y_stride, count);
             return;

@@ -16,9 +16,11 @@
  *
  * This file holds the scalar code, which every build has. In builds with
  * SIMD kernels, quasilinear products and batches run the kernels of
- * complex_simd.h at the dimensions that simd.h sets, and those kernels
- * perform the operations of product() in the same order, so they return its
- * result. Direct products are scalar in every build.
+ * complex_simd.h at the dimensions that simd.h sets, and batches below
+ * dimension 16, direct or quasilinear, those of complex_direct_simd.h. The
+ * kernels perform the operations of product() and direct() in the same
+ * order, so they return the results of the scalar code. Single direct
+ * products, and direct batches from dimension 16, are scalar in every build.
  */
 #include "fastcd/complex.h"
 #include "finite_backend.h"
@@ -464,14 +466,13 @@ FastCDStatus fastcd_mul_batch_c128(C* out, size_t os, const C* x, size_t xs, con
         if (x + i * xs != y + i * ys &&
                 overlap(x + i * xs, n * sizeof(C), y + i * ys, n * sizeof(C)))
             return FASTCD_OVERLAPPING_BUFFERS;
-    // The SIMD batch kernels take the leading quasilinear products
-    size_t done = 0;
-    if (alg == FASTCD_ALGORITHM_QUASILINEAR ||
-            (alg == FASTCD_ALGORITHM_AUTO &&
-                    fastcd_domain_auto_algorithm(n) == FASTCD_ALGORITHM_QUASILINEAR))
-        done = fastcd_simd_batch(FASTCD_SIMD_C128_BATCH, (double*)(void*)out, os,
-                (const double*)(const void*)x, xs, (const double*)(const void*)y,
-                ys, count, n, w->data);
+    /* The SIMD batch kernels take the leading products: quasilinear ones at
+     * the dimensions that simd.h sets, and direct ones below dimension 16 */
+    if (alg == FASTCD_ALGORITHM_AUTO) alg = fastcd_domain_auto_algorithm(n);
+    size_t done = fastcd_simd_batch(alg == FASTCD_ALGORITHM_DIRECT
+                ? FASTCD_SIMD_C128_DIRECT_BATCH : FASTCD_SIMD_C128_BATCH,
+            (double*)(void*)out, os, (const double*)(const void*)x, xs,
+            (const double*)(const void*)y, ys, count, n, w->data);
     for (size_t i = done; i < count; i++)
         product(out + i * os, x + i * xs, y + i * ys, n, alg, w->data);
     return FASTCD_SUCCESS;

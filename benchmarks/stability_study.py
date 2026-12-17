@@ -46,6 +46,7 @@ PROFILES: dict[str, dict[str, Any]] = {
                        "--real-dimensions", "64", "256", "1024", "--complex-dimensions", "64", "256"],
         "plots": ["--blocks", "12", "--minimum-ms", "20", "--trials", "32", "--real-max", "1024",
                   "--complex-max", "512"],
+        "release": ["--gaussian", "1000", "--real-max", "2048", "--complex-max", "512"],
     },
     "smoke": {
         "accuracy": ["--profile", "smoke", "--real-max", "32", "--complex-max", "16"],
@@ -56,6 +57,7 @@ PROFILES: dict[str, dict[str, Any]] = {
                        "--real-dimensions", "64", "--complex-dimensions", "64"],
         "plots": ["--blocks", "4", "--minimum-ms", "1", "--trials", "4", "--real-max", "64",
                   "--complex-max", "32"],
+        "release": ["--gaussian", "8", "--real-max", "64", "--complex-max", "32"],
     },
 }
 BUILDS = {
@@ -105,6 +107,14 @@ class Study:
         self.baseline = git("rev-parse", "--verify", args.baseline_commit + "^{commit}", cwd=self.repository)
         self.commit = git("rev-parse", "--verify", args.commit + "^{commit}", cwd=self.repository)
         self.sources = {"baseline": self.work / "baseline-source", "measured": self.work / "measured-source"}
+        self.commits = {"baseline": self.baseline, "measured": self.commit}
+        self.build_roles = dict(BUILDS)
+        if args.release_commit is not None:
+            # The earlier release takes part only in the bitwise comparison of products
+            self.commits["release"] = git("rev-parse", "--verify", args.release_commit + "^{commit}",
+                                          cwd=self.repository)
+            self.sources["release"] = self.work / "release-source"
+            self.build_roles["release-simd"] = ("release", None)
         self.tools = self.sources["measured"] if args.tools is None else args.tools.resolve()
         self.parameters = PROFILES[args.profile]
         self.record_file = self.output / "study.json"
@@ -191,7 +201,7 @@ class Study:
     # ---------- sources and builds ----------
 
     def worktrees(self) -> None:
-        for role, commit in (("baseline", self.baseline), ("measured", self.commit)):
+        for role, commit in self.commits.items():
             path = self.sources[role]
             if path.exists():
                 if git("rev-parse", "HEAD", cwd=path) != commit or git("status", "--porcelain", cwd=path):
@@ -215,7 +225,7 @@ class Study:
 
     def builds(self) -> dict[str, Any]:
         records = {}
-        for name, (role, definitions) in BUILDS.items():
+        for name, (role, definitions) in self.build_roles.items():
             directory = self.build_directory(name)
             configure = ["cmake", "-S", str(self.sources[role]), "-B", str(directory), "-DCMAKE_BUILD_TYPE=Release",
                          "-DBUILD_SHARED_LIBS=ON", "-DBUILD_TESTING=OFF", "-DFASTCD_BUILD_BENCHMARK=ON",
@@ -224,7 +234,7 @@ class Study:
                 configure.append(f"-DFASTCD_TUNING_DEFINITIONS={definitions}")
             build = ["cmake", "--build", str(directory), "--parallel", str(self.args.jobs)]
             stamp = directory / "stability-build.json"
-            expected = {"commit": self.baseline if role == "baseline" else self.commit, "configure": configure}
+            expected = {"commit": self.commits[role], "configure": configure}
             if not (stamp.exists() and json.loads(stamp.read_text()) == expected):
                 started, clock = now(), time.monotonic()
                 self.run(f"build-{name}", configure)
@@ -252,7 +262,7 @@ class Study:
     def execute(self) -> None:
         self.worktrees()
         self.record["environment"] = environment()
-        self.record["source"] = {role: {"commit": self.baseline if role == "baseline" else self.commit,
+        self.record["source"] = {role: {"commit": self.commits[role],
                                         "files_sha256": source_hashes(path)}
                                  for role, path in self.sources.items()}
         self.save()
@@ -281,6 +291,12 @@ class Study:
         self.step("agreement", [*self.tool("stability_agreement.py"), "--accuracy", str(accuracy),
                                 "--simd", str(balanced), "--scalar", str(scalar), "--output", str(out / "agreement.json")],
                   [*analysis, scalar], [out / "agreement.json"], self.args.accuracy_cpu)
+        if "release" in self.commits:
+            release = self.library("release-simd")
+            self.step("release", [*self.tool("stability_release.py"), "--accuracy", str(accuracy),
+                                  "--measured", str(balanced), "--earlier", str(release), *p["release"],
+                                  "--output", str(out / "release.json")],
+                      [accuracy, corpus, balanced, release], [out / "release.json"], self.args.accuracy_cpu)
         self.step("cc-accuracy", [*self.tool("stability_cc_accuracy.py"), "--accuracy", str(accuracy),
                                   "--baseline", str(base), "--measured", str(balanced),
                                   "--output", str(raw / "cc-accuracy.json"),
@@ -401,6 +417,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--baseline-commit", required=True, help="commit with sequential accumulation")
     parser.add_argument("--commit", default="HEAD", help="measured commit (default: HEAD)")
+    parser.add_argument("--release-commit",
+                        help="commit of an earlier release, whose products the measured build must return bit for bit")
     parser.add_argument("--output", type=Path, required=True, help="study directory, such as benchmark-results/stability-YYYYMMDD")
     parser.add_argument("--work-dir", type=Path, default=Path("build/stability-work"),
                         help="directory for the worktrees and builds (default: build/stability-work)")

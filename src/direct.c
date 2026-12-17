@@ -31,9 +31,49 @@
 #undef FASTCD_ZERO
 #undef FASTCD_REAL
 
+#if FASTCD_HAVE_SIMD
+static FastCDSimdProduct direct_select;
+
+/* The function that runs single products from FASTCD_SIMD_DIRECT_MUL_MIN. It
+ * starts as direct_select, which replaces itself on the first call, so later
+ * calls pay one indirect call and no selection. Threads that race on the
+ * first call store the same pointer. */
+static FastCDSimdProduct* direct_single = direct_select;
+
+// Run the scalar code of this file with the signature of a kernel
+static void direct_scalar(double* restrict out, const double* x,
+        const double* y, size_t dimension, double* restrict workspace) {
+    fastcd_direct_recursive(out, x, y, dimension, workspace);
+}
+
+// Select the code for single products, store it, and run it
+static void direct_select(double* restrict out, const double* x,
+        const double* y, size_t dimension, double* restrict workspace) {
+    FastCDSimdProduct* kernel = fastcd_simd_product(FASTCD_SIMD_DIRECT_MUL,
+            FASTCD_SIMD_DIRECT_MUL_MIN);
+
+    if (kernel == NULL) kernel = direct_scalar;
+    __atomic_store_n(&direct_single, kernel, __ATOMIC_RELAXED);
+    kernel(out, x, y, dimension, workspace);
+}
+
+// Make the next single product select its code again
+void fastcd_direct_reset(void) {
+    __atomic_store_n(&direct_single, direct_select, __ATOMIC_RELAXED);
+}
+#endif
+
 // Evaluate one direct product after validation
 void fastcd_direct_mul(double* restrict out, const double* x, const double* y,
         size_t dimension, double* restrict workspace) {
+#if FASTCD_HAVE_SIMD
+    // Smaller products gain less than the indirect call costs
+    if (dimension >= FASTCD_SIMD_DIRECT_MUL_MIN) {
+        __atomic_load_n(&direct_single, __ATOMIC_RELAXED)(out, x, y,
+                dimension, workspace);
+        return;
+    }
+#endif
     fastcd_direct_recursive(out, x, y, dimension, workspace);
 }
 

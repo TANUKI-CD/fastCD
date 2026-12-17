@@ -39,6 +39,7 @@ PUBLISHED = {
     "accuracy-summary.csv": "The error statistics of every domain, dimension, family, and algorithm.",
     "ties.json": "The exact comparison of the cases whose errors round to the same binary64 value in both builds.",
     "agreement.json": "The bitwise comparison of scalar, SIMD, single, and batched products, with the kernels that ran.",
+    "release.json": "The bitwise comparison of the products of the measured build with those of an earlier release, on the stored operand pairs and on further Gaussian pairs.",
     "cc-accuracy-summary.json": "The Cariow-Cariowa errors of the two builds: the counts of improved, worsened, and tied cases, and statistics by dimension and family.",
     "speed-tables.md": "The times of the quasilinear product in the two builds.",
     "speed-summary.csv": "The medians and paired ratios behind that table.",
@@ -60,10 +61,12 @@ STEPS = {
     "build-balanced-scalar": "Build the measured library without the SIMD kernels.",
     "build-block-4": "Build the measured library with blocks of 4 terms, without the SIMD kernels.",
     "build-block-16": "Build the measured library with blocks of 16 terms, without the SIMD kernels.",
+    "build-release-simd": "Build the library of the earlier release.",
     "accuracy": "Measure the error of every case against the exact product.",
     "accuracy-tables": "Write the accuracy tables and their CSV summary.",
     "ties": "Compare exactly the cases whose recorded errors are equal.",
     "agreement": "Compare scalar, SIMD, single, and batched products bit for bit.",
+    "release": "Compare the products of the measured build and of the earlier release bit for bit.",
     "cc-accuracy": "Compare the Cariow-Cariowa errors of the two builds.",
     "speed": "Time the quasilinear product of the two builds.",
     "speed-tables": "Write the timing table and its CSV summary.",
@@ -347,6 +350,11 @@ def readme(directory: Path) -> str:
         *layout.item("Agreement", "a check that the scalar code, the SIMD kernels, single "
                                   "products, and batches return identical bits on every stored "
                                   "operand pair (`agreement.json`)."),
+        *(layout.item("Earlier release", "a check that each named algorithm of the measured build "
+                                         "returns the bits of an earlier release, on every stored "
+                                         "operand pair and on further Gaussian pairs "
+                                         "(`release.json`).")
+          if (directory / "release.json").exists() else []),
         *layout.item("Cariow-Cariowa", "the errors and the times of Cariow-Cariowa products in "
                                        "the two builds, whose correction sums also differ in "
                                        "their order (`cc-accuracy-summary.json`, "

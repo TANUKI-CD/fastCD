@@ -89,8 +89,10 @@ typedef enum {
  * its signs with sparse sums, using N(N-1)/2 + 2 multiplications, through
  * dimension 1024 (FASTCD_CARIOW_CARIOWA_MAX_DIMENSION below); above dimension
  * 64 it runs a slower table-driven kernel and is not recommended. QUASILINEAR
- * uses O(N log N) real arithmetic at every dimension. AUTO chooses by
- * dimension and kind of call, and fastcd_default_algorithm,
+ * uses O(N log N) real arithmetic at every dimension. OCTONION_RANK44
+ * multiplies octonions only, by a bilinear algorithm of rank 44, with 44
+ * real multiplications and 60 additions against the 64 and 56 of DIRECT.
+ * AUTO chooses by dimension and kind of call, and fastcd_default_algorithm,
  * fastcd_default_batch_algorithm, and fastcd_default_sum_algorithm report its
  * choice for single products, batches, and fused sums.
  */
@@ -98,7 +100,8 @@ typedef enum {
     FASTCD_ALGORITHM_AUTO = 0,
     FASTCD_ALGORITHM_DIRECT,
     FASTCD_ALGORITHM_CARIOW_CARIOWA,
-    FASTCD_ALGORITHM_QUASILINEAR
+    FASTCD_ALGORITHM_QUASILINEAR,
+    FASTCD_ALGORITHM_OCTONION_RANK44
 } FastCDAlgorithm;
 
 #define FASTCD_CARIOW_CARIOWA_MAX_DIMENSION ((size_t)1024)

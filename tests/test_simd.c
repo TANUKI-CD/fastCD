@@ -16,6 +16,7 @@
 
 #include "fastcd/complex.h"
 #include "fastcd/fastcd.h"
+#include "fastcd_internal.h"
 #include "simd.h"
 
 #define CHECK(c) do { if (!(c)) { \
@@ -340,8 +341,79 @@ static int selection_cases(void) {
     return 1;
 }
 
+/*
+ * The octonion kernel of rank 44 has no public entry point of its own, so
+ * the test calls it through fastcd_internal.h. On operands with small
+ * integer coordinates every operation of both kernels is exact, so the
+ * kernel must return the value of the direct product. On every kind of
+ * operand a batch at each lane count must equal the batch of the scalar
+ * code, with the layouts of batch_cases.
+ */
+// Compare the octonion kernel with the direct product and across lane counts
+static int octonion_cases(void) {
+    enum { PITCH = 11, MOST = 33 };
+    uint64_t state = 8044;
+    size_t top = widest();
+    double* x = make(MOST * PITCH);
+    double* y = make(MOST * PITCH);
+    double* reference = make(MOST * PITCH);
+    double* out = make(MOST * PITCH);
+
+    for (int trial = 0; trial < 64; trial++) {
+        double direct[8];
+
+        for (size_t i = 0; i < 8; i++) {
+            x[i] = (double)((int)(draw(&state) % 2001) - 1000);
+            y[i] = (double)((int)(draw(&state) % 2001) - 1000);
+        }
+        CHECK(fastcd_mul_with_algorithm_f64(direct, x, y, 8,
+                    FASTCD_ALGORITHM_DIRECT, NULL) == FASTCD_SUCCESS);
+        fastcd_octonion_mul(out, x, y);
+        for (size_t i = 0; i < 8; i++) CHECK(out[i] == direct[i]);
+    }
+    for (size_t k = 0; k < 11; k++) {
+        fill(x, MOST * PITCH, &state, (int)(k % KINDS));
+        fill(y, MOST * PITCH, &state, (int)((2 * k + 1) % KINDS));
+        // Single products, whose kernels hold one product in the lanes
+        for (size_t i = 0; i + 8 <= MOST * PITCH; i += 8) {
+            fastcd_simd_set_limit(1);
+            fastcd_octonion_mul(reference, x + i, y + i);
+            for (size_t lanes = top; lanes >= 2; lanes /= 2) {
+                fastcd_simd_set_limit(lanes);
+                fastcd_octonion_mul(out, x + i, y + i);
+                CHECK(memcmp(out, reference, 8 * sizeof(double)) == 0);
+            }
+        }
+        for (int layout = 0; layout < 5; layout++) {
+            size_t stride = layout == 0 ? 8 : PITCH;
+            size_t x_stride = layout == 2 ? 0 : stride;
+            size_t y_stride = layout == 3 ? 0 : stride;
+            const double* second = layout == 4 ? x : y;
+            size_t length = (counts[k] - 1) * stride + 8;
+
+            for (size_t i = 0; i < length; i++) reference[i] = -555.0;
+            fastcd_simd_set_limit(1);
+            fastcd_octonion_mul_batch(reference, stride, x, x_stride, second,
+                    y_stride, counts[k]);
+            for (size_t lanes = top; lanes >= 2; lanes /= 2) {
+                for (size_t i = 0; i < length; i++) out[i] = -555.0;
+                fastcd_simd_set_limit(lanes);
+                fastcd_octonion_mul_batch(out, stride, x, x_stride, second,
+                        y_stride, counts[k]);
+                CHECK(memcmp(out, reference, length * sizeof(double)) == 0);
+            }
+        }
+    }
+    fastcd_simd_set_limit(SIZE_MAX);
+    free(x);
+    free(y);
+    free(reference);
+    free(out);
+    return 1;
+}
+
 int main(void) {
-    if (!selection_cases() || !real_single_cases()
+    if (!selection_cases() || !real_single_cases() || !octonion_cases()
             || !batch_cases(0, 1024, 256) || !complex_single_cases()
             || !batch_cases(1, 256, 64)) {
         return 1;

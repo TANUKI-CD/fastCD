@@ -108,8 +108,9 @@ FASTCD_SIMD_INLINE void c128_simd_pack(FastCDVec* restrict operands,
 }
 
 /*
- * The workspace holds the operands in the adjacent layout, 4N vectors, then
- * the result, 2N vectors, and the scratch of the kernel, 4N vectors. After
+ * Below dimension 16 the batch runs the kernels of complex_direct_simd.h.
+ * From there the workspace holds the operands in the adjacent layout, 4N
+ * vectors, then the result, 2N vectors, and the scratch of the kernel, 4N vectors. After
  * the kernel, one pass adds alpha Y + beta X and sums the terms of the
  * pairing <X, Y> in blocks of eight, whose totals take the scratch of the
  * kernel.
@@ -118,10 +119,30 @@ FASTCD_SIMD_INLINE void c128_simd_pack(FastCDVec* restrict operands,
 static void c128_simd_batch(double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,
         size_t count, size_t dimension, double* restrict workspace) {
-    FastCDVec* operands = (FastCDVec*)(void*)simd_align(workspace);
-    FastCDVec* product = operands + 4 * dimension;
-    FastCDVec* scratch = product + 2 * dimension;
+    FastCDVec* operands;
+    FastCDVec* product;
+    FastCDVec* scratch;
 
+    // The batches below dimension 16 are given no workspace
+    switch (dimension) {
+        case 2:
+            c128_simd_quasilinear_batch_2(out, out_stride, x, x_stride, y,
+                    y_stride, count);
+            return;
+        case 4:
+            c128_simd_quasilinear_batch_4(out, out_stride, x, x_stride, y,
+                    y_stride, count);
+            return;
+        case 8:
+            c128_simd_quasilinear_batch_8(out, out_stride, x, x_stride, y,
+                    y_stride, count);
+            return;
+        default:
+            break;
+    }
+    operands = (FastCDVec*)(void*)simd_align(workspace);
+    product = operands + 4 * dimension;
+    scratch = product + 2 * dimension;
     for (size_t i = 0; i < count; i += FASTCD_SIMD_LANES) {
         FastCDVec alpha_real, alpha_imag, beta_real, beta_imag;
 

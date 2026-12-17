@@ -65,14 +65,16 @@
  * The dimensions at which the kernels run. They are measured choices, like
  * the tables of FASTCD_ALGORITHM_AUTO in fastcd.c, and none of them changes
  * a result, but they cannot go below the smallest dimensions that the
- * kernels handle: 16 for FASTCD_SIMD_BATCH_MIN and FASTCD_SIMD_C128_MIN, and
- * 32 for FASTCD_SIMD_QL_MIN.
+ * kernels handle: 2 for FASTCD_SIMD_BATCH_MIN, 16 for FASTCD_SIMD_C128_MIN,
+ * and 32 for FASTCD_SIMD_QL_MIN.
  *
- * A batch puts one product in each lane from dimension FASTCD_SIMD_BATCH_MIN,
- * except that a direct batch on the 2-lane kernels starts at
- * FASTCD_SIMD_DIRECT_PAIR_MIN. That is higher on x86, where GCC vectorizes
- * the scalar direct leaves within one product, which then beat two products
- * in the lanes through dimension 32. A quasilinear batch above
+ * A batch over R puts one product in each lane from dimension
+ * FASTCD_SIMD_BATCH_MIN, except that the 2-lane kernels start at
+ * FASTCD_SIMD_PAIR_MIN, and for a direct batch at
+ * FASTCD_SIMD_DIRECT_PAIR_MIN. Both are higher on x86, where the compilers
+ * vectorize the scalar leaves within one product, which then match or beat
+ * two products in the lanes below dimension 16, and for the direct leaves
+ * through dimension 32. A quasilinear batch above
  * FASTCD_SIMD_QL_BATCH_MAX over R, or FASTCD_SIMD_C128_BATCH_MAX over C,
  * instead runs its products one at a time on the single-product kernel, which
  * is faster there. A single quasilinear product uses a kernel from
@@ -80,11 +82,19 @@
  * 8-lane kernels only from FASTCD_SIMD_QL_WIDE_MIN, below which the 4-lane
  * kernels are faster.
  */
-#define FASTCD_SIMD_BATCH_MIN ((size_t)16)
+#define FASTCD_SIMD_BATCH_MIN ((size_t)2)
 #if defined(__aarch64__)
-#define FASTCD_SIMD_DIRECT_PAIR_MIN ((size_t)16)
+#define FASTCD_SIMD_PAIR_MIN ((size_t)2)
+#define FASTCD_SIMD_DIRECT_PAIR_MIN ((size_t)2)
 #else
+#define FASTCD_SIMD_PAIR_MIN ((size_t)16)
 #define FASTCD_SIMD_DIRECT_PAIR_MIN ((size_t)64)
+#endif
+
+// The dimension from which one direct product runs the scalar code that is
+// compiled for AVX2 or AVX-512
+#ifndef FASTCD_SIMD_DIRECT_MUL_MIN
+#define FASTCD_SIMD_DIRECT_MUL_MIN ((size_t)8)
 #endif
 #define FASTCD_SIMD_QL_BATCH_MAX ((size_t)128)
 #define FASTCD_SIMD_QL_MIN ((size_t)32)
@@ -102,8 +112,9 @@
 
 /* The largest dimension of a batch that runs one leaf on planes in the frame
  * of its kernel, as simd_leaf_batch in simd_impl.h explains, and so takes no
- * packing storage: a quasilinear batch at dimension 16, or a Cariow-Cariowa
- * batch at a dimension through this one that has a straight-line kernel. The
+ * packing storage: any batch over R below dimension 16, a quasilinear batch
+ * at dimension 16, or a Cariow-Cariowa batch at a dimension through this one
+ * that has a straight-line kernel. The
  * constant also sizes the array of those planes, so it must equal 32, the
  * largest dimension at which a kernel calls simd_leaf_batch. */
 #define FASTCD_SIMD_LEAF_MAX ((size_t)32)
@@ -128,6 +139,8 @@ typedef enum FastCDSimdProductKind {
     FASTCD_SIMD_QL_MUL,     // quasilinear product over R
     FASTCD_SIMD_QL_CROSS,   // alternating product over R
     FASTCD_SIMD_C128_MUL,   // quasilinear product over C
+    FASTCD_SIMD_OCTONION_MUL,   // octonion product of rank 44, dimension 8
+    FASTCD_SIMD_DIRECT_MUL, // direct product over R in the scalar code
     FASTCD_SIMD_PRODUCT_KINDS
 } FastCDSimdProductKind;
 
@@ -136,6 +149,8 @@ typedef enum FastCDSimdBatchKind {
     FASTCD_SIMD_DIRECT_BATCH,   // direct products over R
     FASTCD_SIMD_CC_BATCH,       // Cariow-Cariowa products over R
     FASTCD_SIMD_C128_BATCH,     // quasilinear products over C
+    FASTCD_SIMD_C128_DIRECT_BATCH,  // direct products over C, below dimension 16
+    FASTCD_SIMD_OCTONION_BATCH, // octonion products of rank 44, dimension 8
     FASTCD_SIMD_BATCH_KINDS
 } FastCDSimdBatchKind;
 
@@ -150,6 +165,9 @@ typedef struct FastCDSimdKernels {
 
 // Return the widest kernels in use with at most lanes lanes, or NULL
 const FastCDSimdKernels* fastcd_simd_kernels(size_t lanes);
+
+// Drop the code that direct.c selected for single products, after a new limit
+void fastcd_direct_reset(void);
 
 // Return the kernel for one product of a dimension, or NULL for the scalar code
 FastCDSimdProduct* fastcd_simd_product(FastCDSimdProductKind kind,
@@ -187,7 +205,8 @@ static inline size_t fastcd_simd_levels(size_t lanes) {
 static inline size_t fastcd_simd_batch_vectors(FastCDSimdBatchKind kind,
         size_t dimension) {
 #if FASTCD_HAVE_SIMD
-    if (dimension < FASTCD_SIMD_BATCH_MIN) return 0;
+    // The batches below dimension 16 keep their planes in their own frames
+    if (dimension < 16) return 0;
     switch (kind) {
 #if FASTCD_HAVE_SIMD_QL
         case FASTCD_SIMD_QL_BATCH:
@@ -199,6 +218,9 @@ static inline size_t fastcd_simd_batch_vectors(FastCDSimdBatchKind kind,
         case FASTCD_SIMD_C128_BATCH:
             return 0;
 #endif
+        case FASTCD_SIMD_C128_DIRECT_BATCH:
+        case FASTCD_SIMD_OCTONION_BATCH:
+            return 0;
         case FASTCD_SIMD_DIRECT_BATCH:
         case FASTCD_SIMD_CC_BATCH:
         case FASTCD_SIMD_BATCH_KINDS:
@@ -247,6 +269,7 @@ static inline size_t fastcd_simd_product_workspace(FastCDSimdProductKind kind,
 #if FASTCD_HAVE_SIMD_QL
     size_t levels = fastcd_simd_levels(FASTCD_SIMD_MAX_LANES);
 
+    if (kind == FASTCD_SIMD_DIRECT_MUL) return 0;
     if (kind == FASTCD_SIMD_C128_MUL) {
         if (dimension < FASTCD_SIMD_C128_MIN) return 0;
         return (6 * levels + 10) * dimension + 7;

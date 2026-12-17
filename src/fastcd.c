@@ -61,8 +61,33 @@ static bool ranges_overlap(const void* x, size_t x_bytes, const void* y,
     if (x == NULL || y == NULL || x_bytes == 0 || y_bytes == 0) return false;
     x_address = (uintptr_t)x;
     y_address = (uintptr_t)y;
-    if (x_address <= y_address) return y_address - x_address < x_bytes;
-    return x_address - y_address < y_bytes;
+    /* The difference that would be negative wraps to a value above every
+     * length, so each range is tested against the start of the other
+     * without a branch on their order. */
+    return (y_address - x_address < x_bytes)
+        | (x_address - y_address < y_bytes);
+}
+
+/* The three ranges of a product have one length, so each test below is a
+ * single comparison: two ranges of bytes bytes overlap when their starts
+ * differ by less than bytes in either direction, which is when the
+ * difference plus bytes - 1 is below 2 * bytes - 1 in unsigned arithmetic.
+ * The tests are combined without branches. */
+// Return whether the element ranges of a product break the calling contract
+static bool mul_ranges_conflict(const void* out, const void* x, const void* y,
+        size_t bytes) {
+    uintptr_t out_address = (uintptr_t)out;
+    uintptr_t x_address = (uintptr_t)x;
+    uintptr_t y_address = (uintptr_t)y;
+    size_t reach = bytes - 1;
+    size_t bound = 2 * bytes - 1;
+
+    // Two ranges longer than half the address space always overlap
+    if (bytes > SIZE_MAX / 2) return true;
+    // The output may touch neither input, and the inputs may only coincide
+    return (out_address - x_address + reach < bound)
+        | (out_address - y_address + reach < bound)
+        | ((x_address - y_address + reach < bound) & (x_address != y_address));
 }
 
 // Check that the output overlaps no input, optionally permitting an exact alias
@@ -217,7 +242,8 @@ static bool valid_algorithm(FastCDAlgorithm algorithm) {
     return algorithm == FASTCD_ALGORITHM_AUTO
         || algorithm == FASTCD_ALGORITHM_DIRECT
         || algorithm == FASTCD_ALGORITHM_CARIOW_CARIOWA
-        || algorithm == FASTCD_ALGORITHM_QUASILINEAR;
+        || algorithm == FASTCD_ALGORITHM_QUASILINEAR
+        || algorithm == FASTCD_ALGORITHM_OCTONION_RANK44;
 }
 
 /*
@@ -243,8 +269,8 @@ static const FastCDAlgorithm auto_single_by_level[] = {
 #if FASTCD_HAVE_SIMD
 static const FastCDAlgorithm auto_batch_by_level[] = {
     FASTCD_ALGORITHM_QUASILINEAR,   /* 1 */
-    FASTCD_ALGORITHM_QUASILINEAR,   /* 2 */
-    FASTCD_ALGORITHM_QUASILINEAR,   /* 4 */
+    FASTCD_ALGORITHM_DIRECT,        /* 2 */
+    FASTCD_ALGORITHM_DIRECT,        /* 4 */
     FASTCD_ALGORITHM_DIRECT,        /* 8 */
     FASTCD_ALGORITHM_CARIOW_CARIOWA,/* 16 */
     FASTCD_ALGORITHM_QUASILINEAR    /* 32 and above */
@@ -287,6 +313,7 @@ static bool supports_unchecked(FastCDAlgorithm algorithm, size_t dimension) {
     if (algorithm == FASTCD_ALGORITHM_CARIOW_CARIOWA) {
         return fastcd_cc_supported(dimension);
     }
+    if (algorithm == FASTCD_ALGORITHM_OCTONION_RANK44) return dimension == 8;
     return valid_algorithm(algorithm);
 }
 
@@ -315,6 +342,7 @@ static size_t algorithm_workspace_unchecked(size_t dimension,
             return fastcd_quasilinear_workspace(dimension);
         case FASTCD_ALGORITHM_CARIOW_CARIOWA:
             return fastcd_cc_workspace(dimension);
+        case FASTCD_ALGORITHM_OCTONION_RANK44:
         case FASTCD_ALGORITHM_AUTO:
         default:
             return 0;
@@ -337,6 +365,9 @@ static void mul_unchecked(double* restrict out, const double* x,
         case FASTCD_ALGORITHM_QUASILINEAR:
             fastcd_quasilinear_mul(out, x, y, dimension, workspace);
             return;
+        case FASTCD_ALGORITHM_OCTONION_RANK44:
+            fastcd_octonion_mul(out, x, y);
+            return;
         case FASTCD_ALGORITHM_CARIOW_CARIOWA:
         case FASTCD_ALGORITHM_AUTO:
         default:
@@ -358,6 +389,10 @@ static void mul_batch_unchecked(double* restrict out, size_t out_stride,
         case FASTCD_ALGORITHM_QUASILINEAR:
             fastcd_quasilinear_mul_batch(out, out_stride, x, x_stride, y,
                     y_stride, count, dimension, workspace);
+            return;
+        case FASTCD_ALGORITHM_OCTONION_RANK44:
+            fastcd_octonion_mul_batch(out, out_stride, x, x_stride, y,
+                    y_stride, count);
             return;
         case FASTCD_ALGORITHM_CARIOW_CARIOWA:
         case FASTCD_ALGORITHM_AUTO:
@@ -424,6 +459,8 @@ const char* fastcd_algorithm_string(FastCDAlgorithm algorithm) {
             return "cariow_cariowa";
         case FASTCD_ALGORITHM_QUASILINEAR:
             return "quasilinear";
+        case FASTCD_ALGORITHM_OCTONION_RANK44:
+            return "octonion_rank44";
         default:
             return "unknown";
     }
@@ -491,7 +528,7 @@ bool fastcd_algorithm_supports_dimension(FastCDAlgorithm algorithm,
 /* ---------- Workspace queries ---------- */
 
 // Validate a dimension and algorithm, then compute the multiplication scratch
-static FastCDStatus mul_workspace_query(size_t dimension,
+static FastCDStatus mul_workspace_compute(size_t dimension,
         FastCDAlgorithm algorithm, size_t* length, FastCDAlgorithm* effective) {
     size_t bytes;
     size_t result;
@@ -512,6 +549,56 @@ static FastCDStatus mul_workspace_query(size_t dimension,
     if (status != FASTCD_SUCCESS) return status;
     *length = result;
     return FASTCD_SUCCESS;
+}
+
+/*
+ * Every product validates its workspace against the answer of this query, so
+ * a product of a small dimension would spend much of its time computing a
+ * length, and under FASTCD_ALGORITHM_AUTO two lengths. The answer depends
+ * only on the dimension and the requested algorithm, so GCC and Clang builds
+ * keep each successful answer in one word of mul_query_cache: the length, the
+ * resolved algorithm in bits 1 through 3, and bit 0 set, where 0 marks an
+ * answer not yet computed. A length too large to sit above four bits is
+ * computed on every call. Threads that compute the same answer store the same word,
+ * and the atomic accesses keep their race defined. Other compilers compute
+ * the answer on every call.
+ */
+#if defined(__GNUC__)
+#define FASTCD_MUL_QUERY_CACHE 1
+static size_t mul_query_cache[5][sizeof(size_t) * CHAR_BIT];
+#else
+#define FASTCD_MUL_QUERY_CACHE 0
+#endif
+
+// Resolve an algorithm and return the workspace length of its products
+static FastCDStatus mul_workspace_query(size_t dimension,
+        FastCDAlgorithm algorithm, size_t* length, FastCDAlgorithm* effective) {
+    FastCDStatus status;
+#if FASTCD_MUL_QUERY_CACHE
+    size_t* entry = NULL;
+
+    if (fastcd_valid_dimension(dimension) && valid_algorithm(algorithm)) {
+        size_t word;
+
+        entry = &mul_query_cache[algorithm][__builtin_ctzll(dimension)];
+        word = __atomic_load_n(entry, __ATOMIC_RELAXED);
+        if (word != 0) {
+            *length = word >> 4;
+            *effective = (FastCDAlgorithm)(word >> 1 & 7);
+            return FASTCD_SUCCESS;
+        }
+    }
+#endif
+    status = mul_workspace_compute(dimension, algorithm, length, effective);
+#if FASTCD_MUL_QUERY_CACHE
+    if (status == FASTCD_SUCCESS && entry != NULL
+            && *length <= SIZE_MAX >> 4) {
+        __atomic_store_n(entry,
+                *length << 4 | (size_t)*effective << 1 | 1,
+                __ATOMIC_RELAXED);
+    }
+#endif
+    return status;
 }
 
 // Return the workspace length required by the explicit-algorithm products
@@ -910,9 +997,7 @@ static FastCDStatus validate_mul_args(double* out, const double* x,
 
     if (status != FASTCD_SUCCESS) return status;
     if (out == NULL || x == NULL || y == NULL) return FASTCD_NULL_POINTER;
-    if (invalid_output_overlap(out, bytes, x, bytes, false)
-            || invalid_output_overlap(out, bytes, y, bytes, false)
-            || partial_input_overlap(x, bytes, y, bytes)) {
+    if (mul_ranges_conflict(out, x, y, bytes)) {
         return FASTCD_OVERLAPPING_BUFFERS;
     }
     return validate_workspace(workspace, required_workspace, out, bytes,

@@ -289,6 +289,83 @@ FASTCD_SIMD_INLINE void simd_unpack(double* restrict elements, size_t stride,
 #endif
 }
 
+#if FASTCD_SIMD_LANES >= 4
+/* The lane indices that pair lane k of a with lane k of b: PAIR_EVEN takes
+ * the even lanes of both vectors, a0 b0 a2 b2 ..., and PAIR_ODD the odd
+ * lanes, a1 b1 a3 b3 .... Each moves doubles only within a pair of adjacent
+ * lanes, which costs less than the rearrangements above on AVX2. */
+#define FASTCD_SIMD_PAIR_EVEN(k, group) \
+    ((k) % 2 == 0 ? (k) : FASTCD_SIMD_LANES + (k) - 1)
+#define FASTCD_SIMD_PAIR_ODD(k, group) \
+    ((k) % 2 == 0 ? (k) + 1 : FASTCD_SIMD_LANES + (k))
+
+/*
+ * Elements of dimension 2 or 4 with more lanes than coordinates cannot be
+ * transposed as simd_pack does, because one element does not fill a vector.
+ * simd_pack_short instead reads FASTCD_SIMD_LANES adjacent elements, one
+ * directly after another, as dimension vectors, in which the coordinates
+ * recur with period dimension, and separates the coordinates into planes.
+ * simd_unpack_short is its inverse.
+ *
+ * At dimension 2, pairing the even lanes of the two vectors gives the plane
+ * of coordinate 0 and pairing the odd lanes that of coordinate 1. The lanes
+ * of both planes then hold the elements in the same order, though not in the
+ * order of the batch, which a leaf does not depend on, and pairing the planes
+ * in the same way restores the two vectors. At dimension 4, taking the lanes
+ * at even and at odd positions of two consecutive vectors halves the period,
+ * so two such steps leave each coordinate in a vector of its own, with
+ * element l in lane l.
+ */
+// Pack FASTCD_SIMD_LANES adjacent elements of dimension 2 or 4 into planes
+FASTCD_SIMD_INLINE void simd_pack_short(FastCDVec* restrict planes,
+        const double* elements, size_t dimension) {
+    FastCDVec a = simd_load(elements);
+    FastCDVec b = simd_load(elements + FASTCD_SIMD_LANES);
+
+    if (dimension == 2) {
+        planes[0] = FASTCD_SIMD_SELECT(a, b, FASTCD_SIMD_PAIR_EVEN, 1);
+        planes[1] = FASTCD_SIMD_SELECT(a, b, FASTCD_SIMD_PAIR_ODD, 1);
+    } else {
+        FastCDVec c = simd_load(elements + 2 * FASTCD_SIMD_LANES);
+        FastCDVec d = simd_load(elements + 3 * FASTCD_SIMD_LANES);
+        // Coordinates 0 and 2 in turn, and then coordinates 1 and 3
+        FastCDVec even_low = simd_even_runs(a, b, 1);
+        FastCDVec even_high = simd_even_runs(c, d, 1);
+        FastCDVec odd_low = simd_odd_runs(a, b, 1);
+        FastCDVec odd_high = simd_odd_runs(c, d, 1);
+
+        planes[0] = simd_even_runs(even_low, even_high, 1);
+        planes[1] = simd_even_runs(odd_low, odd_high, 1);
+        planes[2] = simd_odd_runs(even_low, even_high, 1);
+        planes[3] = simd_odd_runs(odd_low, odd_high, 1);
+    }
+}
+
+// Unpack planes into FASTCD_SIMD_LANES adjacent elements of dimension 2 or 4
+FASTCD_SIMD_INLINE void simd_unpack_short(double* restrict elements,
+        const FastCDVec* planes, size_t dimension) {
+    if (dimension == 2) {
+        simd_store(elements, FASTCD_SIMD_SELECT(planes[0], planes[1],
+                    FASTCD_SIMD_PAIR_EVEN, 1));
+        simd_store(elements + FASTCD_SIMD_LANES, FASTCD_SIMD_SELECT(planes[0],
+                    planes[1], FASTCD_SIMD_PAIR_ODD, 1));
+    } else {
+        FastCDVec even_low = simd_interleave_low(planes[0], planes[2], 1);
+        FastCDVec even_high = simd_interleave_high(planes[0], planes[2], 1);
+        FastCDVec odd_low = simd_interleave_low(planes[1], planes[3], 1);
+        FastCDVec odd_high = simd_interleave_high(planes[1], planes[3], 1);
+
+        simd_store(elements, simd_interleave_low(even_low, odd_low, 1));
+        simd_store(elements + FASTCD_SIMD_LANES,
+                simd_interleave_high(even_low, odd_low, 1));
+        simd_store(elements + 2 * FASTCD_SIMD_LANES,
+                simd_interleave_low(even_high, odd_high, 1));
+        simd_store(elements + 3 * FASTCD_SIMD_LANES,
+                simd_interleave_high(even_high, odd_high, 1));
+    }
+}
+#endif
+
 // A product of FASTCD_SIMD_LANES elements packed into planes
 typedef void FastCDSimdPlaneKernel(FastCDVec* restrict out, const FastCDVec* x,
         const FastCDVec* y, size_t dimension, FastCDVec* restrict scratch);
@@ -318,7 +395,7 @@ typedef void FastCDSimdLeaf(FastCDVec* restrict out, const FastCDVec* x,
         const FastCDVec* y);
 
 /*
- * A batch whose product is one leaf, of dimension 16 through
+ * A batch whose product is one leaf, of dimension 2 through
  * FASTCD_SIMD_LEAF_MAX, keeps its three planes in an array of its own frame,
  * at most 6 KiB, and the function that calls simd_leaf_batch is marked
  * FASTCD_SIMD_FLATTEN, which compiles the leaf and the packing loops into
@@ -327,6 +404,10 @@ typedef void FastCDSimdLeaf(FastCDVec* restrict out, const FastCDVec* x,
  * registers. Planes in a workspace, which other pointers might reach, or a
  * leaf out of line would send every coordinate through memory on the way in
  * and on the way out, which measured slower at these dimensions.
+ *
+ * At a dimension below FASTCD_SIMD_LANES the elements of each array must be
+ * adjacent, with a stride equal to the dimension, as simd_pack_short needs.
+ * simd.c gives a batch with other strides to kernels of fewer lanes.
  */
 // Evaluate a batch through a generated leaf compiled into the loop
 FASTCD_SIMD_INLINE void simd_leaf_batch(double* restrict out,
@@ -338,12 +419,32 @@ FASTCD_SIMD_INLINE void simd_leaf_batch(double* restrict out,
     FastCDVec* out_plane = planes + 2 * dimension;
 
     for (size_t i = 0; i < count; i += FASTCD_SIMD_LANES) {
+#if FASTCD_SIMD_LANES >= 4
+        if (dimension < FASTCD_SIMD_LANES) {
+            simd_pack_short(x_plane, x + i * dimension, dimension);
+            simd_pack_short(y_plane, y + i * dimension, dimension);
+            leaf(out_plane, x_plane, y_plane);
+            simd_unpack_short(out + i * dimension, out_plane, dimension);
+            continue;
+        }
+#endif
         simd_pack(x_plane, 1, x + i * x_stride, x_stride, dimension);
         simd_pack(y_plane, 1, y + i * y_stride, y_stride, dimension);
         leaf(out_plane, x_plane, y_plane);
         simd_unpack(out + i * out_stride, out_stride, out_plane, 1, dimension);
     }
 }
+
+/* Each batch of one leaf is a function of its own, so that the compiler
+ * knows the dimension in its copy of the packing loops. */
+// Define the batch function of one generated leaf at one dimension
+#define FASTCD_SIMD_LEAF_BATCH(name, dimension, leaf) \
+    static FASTCD_NOINLINE FASTCD_SIMD_FLATTEN void name(double* restrict out, \
+            size_t out_stride, const double* x, size_t x_stride, \
+            const double* y, size_t y_stride, size_t count) { \
+        simd_leaf_batch(out, out_stride, x, x_stride, y, y_stride, count, \
+                dimension, FASTCD_VEC(leaf)); \
+    }
 
 /* ---------- Instantiations at the lane types ---------- */
 
@@ -376,6 +477,27 @@ FASTCD_SIMD_INLINE void simd_leaf_batch(double* restrict out,
 #undef FASTCD_REAL
 #endif
 
+/* The scalar direct product, compiled again in the files that are built for
+ * AVX2 and AVX-512. The compiler vectorizes the independent chains of the
+ * generated leaves with the wider instructions, and without contraction or
+ * reassociation the product keeps the bits of the copy in direct.c. */
+#if FASTCD_SIMD_LANES >= 4
+#define FASTCD_REAL double
+#define FASTCD_ZERO 0.0
+#define FASTCD_NAME(name) simd_scalar_##name
+#include "generated/direct_kernels.h"
+#include "direct_impl.h"
+#undef FASTCD_NAME
+#undef FASTCD_ZERO
+#undef FASTCD_REAL
+
+// Evaluate one direct product with the scalar code of this file
+static void direct_simd_mul(double* restrict out, const double* x,
+        const double* y, size_t dimension, double* restrict workspace) {
+    simd_scalar_direct_recursive(out, x, y, dimension, workspace);
+}
+#endif
+
 #define FASTCD_REAL FastCDVec
 #if FASTCD_SIMD_LANES == 2
 #define FASTCD_ZERO ((FastCDVec){0.0, 0.0})
@@ -391,6 +513,7 @@ FASTCD_SIMD_INLINE void simd_leaf_batch(double* restrict out,
 #include "balanced_sum.h"
 #include "generated/direct_kernels.h"
 #include "direct_impl.h"
+#include "generated/octonion_kernels.h"
 #define FASTCD_CC_BYTE_TABLES_ONLY
 #include "generated/cariow_cariowa_kernels.h"
 #include "cariow_cariowa_impl.h"
@@ -400,11 +523,13 @@ FASTCD_SIMD_INLINE void simd_leaf_batch(double* restrict out,
 
 /* ---------- Kernels and their table ---------- */
 
+#include "complex_direct_simd.h"
 #if FASTCD_HAVE_SIMD_QL
 #include "quasilinear_simd.h"
 #include "complex_simd.h"
 #endif
 #include "direct_simd.h"
+#include "octonion_simd.h"
 #include "cariow_cariowa_simd.h"
 
 #if FASTCD_SIMD_LANES == 8
@@ -428,6 +553,10 @@ const FastCDSimdKernels FASTCD_SIMD_PASTE(fastcd_simd_kernels_, FASTCD_SIMD_LANE
 #else
         [FASTCD_SIMD_QL_MUL] = NULL,
 #endif
+        [FASTCD_SIMD_OCTONION_MUL] = octonion_simd_mul,
+#if FASTCD_SIMD_LANES >= 4
+        [FASTCD_SIMD_DIRECT_MUL] = direct_simd_mul,
+#endif
     },
     {
 #if FASTCD_HAVE_SIMD_QL
@@ -436,6 +565,8 @@ const FastCDSimdKernels FASTCD_SIMD_PASTE(fastcd_simd_kernels_, FASTCD_SIMD_LANE
 #endif
         [FASTCD_SIMD_DIRECT_BATCH] = direct_simd_batch,
         [FASTCD_SIMD_CC_BATCH] = cc_simd_batch,
+        [FASTCD_SIMD_C128_DIRECT_BATCH] = c128_simd_direct_batch,
+        [FASTCD_SIMD_OCTONION_BATCH] = octonion_simd_batch,
     },
 };
 

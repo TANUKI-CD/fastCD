@@ -82,6 +82,7 @@ add_library(fastcd
     src/quasilinear.c
     src/cariow_cariowa.c
     src/direct.c
+    src/octonion.c
     src/arithmetic.c
     src/fused_sum.c
     src/complex.c

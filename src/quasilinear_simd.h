@@ -279,13 +279,11 @@ static void ql_simd_root(FastCDVec* restrict out, const FastCDVec* operands,
     out[1] = scratch[2] + (alpha * delta + beta * gamma);
 }
 
-// Evaluate a batch of products of dimension 16 with the generated leaf
-static FASTCD_NOINLINE FASTCD_SIMD_FLATTEN void ql_simd_batch_16(
-        double* restrict out, size_t out_stride, const double* x,
-        size_t x_stride, const double* y, size_t y_stride, size_t count) {
-    simd_leaf_batch(out, out_stride, x, x_stride, y, y_stride, count, 16,
-            FASTCD_VEC(ql_mul_16));
-}
+// Batches of products of dimension 2 through 16 with the generated leaves
+FASTCD_SIMD_LEAF_BATCH(ql_simd_batch_2, 2, ql_mul_2)
+FASTCD_SIMD_LEAF_BATCH(ql_simd_batch_4, 4, ql_mul_4)
+FASTCD_SIMD_LEAF_BATCH(ql_simd_batch_8, 8, ql_mul_8)
+FASTCD_SIMD_LEAF_BATCH(ql_simd_batch_16, 16, ql_mul_16)
 
 /*
  * From dimension 32 the workspace holds the operands in the adjacent layout,
@@ -303,10 +301,22 @@ static void ql_simd_batch(double* restrict out, size_t out_stride,
     FastCDVec* product;
     FastCDVec* scratch;
 
-    // The batch at dimension 16 is given no workspace
-    if (dimension == 16) {
-        ql_simd_batch_16(out, out_stride, x, x_stride, y, y_stride, count);
-        return;
+    // The batches through dimension 16 are given no workspace
+    switch (dimension) {
+        case 2:
+            ql_simd_batch_2(out, out_stride, x, x_stride, y, y_stride, count);
+            return;
+        case 4:
+            ql_simd_batch_4(out, out_stride, x, x_stride, y, y_stride, count);
+            return;
+        case 8:
+            ql_simd_batch_8(out, out_stride, x, x_stride, y, y_stride, count);
+            return;
+        case 16:
+            ql_simd_batch_16(out, out_stride, x, x_stride, y, y_stride, count);
+            return;
+        default:
+            break;
     }
     operands = (FastCDVec*)(void*)simd_align(workspace);
     product = operands + 4 * half;

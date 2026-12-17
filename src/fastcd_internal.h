@@ -77,6 +77,17 @@ void fastcd_direct_mul_batch(double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,
         size_t count, size_t dimension, double* restrict workspace);
 
+/* ---------- Octonion multiplication of rank 44 ---------- */
+
+// Evaluate one octonion product after validation
+void fastcd_octonion_mul(double* restrict out, const double* x,
+        const double* y);
+
+// Evaluate a validated strided batch of octonion products
+void fastcd_octonion_mul_batch(double* restrict out, size_t out_stride,
+        const double* x, size_t x_stride, const double* y, size_t y_stride,
+        size_t count);
+
 /* ---------- Fused sums of products ---------- */
 
 struct FastCDSumJob;
