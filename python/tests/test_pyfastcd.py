@@ -1587,9 +1587,11 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                 self.assertIn(name, CONCRETE_ALGORITHM_NAMES)
                 self.assertIn(batch_name, CONCRETE_ALGORITHM_NAMES)
                 if dimension == 4:
-                    self.assertEqual(name, "direct")
-                    # The batch table of AArch64 has direct at dimension 4
+                    # At dimension 4 Apple silicon has quasilinear for single
+                    # products, and every AArch64 target has direct for batches
                     arm = platform.machine().lower() in ("aarch64", "arm64")
+                    apple = arm and sys.platform == "darwin"
+                    self.assertEqual(name, "quasilinear" if apple else "direct")
                     self.assertEqual(
                         batch_name, "quasilinear" if paired and not arm else "direct"
                     )

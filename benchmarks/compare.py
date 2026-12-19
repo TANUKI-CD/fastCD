@@ -28,7 +28,10 @@ Compiling Kyosu takes time and memory that grow about fivefold with each
 doubling of the dimension, so --kyosu-max bounds the dimensions of its
 single products and --wide-max those of its products on eve::wide, and a
 runner that the compiler fails to build within --compile-memory-gb is
-recorded as such instead of ending the run. --hypercomplex-max bounds the
+recorded as such instead of ending the run. At a dimension without Kyosu the
+runner is compiled without it and times fastCD alone. Where the system refuses that
+limit, as macOS does, the dimension bounds alone keep a compilation within
+the memory of the machine. --hypercomplex-max bounds the
 dimensions of hypercomplex, whose product takes seconds at dimension 1024.
 """
 
@@ -135,18 +138,23 @@ def pairs_at(args: argparse.Namespace, n: int) -> int:
     return max(32, args.doubles // n)
 
 
-def compile_runner(args: argparse.Namespace, n: int, wide: bool) -> dict[str, Any]:
+def compile_runner(args: argparse.Namespace, n: int, kyosu: bool, wide: bool) -> dict[str, Any]:
     """Compile compare.cpp for one dimension and record what it took."""
-    binary = args.build_dir / f"compare-{n}{'-wide' if wide else ''}"
+    binary = args.build_dir / f"compare-{n}{'-wide' if wide else '' if kyosu else '-fastcd'}"
     command = [args.cxx, "-std=c++20", *args.cxx_flags.split(), f"-DDIM={n}",
-               f"-DCOMPARE_WIDE={int(wide)}", "-ftemplate-depth=8192",
+               f"-DCOMPARE_KYOSU={int(kyosu)}", f"-DCOMPARE_WIDE={int(wide)}",
+               "-ftemplate-depth=8192",
                f"-I{args.kyosu}", f"-I{args.eve}", f"-I{args.include}",
                str(Path(__file__).with_name("compare.cpp")), str(args.library),
                "-o", str(binary)]
     limit = int(args.compile_memory_gb * 2**30)
 
     def bound() -> None:
-        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        # macOS refuses a limit on the address space, and the compiler then runs without one
+        try:
+            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        except (ValueError, OSError):
+            pass
 
     start = time.monotonic()
     before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
@@ -156,9 +164,11 @@ def compile_runner(args: argparse.Namespace, n: int, wide: bool) -> dict[str, An
         status, message = done.returncode, done.stderr.strip().splitlines()[-1:]
     except subprocess.TimeoutExpired:
         status, message = -1, ["compilation timed out"]
-    record = {"command": command, "built": status == 0, "wide": wide,
+    # ru_maxrss counts bytes on macOS and kilobytes elsewhere
+    peak = max(before, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+    record = {"command": command, "built": status == 0, "kyosu": kyosu, "wide": wide,
               "seconds": time.monotonic() - start,
-              "peak_rss_kb": max(before, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss),
+              "peak_rss_kb": peak // 1024 if sys.platform == "darwin" else peak,
               "message": None if status == 0 else " ".join(message)[:300]}
     if status == 0:
         record["binary"] = str(binary)
@@ -166,16 +176,28 @@ def compile_runner(args: argparse.Namespace, n: int, wide: bool) -> dict[str, An
     return record
 
 
-def build(args: argparse.Namespace, n: int) -> dict[str, Any] | None:
-    """Build the runner of one dimension, without eve::wide if it must be."""
+def build(args: argparse.Namespace, n: int) -> dict[str, Any]:
+    """Build the runner of one dimension with as much of Kyosu as compiles.
+
+    The attempts go from Kyosu with eve::wide through Kyosu alone to fastCD
+    alone, starting where the bounds of the run allow, and stop at the first
+    that the compiler builds.
+    """
+    forms = [(True, True), (True, False), (False, False)]
+    if n > args.wide_max:
+        forms = forms[1:]
     if n > args.kyosu_max:
-        return None
+        forms = forms[-1:]
     attempts = []
-    for wide in ([True, False] if n <= args.wide_max else [False]):
-        attempts.append(compile_runner(args, n, wide))
+    for kyosu, wide in forms:
+        attempts.append(compile_runner(args, n, kyosu, wide))
         if attempts[-1]["built"]:
             break
-    return {"attempts": attempts, "runner": attempts[-1] if attempts[-1]["built"] else None}
+    runner = attempts[-1] if attempts[-1]["built"] else None
+    return {"attempts": attempts, "runner": runner,
+            "kyosu_failed": n <= args.kyosu_max and not (runner and runner["kyosu"]),
+            "wide_failed": n <= args.wide_max and bool(runner and runner["kyosu"]
+                                                       and not runner["wide"])}
 
 
 def exact_products(x: np.ndarray, y: np.ndarray) -> list[tuple[list[Any], float]]:
@@ -268,7 +290,7 @@ def measure(args: argparse.Namespace, n: int) -> dict[str, Any]:
     """Run every task of one dimension and summarize its times and errors."""
     pairs = pairs_at(args, n)
     built = build(args, n)
-    runner = built["runner"] if built else None
+    runner = built["runner"]
     run: dict[str, Any] = {"dimension": n, "build": built, "observations": {}}
     dump = args.build_dir / f"products-{n}.f64"
     products: dict[str, np.ndarray] = {}
@@ -341,11 +363,8 @@ def report(path: Path, document: dict[str, Any]) -> None:
     """Write the report of a comparison run."""
     configuration, versions = document["configuration"], document["versions"]
     runs = document["runs"]
-    failed = [f"{run['dimension']}" for run in runs
-              if run["build"] and not run["build"]["runner"]]
-    narrow = [f"{run['dimension']}" for run in runs if run["build"] and run["build"]["runner"]
-              and not run["build"]["runner"]["wide"]
-              and run["dimension"] <= configuration["wide_max"]]
+    failed = [f"{run['dimension']}" for run in runs if run["build"]["kyosu_failed"]]
+    narrow = [f"{run['dimension']}" for run in runs if run["build"]["wide_failed"]]
     lanes = max((run.get("lanes", 1) for run in runs), default=1)
     lines = ["# Comparison with Kyosu and hypercomplex", "", *layout.paragraph(
         "Kyosu, a C++ library, and hypercomplex, a Python package, also multiply",
@@ -425,8 +444,8 @@ def report(path: Path, document: dict[str, Any]) -> None:
                       f"with `eve::wide` within {configuration['compile_memory_gb']:g} GB, so "
                       "only Kyosu's single products were measured there.")
     if failed:
-        limits.append(f"At {listed(failed)} the compiler built no runner within "
-                      "that limit.")
+        limits.append(f"At {listed(failed)} the compiler built no runner with "
+                      "Kyosu within that limit.")
     lines += ["## Limits of the run", "", *layout.paragraph(*limits)]
     lines += layout.recorded(
         "every observation", "the error statistics of each task",

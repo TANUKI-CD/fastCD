@@ -250,14 +250,31 @@ static bool valid_algorithm(FastCDAlgorithm algorithm) {
  * Algorithms selected by FASTCD_ALGORITHM_AUTO for dimension 2^level, the last
  * entry of each table applying to every larger dimension. Builds with SIMD
  * kernels have a second table for batches of two or more products, because
- * the kernels change the ranking of the algorithms below dimension 32, and
- * that table has one form for AArch64 and one for x86, where the ranking at
- * dimensions 2 and 4 differs. No table depends on the lane count that a
- * processor selects, so a call runs the same algorithm, and returns the same
- * result, on every processor that runs one build. The tables come from
- * benchmarks/benchmark.py, in single and batch modes, and are what to edit
- * when a new run reorders the algorithms.
+ * the kernels change the ranking of the algorithms below dimension 32. The
+ * ranking below dimension 32 also depends on the target, so the tables have
+ * three forms: one for Apple silicon, one for other AArch64 targets, which
+ * share the single-product table of x86, and one for x86. No table depends
+ * on the lane count that a processor selects, so a call runs the same
+ * algorithm, and returns the same result, on every processor that runs one
+ * build. The tables come from benchmarks/benchmark.py, in single and batch
+ * modes, and are what to edit when a new run reorders the algorithms.
  */
+#if defined(__aarch64__) && defined(__APPLE__)
+#define FASTCD_AUTO_APPLE 1
+#else
+#define FASTCD_AUTO_APPLE 0
+#endif
+
+#if FASTCD_AUTO_APPLE
+static const FastCDAlgorithm auto_single_by_level[] = {
+    FASTCD_ALGORITHM_QUASILINEAR,   /* 1 */
+    FASTCD_ALGORITHM_CARIOW_CARIOWA,/* 2 */
+    FASTCD_ALGORITHM_QUASILINEAR,   /* 4 */
+    FASTCD_ALGORITHM_QUASILINEAR,   /* 8 */
+    FASTCD_ALGORITHM_QUASILINEAR,   /* 16 */
+    FASTCD_ALGORITHM_QUASILINEAR    /* 32 and above */
+};
+#else
 static const FastCDAlgorithm auto_single_by_level[] = {
     FASTCD_ALGORITHM_QUASILINEAR,   /* 1 */
     FASTCD_ALGORITHM_DIRECT,        /* 2 */
@@ -266,8 +283,18 @@ static const FastCDAlgorithm auto_single_by_level[] = {
     FASTCD_ALGORITHM_DIRECT,        /* 16 */
     FASTCD_ALGORITHM_QUASILINEAR    /* 32 and above */
 };
+#endif
 
-#if FASTCD_HAVE_SIMD && defined(__aarch64__)
+#if FASTCD_HAVE_SIMD && FASTCD_AUTO_APPLE
+static const FastCDAlgorithm auto_batch_by_level[] = {
+    FASTCD_ALGORITHM_QUASILINEAR,   /* 1 */
+    FASTCD_ALGORITHM_DIRECT,        /* 2 */
+    FASTCD_ALGORITHM_DIRECT,        /* 4 */
+    FASTCD_ALGORITHM_DIRECT,        /* 8 */
+    FASTCD_ALGORITHM_QUASILINEAR,   /* 16 */
+    FASTCD_ALGORITHM_QUASILINEAR    /* 32 and above */
+};
+#elif FASTCD_HAVE_SIMD && defined(__aarch64__)
 static const FastCDAlgorithm auto_batch_by_level[] = {
     FASTCD_ALGORITHM_QUASILINEAR,   /* 1 */
     FASTCD_ALGORITHM_DIRECT,        /* 2 */

@@ -13,7 +13,9 @@
  * The time of kyosu_wide covers the products alone: the elements are packed
  * into eve::wide values before the timer starts and are not unpacked inside
  * it. The file leaves that task out when COMPARE_WIDE is 0, which the script
- * sets at the dimensions where the compiler cannot build the type.
+ * sets at the dimensions where the compiler cannot build the type, and both
+ * tasks of Kyosu when COMPARE_KYOSU is 0, which the script sets at the
+ * dimensions where Kyosu is not measured, so that fastCD still is.
  *
  * Usage: runner PAIRS MIN_MS ROTATION [DUMP]
  *
@@ -21,9 +23,19 @@
  * for at least MIN_MS milliseconds, in the order that ROTATION selects. DUMP
  * names a file that receives the first operand pairs and the product of
  * each task for them, as binary64 arrays in the order x, y, and then the
- * tasks as listed above.
+ * tasks as listed above, with zeros for a task that the file leaves out.
  */
+#ifndef COMPARE_KYOSU
+#define COMPARE_KYOSU 1
+#endif
+#if !COMPARE_KYOSU
+#undef COMPARE_WIDE
+#define COMPARE_WIDE 0
+#endif
+
+#if COMPARE_KYOSU
 #include <kyosu/kyosu.hpp>
+#endif
 #if COMPARE_WIDE
 #include <eve/wide.hpp>
 #endif
@@ -38,9 +50,11 @@
 #include <random>
 #include <vector>
 
+#if COMPARE_KYOSU
 using element = kyosu::cayley_dickson<double, DIM>;
 static_assert(sizeof(element) == DIM * sizeof(double),
         "a Kyosu element is DIM contiguous doubles");
+#endif
 
 #if COMPARE_WIDE
 using wide = eve::wide<element>;
@@ -57,10 +71,12 @@ static double now_ns() {
             std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+#if COMPARE_KYOSU
 __attribute__((noinline)) static void kyosu_single(element* out,
         const element* x, const element* y, size_t count) {
     for (size_t i = 0; i < count; i++) out[i] = x[i] * y[i];
 }
+#endif
 
 #if COMPARE_WIDE
 __attribute__((noinline)) static void kyosu_wide(wide* out, const wide* x,
@@ -104,9 +120,11 @@ int main(int argc, char** argv) {
     for (double& value : x) value = uniform(generator);
     for (double& value : y) value = uniform(generator);
 
+#if COMPARE_KYOSU
     std::vector<element> kx(pairs), ky(pairs), kz(pairs);
     std::memcpy((void*)kx.data(), x.data(), pairs * DIM * sizeof(double));
     std::memcpy((void*)ky.data(), y.data(), pairs * DIM * sizeof(double));
+#endif
 #if COMPARE_WIDE
     size_t groups = pairs / LANES;
     std::vector<wide> wx(groups), wy(groups), wz(groups);
@@ -129,9 +147,11 @@ int main(int argc, char** argv) {
         size_t task = (turn + rotation) % 4;
 
         if (task == 0) {
+#if COMPARE_KYOSU
             times[0] = observe([&] {
                 kyosu_single(kz.data(), kx.data(), ky.data(), pairs);
             }, pairs, min_ns);
+#endif
         } else if (task == 1) {
 #if COMPARE_WIDE
             times[1] = observe([&] {
@@ -161,10 +181,13 @@ int main(int argc, char** argv) {
 
     if (argc > 4) {
         size_t dumped = std::min(pairs, DUMPED), doubles = dumped * DIM;
-        std::vector<double> widened(doubles, 0.0);
+        std::vector<double> plain(doubles, 0.0), widened(doubles, 0.0);
         std::FILE* file = std::fopen(argv[4], "wb");
 
         if (file == nullptr) return 1;
+#if COMPARE_KYOSU
+        std::memcpy(plain.data(), (void*)kz.data(), doubles * sizeof(double));
+#endif
 #if COMPARE_WIDE
         for (size_t i = 0; i < dumped; i++) {
             element value = wz[i / LANES].get(i % LANES);
@@ -174,7 +197,7 @@ int main(int argc, char** argv) {
 #endif
         std::fwrite(x.data(), sizeof(double), doubles, file);
         std::fwrite(y.data(), sizeof(double), doubles, file);
-        std::fwrite((void*)kz.data(), sizeof(double), doubles, file);
+        std::fwrite(plain.data(), sizeof(double), doubles, file);
         std::fwrite(widened.data(), sizeof(double), doubles, file);
         std::fwrite(single.data(), sizeof(double), doubles, file);
         std::fwrite(batch.data(), sizeof(double), doubles, file);

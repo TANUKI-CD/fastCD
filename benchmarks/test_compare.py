@@ -42,7 +42,8 @@ def run(dimension, times, built=True, wide=True):
     stats = driver.real_benchmark
     return {
         "dimension": dimension, "pairs": 32, "lanes": 4, "fastcd_kernels": "avx512",
-        "build": {"runner": {"wide": wide} if built else None},
+        "build": {"runner": {"kyosu": built, "wide": built and wide},
+                  "kyosu_failed": not built, "wide_failed": built and not wide},
         "observations": observations,
         "summary": {name: stats.summarize(values) for name, values in observations.items()},
         "ratios": {f"{slow}/{fast}": stats.paired_ratio(observations[slow], observations[fast])
@@ -52,11 +53,30 @@ def run(dimension, times, built=True, wide=True):
     }
 
 
+def test_runner_forms_follow_the_bounds_of_the_run(monkeypatch):
+    args = argparse.Namespace(kyosu_max=512, wide_max=256)
+    tried = []
+
+    def compile_runner(args, n, kyosu, wide):
+        tried.append((n, kyosu, wide))
+        return {"built": not wide, "kyosu": kyosu, "wide": wide}
+
+    monkeypatch.setattr(driver, "compile_runner", compile_runner)
+    small, middle, large = (driver.build(args, n) for n in (64, 512, 1024))
+    assert tried == [(64, True, True), (64, True, False), (512, True, False),
+                     (1024, False, False)]
+    assert small["wide_failed"] and not small["kyosu_failed"]
+    assert not middle["wide_failed"] and not middle["kyosu_failed"]
+    assert not large["wide_failed"] and not large["kyosu_failed"]
+    assert not large["runner"]["kyosu"]
+
+
 def test_report_leaves_blank_the_tasks_that_did_not_run(tmp_path):
     full = {"kyosu_single": 8.0, "kyosu_wide": 4.0, "fastcd_single": 2.0, "fastcd_batch": 1.0,
             "hypercomplex": 900.0, "pyfastcd_single": 90.0, "pyfastcd_batch": 45.0}
     narrow = {name: value for name, value in full.items() if name != "kyosu_wide"}
-    python_only = {name: full[name] for name in ("pyfastcd_single", "pyfastcd_batch")}
+    python_only = {name: full[name] for name in ("fastcd_single", "fastcd_batch",
+                                                 "pyfastcd_single", "pyfastcd_batch")}
     document = {
         "cpu": "test processor", "machine": "x86_64", "git": None,
         "configuration": {"cpu": 3, "cxx_flags": "-O3", "doubles": 16384, "blocks": 4,
@@ -71,9 +91,9 @@ def test_report_leaves_blank_the_tasks_that_did_not_run(tmp_path):
     text = path.read_text()
     assert "| 8 | 8.00 [8.00, 8.00] | 2.00 [2.00, 2.00] | 4.00 [4.00, 4.00] |" in text
     assert "| 16 |  | 1.00 [1.00, 1.00] |  |" in text
-    assert "| 32 |  |  |  |" in text
+    assert "| 32 |  | 2.00 [2.00, 2.00] |  |" in text
     prose = " ".join(text.split())
     assert "At dimension 16 the compiler did not build the runner with `eve::wide`" in prose
-    assert "At dimension 32 the compiler built no runner" in prose
+    assert "At dimension 32 the compiler built no runner with Kyosu" in prose
     assert "| 8 | 0.50 / 1.25 |" in text
     assert all(len(line) <= 80 for line in text.splitlines() if not line.startswith("|"))
