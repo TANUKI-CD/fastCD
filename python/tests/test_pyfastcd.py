@@ -9,6 +9,7 @@ import importlib.metadata
 import inspect
 import math
 import pickle
+import platform
 import re
 import struct
 import sys
@@ -1587,7 +1588,11 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                 self.assertIn(batch_name, CONCRETE_ALGORITHM_NAMES)
                 if dimension == 4:
                     self.assertEqual(name, "direct")
-                    self.assertEqual(batch_name, "quasilinear" if paired else "direct")
+                    # The batch table of AArch64 has direct at dimension 4
+                    arm = platform.machine().lower() in ("aarch64", "arm64")
+                    self.assertEqual(
+                        batch_name, "quasilinear" if paired and not arm else "direct"
+                    )
                 elif dimension >= 64:
                     self.assertEqual(name, "quasilinear")
                     self.assertEqual(batch_name, "quasilinear")

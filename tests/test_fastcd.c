@@ -658,19 +658,28 @@ static void test_algorithm_selection(void) {
                 dimension);
         {
             /* These tables restate the rules of "Algorithm selection" in
-             * docs/c-api.md for N = 1 through 16. Builds without SIMD
-             * kernels use the single-product rule for batches, and such a
-             * build is recognized by its batch choice at N = 16. */
+             * docs/c-api.md for N = 1 through 16. The batch rule has one
+             * form for AArch64 and one for x86. Builds without SIMD kernels
+             * use the single-product rule for batches, and such a build is
+             * recognized by its batch choice at N = 16. */
             static const FastCDAlgorithm documented_single[] = {
-                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_QUASILINEAR,
+                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_DIRECT,
                 FASTCD_ALGORITHM_DIRECT, FASTCD_ALGORITHM_DIRECT,
                 FASTCD_ALGORITHM_DIRECT
             };
+#if defined(__aarch64__)
+            static const FastCDAlgorithm documented_batch[] = {
+                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_DIRECT,
+                FASTCD_ALGORITHM_DIRECT, FASTCD_ALGORITHM_DIRECT,
+                FASTCD_ALGORITHM_CARIOW_CARIOWA
+            };
+#else
             static const FastCDAlgorithm documented_batch[] = {
                 FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_QUASILINEAR,
                 FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_DIRECT,
                 FASTCD_ALGORITHM_CARIOW_CARIOWA
             };
+#endif
             FastCDAlgorithm probe = FASTCD_ALGORITHM_AUTO;
             bool paired = fastcd_default_batch_algorithm(16, &probe)
                 == FASTCD_SUCCESS && probe == FASTCD_ALGORITHM_CARIOW_CARIOWA;

@@ -136,14 +136,16 @@ if [ "$accuracy" != none ]; then
     configure_and_build "$build/shared-scalar" -DBUILD_SHARED_LIBS=ON \
         -DBUILD_TESTING=OFF -DFASTCD_BUILD_BENCHMARK=OFF \
         -DFASTCD_TUNING_DEFINITIONS=FASTCD_DISABLE_SIMD=1
-    echo "== accuracy ($accuracy) into $results/accuracy.json" >&2
+    # The cases and the stored operands are large, and git ignores raw/
+    mkdir -p "$results/raw"
+    echo "== accuracy ($accuracy) into $results/raw/accuracy.json" >&2
     accuracy_options=(--profile "$accuracy")
     if [ -n "$cpu" ]; then accuracy_options+=(--cpu "$cpu"); fi
     "$python" "$root/benchmarks/stability.py" \
         --baseline "$(shared_library "$build/shared-scalar")" \
         --modified "$(shared_library "$build/shared")" \
         --scalar-modified "$(shared_library "$build/shared-scalar")" \
-        --baseline-source "$root" --output "$results/accuracy.json" \
+        --baseline-source "$root" --output "$results/raw/accuracy.json" \
         "${accuracy_options[@]}" > "$results/accuracy.log" 2>&1 \
         || { tail -30 "$results/accuracy.log" >&2; exit 1; }
 fi
