@@ -44,7 +44,9 @@ htmlcov/
 # Benchmark corpora
 /benchmark-corpora/
 
-# Raw stability results, corpora, and logs stay on the measuring machine
-benchmark-results/stability-*/raw/
+# Raw results, corpora, and logs stay on the measuring machine
+benchmark-results/**/raw/
+benchmark-results/**/simd-*/accuracy.json
+benchmark-results/**/simd-*/accuracy-corpus.npz
 
 .work*
