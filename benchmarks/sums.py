@@ -45,6 +45,22 @@ RATIOS = (
     ("dgemm", "planes"),
     ("planes_direct", "planes_quasilinear"),
 )
+# The names of the tasks and of the ratios as the report prints them
+TASK_NAMES = {
+    "products": "Products",
+    "records": "Fused, elements",
+    "planes_direct": "Fused, planes, direct",
+    "planes_quasilinear": "Fused, planes, quasilinear",
+    "dgemm": "Matrix product",
+}
+RATIO_NAMES = {
+    ("products", "records"): "Products / fused, elements",
+    ("products", "planes"): "Products / fused, planes",
+    ("dgemm", "records"): "Matrix product / fused, elements",
+    ("dgemm", "planes"): "Matrix product / fused, planes",
+    ("planes_direct", "planes_quasilinear"): "Direct / quasilinear, planes",
+}
+layout = real_benchmark.report
 
 
 def corpus(path: Path, n: int, trials: int, seed: int) -> dict[str, Any]:
@@ -117,110 +133,134 @@ def _time(stats: dict[str, Any], task: str) -> str:
     return f"{stats[task]['mean']:.2f}" if task in stats else ""
 
 
-def _ratio(ratios: dict[str, Any], name: str) -> str:
-    if name not in ratios:
-        return ""
-    lo, hi = ratios[name]["ci95"]
-    return f"{ratios[name]['geometric_mean']:.2f} ({lo:.2f}-{hi:.2f})"
-
-
 def report(path: Path, document: dict[str, Any]) -> None:
+    """Write the report of a run of the sums protocol."""
     configuration = document["configuration"]
+    metadata = document.get("metadata") or {}
     blas = document["blas"]
-    exact = sum(run["exact_samples"] for run in document["runs"])
-    samples = sum(run["samples"] for run in document["runs"])
-    lines = [
-        "# Fused-sum benchmark",
+    runs = document["runs"]
+    exact = sum(run["exact_samples"] for run in runs)
+    samples = sum(run["samples"] for run in runs)
+    tasks = [task for task in TASKS if blas or task != "dgemm"]
+    ratios = [pair for pair in RATIOS if blas or "dgemm" not in pair]
+    lines = ["# Speed of the fused sums of products", "", *layout.paragraph(
+        "A fused sum computes `x_0 y_0 + ... + x_(count-1) y_(count-1)` in one call, without",
+        "storing the products one by one. This report times the fused sums against",
+        ("the two other ways to get the same result, a batch of products followed by a sum and"
+         " a matrix product of the coordinates," if blas else
+         "a batch of products followed by a sum, which gives the same result,"),
+        "to show what the fused sums gain on the machine specified in this report at each",
+        "dimension and sample size. `docs/benchmark.md` describes the method in full and",
+        "interprets the archived run."),
+        "## The run", "", *layout.facts([
+            ("Processor", layout.processor(document["cpu"], None, configuration["cpu"])),
+            ("Kernel of the fused sums", metadata.get("sum_kernel")),
+            ("Multiplication kernels", layout.kernels(metadata)),
+            ("Matrix product", f"`{configuration['blas_symbol']}` of {blas['name']}" if blas
+                               else "not timed"),
+            ("Source", layout.source(document.get("git"))),
+            ("Corpus", f"{layout.count(configuration['trials'], 'elements')} per cell, seed "
+                       f"{configuration['seed']}"),
+            ("Blocks", f"{configuration['blocks']} per cell"),
+        ]),
+        "## What is compared", "", *layout.paragraph(
+            "A *sample* is a run of `count` real-coefficient elements `x_p` and as many `y_p`,",
+            "and every task computes the sum of the products `x_p y_p` of each sample of the",
+            "corpus:"),
+        *layout.item("Products", "one batch call for the products of the sample, then a sum "
+                                 "over them."),
+        *layout.item("Fused, elements", "`fastcd_mul_sum_f64`, which reads the elements as "
+                                        "they are stored, the `N` coordinates of an element "
+                                        "together, and runs the algorithm that the library "
+                                        "selects."),
+        *layout.item("Fused, planes", "`fastcd_mul_sum_planes_with_algorithm_f64`, which reads "
+                                      "*planes*, arrays that hold one coordinate of every "
+                                      "element of the sample together, timed once with the "
+                                      "direct and once with the quasilinear algorithm."),
+        *(layout.item("Matrix product", "the matrix of the sums of `x_p[i] y_p[j]` over the "
+                                        "sample, computed by one `dgemm` call, and then its "
+                                        "contraction with the basis signs.") if blas else []),
         "",
-        f"Measured {configuration['trials']:,} elements per cell in samples of "
-        f"the stated count, {configuration['blocks']} blocks at separate stack "
-        f"offsets, on {document['cpu']}.",
-        "",
-        "Times are means in ns per element. `products` is one batch of products "
-        "followed by a sum; `records` and `planes` are fused sums with the "
-        "automatic algorithm; `dgemm` is one matrix product and the contraction "
-        "with the basis signs"
-        + (f", with {blas['name']}." if blas else "; no BLAS library was given."),
-        "",
-        "| N | Count | Products | Records | Planes, direct | Planes, quasilinear "
-        "| dgemm |",
-        "|---:|---:|---:|---:|---:|---:|---:|",
-    ]
-    for run in document["runs"]:
+        "## Reading the tables", "", *layout.paragraph(
+            "A cell is one dimension and one sample size, and a block takes one observation of",
+            "every task at its own stack offset. A time is the mean over the blocks in ns per",
+            "element, the time of a sample divided by its count, so that cells with different",
+            "sample sizes compare directly."),
+        *layout.paragraph(
+            "Each ratio divides the time of its first task by the time of its second within",
+            "each block and gives the geometric mean with its 95% Student-t interval, so a value",
+            "above 1 means that the second task was the faster. Where a ratio names the fused",
+            "sum of planes without an algorithm, it is the one that the library selects at that",
+            "dimension."),
+        "## Times", "", "Times are in ns per element.", "",
+        "| N | Count | " + " | ".join(TASK_NAMES[task] for task in tasks) + " |",
+        "|---:|---:|" + "---:|" * len(tasks)]
+    for run in runs:
         stats = run["summary"]["ns_per_element"]
-        lines.append(
-            f"| {run['dimension']} | {run['count']} | "
-            + " | ".join(_time(stats, t) for t in TASKS)
-            + " |"
-        )
-    lines += [
-        "",
-        "Ratios are paired geometric means with 95% Student-t intervals. Each "
-        "divides the time of the first task by that of the second, so values "
-        "above 1 favor the second. In the last column, values above 1 favor "
-        "quasilinear.",
-        "",
-        "| N | Count | Products/records | Products/planes | dgemm/records "
-        "| dgemm/planes | Direct/quasilinear (planes) |",
-        "|---:|---:|---|---|---|---|---|",
-    ]
-    for run in document["runs"]:
-        ratios = run["summary"]["ratios"]
-        lines.append(
-            f"| {run['dimension']} | {run['count']} | "
-            + " | ".join(_ratio(ratios, f"{a}/{b}") for a, b in RATIOS)
-            + " |"
-        )
-    lines += [
-        "",
-        f"A long double contraction of the cross moments verified {exact} of "
-        f"{samples} {'sample' if samples == 1 else 'samples'}. Every sample "
-        "was checked for agreement between the tasks, outside timing. The two "
-        "fused layouts returned identical bits wherever they ran the same algorithm.",
-        "",
-        "Raw observations, corpus hashes, the runner, build and source hashes "
-        "and the BLAS library are recorded in the adjacent JSON.",
-        "",
-    ]
+        lines.append(f"| {run['dimension']} | {run['count']} | "
+                     + " | ".join(_time(stats, task) for task in tasks) + " |")
+    lines += ["", "## Ratios", "",
+              "| N | Count | " + " | ".join(RATIO_NAMES[pair] for pair in ratios) + " |",
+              "|---:|---:|" + ":---|" * len(ratios)]
+    for run in runs:
+        values = run["summary"]["ratios"]
+        lines.append(f"| {run['dimension']} | {run['count']} | " + " | ".join(
+            layout.ratio(values[f"{a}/{b}"], 2) if f"{a}/{b}" in values else ""
+            for a, b in ratios) + " |")
+    lines += ["", "## Verification", "", *layout.paragraph(
+        (f"Outside the timers, the runner evaluated {exact:,} of the"
+         f" {layout.count(samples, 'samples')} in `long double` and compared every task with"
+         " them, and on every sample it checked that the tasks agree with one another."
+         if exact else
+         "The runner evaluated no sample in `long double`. Outside the timers, it checked on"
+         f" each of the {layout.count(samples, 'samples')} that the tasks agree with one"
+         " another."),
+        "The two layouts of the fused sums returned identical bits wherever they ran the same",
+        "algorithm.")]
+    lines += layout.recorded(
+        "every observation", "the settings of the run",
+        *(["the name and the path of the BLAS library"] if blas else []),
+        "the hashes of the corpora, the runner, and every source file", "the build record")
     path.write_text("\n".join(lines))
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runner", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--build-metadata", type=Path)
-    parser.add_argument("--corpora", type=Path, default=Path("benchmark-corpora/sums"))
-    parser.add_argument("--dimensions", default="2,4,8,16,32,64,128,256,512,1024")
+    parser.add_argument("--runner", type=Path, required=True, help="the fastcd_sums_benchmark executable")
+    parser.add_argument("--output", type=Path, required=True, help="JSON file to write; the Markdown report is written beside it")
+    parser.add_argument("--build-metadata", type=Path, help="build record of the runner (default: the one beside the runner)")
+    parser.add_argument("--corpora", type=Path, default=Path("benchmark-corpora/sums"),
+                        help="directory for the operand corpora")
+    parser.add_argument("--dimensions", default="2,4,8,16,32,64,128,256,512,1024", help="comma-separated powers of two")
     parser.add_argument(
         "--counts", default="1024", help="comma-separated elements per sample"
     )
     parser.add_argument(
         "--trials", type=int, default=8192, help="elements per cell, in whole samples"
     )
-    parser.add_argument("--blocks", type=int, default=60)
-    parser.add_argument("--warmup", type=int, default=2)
-    parser.add_argument("--min-time-ms", type=float, default=20)
-    parser.add_argument("--seed", type=int, default=20260906)
-    parser.add_argument("--cpu", type=int)
-    parser.add_argument("--verify-samples", type=int, default=1)
+    parser.add_argument("--blocks", type=int, default=60, help="timing blocks per cell")
+    parser.add_argument("--warmup", type=int, default=2, help="untimed corpus passes before each observation")
+    parser.add_argument("--min-time-ms", type=float, default=20, help="minimum duration of one observation, in ms")
+    parser.add_argument("--seed", type=int, default=20260906, help="seed of the corpora")
+    parser.add_argument("--cpu", type=int, help="logical CPU to pin to (Linux; default: the first allowed CPU of the highest maximum frequency)")
+    parser.add_argument("--verify-samples", type=int, default=1, help="samples per cell checked against a long double evaluation")
     parser.add_argument(
         "--max-direct-dimension",
         type=int,
         default=64,
-        help="largest dimension at which the quadratic direct sum is timed",
+        help="largest dimension at which the direct fused sum is timed",
     )
     parser.add_argument(
         "--blas", type=Path, help="shared BLAS library providing cblas_dgemm"
     )
-    parser.add_argument("--blas-symbol", default="cblas_dgemm")
+    parser.add_argument("--blas-symbol", default="cblas_dgemm", help="name of the dgemm function in the BLAS library")
     parser.add_argument(
         "--blas-ilp64", action="store_true", help="the library takes 64-bit integers"
     )
     parser.add_argument(
         "--blas-name", help="name of the BLAS library for the report (default: file)"
     )
-    parser.add_argument("--subprocess-timeout", type=float, default=3600)
+    parser.add_argument("--subprocess-timeout", type=float, default=3600, help="seconds allowed for one run of the runner")
     args = parser.parse_args(argv)
     if args.output.suffix.lower() == ".md":
         parser.error("output and Markdown report paths must differ")
@@ -272,8 +312,8 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_arguments(argv)
-    if args.cpu is None and hasattr(os, "sched_getaffinity"):
-        args.cpu = min(os.sched_getaffinity(0))
+    if args.cpu is None:
+        args.cpu = real_benchmark.default_cpu()
     if args.cpu is not None:
         if not hasattr(os, "sched_setaffinity"):
             raise ValueError("CPU affinity is unavailable on this platform")
@@ -304,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(__file__).resolve().parents[1]
     document: dict[str, Any] = {
         "schema": "fastcd-sums-report-1",
-        "cpu": real_benchmark.cpu_name(),
+        "cpu": real_benchmark.cpu_name(args.cpu),
         "platform": platform.platform(),
         "numpy": np.__version__,
         "configuration": {

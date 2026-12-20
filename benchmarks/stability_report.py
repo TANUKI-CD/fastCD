@@ -19,21 +19,41 @@ import math
 from pathlib import Path
 from typing import Any
 
+import report as layout
 import stability_archive as archive
 
 ALGORITHMS = ("original_quasilinear", "modified_quasilinear", "direct")
-FOOTER = (
-    "The archived CSV summary also gives, for every family, the count, the "
-    "median, mean, p95, p99 and maximum of eta, the relative and scalar errors, the "
-    "paired improvement fractions and descriptive Wilson 95% intervals. Groups with "
-    "fewer than 100 samples have an empirical p99 close to their maximum and large "
-    "sampling uncertainty."
-)
+# The names of the input families as the tables print them
+FAMILY_NAMES = {
+    "gaussian": "Gaussian",
+    "uniform": "uniform",
+    "rademacher": "Rademacher",
+    "sparse_basis": "sparse, one nonzero",
+    "sparse_four": "sparse, four nonzero",
+    "sparse_eighth": "sparse, N/8 nonzero",
+    "correlated_plus": "y = x + 2^-40 noise",
+    "correlated_minus": "y = -x + 2^-40 noise",
+    "repeated": "y = x",
+    "scalar_cancellation": "scalar cancellation",
+    "dyadic_cancellation": "dyadic cancellation",
+    "long_sum_cancellation": "long-sum cancellation",
+    "alternating_magnitude": "alternating magnitudes",
+    "scalar_only": "scalar only",
+    "imaginary_only": "imaginary only",
+    "repeated_blocks": "repeated blocks",
+    "recursive_blocks": "recursively signed blocks",
+    "zero_divisor": "zero divisor",
+    "near_zero_divisor_20": "zero divisor, perturbed by 2^-20",
+    "near_zero_divisor_40": "zero divisor, perturbed by 2^-40",
+    "near_zero_divisor_52": "zero divisor, perturbed by 2^-52",
+    "isotropic": "isotropic",
+    "near_isotropic": "isotropic, perturbed by 2^-40",
+}
 
 
 def fmt(value: Any) -> str:
-    # The em dash matches the archived tables, which --full re-renders exactly
-    return "—" if value is None else f"{value:.3g}"
+    """Render a statistic, or say that it is undefined for the group."""
+    return "undefined" if value is None else f"{value:.3g}"
 
 
 def median(values: list[float]) -> float:
@@ -56,22 +76,24 @@ def render(document: dict[str, Any]) -> str:
 
     if not document.get("completed"):
         raise ValueError("accuracy study did not finish; refusing a partial table")
-    lines = [
-        f"{len(document['samples']):,} paired cases from the {document['profile']} profile. "
-        "S is quasilinear multiplication with sequential accumulation, B is quasilinear "
-        "multiplication with balanced accumulation, and D is direct multiplication; all "
-        "three use the same stored operands. Dense rows pool the Gaussian and uniform "
-        "families. The scalar error is the absolute error of coordinate 0, and "
-        "\"B better / tied\" compares the stored `E_abs` of B with that of S. "
-        "Empirical p99 values and maxima describe this corpus only.", "",
-    ]
+    lines = layout.paragraph(
+        f"The tables summarize {layout.count(len(document['samples']), 'cases')} of the",
+        f"{document['profile']} profile, each an operand pair that was multiplied in three",
+        "ways: S is the quasilinear product with sequential accumulation, B is the quasilinear",
+        "product with balanced accumulation, and D is direct multiplication. docs/stability.md",
+        "defines the error measure `eta`, the scalar error, and the families of inputs.")
     for domain in ("real", "complex"):
         dense = [r for r in document["samples"] if r["domain"] == domain and r["family"] in ("gaussian", "uniform")]
         if not dense:
             continue
-        lines.extend([f"**{domain.capitalize()} dense inputs**", "",
-                      "| N | pairs | median eta S / B / D | p99 eta S / B / D | max eta S / B / D | median scalar error S / B / D | B better / tied |",
-                      "|---:|---:|:---|:---|:---|:---|:---|"])
+        title = f"{domain.capitalize()} coefficients"
+        lines += [*layout.paragraph(
+            f"**{title}, dense inputs.** The three computations on the pooled Gaussian and",
+            "uniform families, where \"B better / tied\" gives the share of cases in which B",
+            "has a smaller `E_abs` than S and the share in which the two are equal."),
+            "| N | Cases | Median eta, S / B / D | 99th percentile of eta, S / B / D "
+            "| Largest eta, S / B / D | Median scalar error, S / B / D | B better / tied |",
+            "|---:|---:|:---|:---|:---|:---|:---|"]
         for n in sorted({r["dimension"] for r in dense}):
             rows = [r for r in dense if r["dimension"] == n]
             values = []
@@ -79,9 +101,12 @@ def render(document: dict[str, Any]) -> str:
                                    ("normalized", max), ("scalar", np.median)):
                 values.append(" / ".join(fmt(operation([r["algorithms"][a][key] for r in rows])) for a in ALGORITHMS))
             lines.append(f"| {n} | {len(rows)} | " + " | ".join(values) + f" | {share(rows, 'improved')} / {share(rows, 'tied')} |")
-        lines.extend(["", f"**{domain.capitalize()} growth with dimension**, B on dense inputs", "",
-                      "| N | median eta | eta / (sqrt(N) log2 N) | eta / N | median relative error | max relative error |",
-                      "|---:|---:|---:|---:|---:|---:|"])
+        lines += ["", *layout.paragraph(
+            f"**{title}, growth with the dimension.** The median `eta` of B on dense inputs,",
+            "divided by two reference rates of growth, and the relative error of B."),
+            "| N | Median eta | eta / (sqrt(N) log2 N) | eta / N | Median relative error "
+            "| Largest relative error |",
+            "|---:|---:|---:|---:|---:|---:|"]
         for n in sorted({r["dimension"] for r in dense}):
             rows = [r for r in dense if r["dimension"] == n]
             eta = med(rows, "modified_quasilinear", "normalized")
@@ -91,19 +116,26 @@ def render(document: dict[str, Any]) -> str:
         lines.append("")
         size = min(512, max(r["dimension"] for r in dense))
         selected = [r for r in document["samples"] if r["domain"] == domain and r["dimension"] == size]
-        lines.extend([f"**{domain.capitalize()} families at N={size}**", "",
-                      "| family | pairs | median eta S / B / D | max relative error B | B better / tied |",
-                      "|:---|---:|:---|---:|:---|"])
+        lines += [f"**{title}, every family at dimension {size}.**", "",
+                  "| Family | Cases | Median eta, S / B / D | Largest relative error of B "
+                  "| B better / tied |",
+                  "|:---|---:|:---|---:|:---|"]
         for family in dict.fromkeys(r["family"] for r in selected):
             rows = [r for r in selected if r["family"] == family]
             relative = [r["algorithms"]["modified_quasilinear"]["relative"] for r in rows
                         if r["algorithms"]["modified_quasilinear"]["relative"] is not None]
             values = " / ".join(fmt(med(rows, a, "normalized")) for a in ALGORITHMS)
-            lines.append(f"| {family} | {len(rows)} | {values} | {fmt(max(relative) if relative else None)} | "
+            lines.append(f"| {FAMILY_NAMES.get(family, family)} | {len(rows)} | {values} | "
+                         f"{fmt(max(relative) if relative else None)} | "
                          f"{share(rows, 'improved')} / {share(rows, 'tied')} |")
         lines.append("")
-    lines.append(FOOTER)
-    return "\n".join(lines) + "\n"
+    lines += layout.paragraph(
+        "`accuracy-summary.csv` in the study directory gives, for every family at every",
+        "dimension, the count, the median, the mean, the 95th and 99th percentiles, and the",
+        "largest value of `eta`, the relative and scalar errors, and the shares of improved and",
+        "tied cases with Wilson 95% intervals. In a group of fewer than 100 cases the 99th",
+        "percentile is close to the largest value and is uncertain.")
+    return "\n".join(lines[:-1]) + "\n"
 
 
 def summary_csv(document: dict[str, Any]) -> str:

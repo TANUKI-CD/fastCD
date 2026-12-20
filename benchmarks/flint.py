@@ -41,6 +41,8 @@ DEFAULT_FIELDS = ",".join(
     f for f in domains.DEFAULT_FIELDS.split(",") if not f.startswith("0:")
 )
 
+layout = common.report
+
 
 def parse_fields(text: str) -> list[tuple[int, int]]:
     """Reject invalid fields before producing a corpus or starting a run."""
@@ -65,22 +67,23 @@ def parse_fields(text: str) -> list[tuple[int, int]]:
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runner", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--build-metadata", type=Path)
-    parser.add_argument("--corpora", type=Path, default=Path("benchmark-corpora/flint"))
-    parser.add_argument("--fields", default=DEFAULT_FIELDS)
-    parser.add_argument("--dimensions", default="2,4,8,16,32,64,128,256,512,1024")
+    parser.add_argument("--runner", type=Path, required=True, help="the fastcd_flint_benchmark executable")
+    parser.add_argument("--output", type=Path, required=True, help="JSON file to write; the Markdown report is written beside it")
+    parser.add_argument("--build-metadata", type=Path, help="build record of the runner (default: the one beside the runner)")
+    parser.add_argument("--corpora", type=Path, default=Path("benchmark-corpora/flint"),
+                        help="directory for the operand corpora")
+    parser.add_argument("--fields", default=DEFAULT_FIELDS, help="comma-separated char:deg pairs, where C is 0:2")
+    parser.add_argument("--dimensions", default="2,4,8,16,32,64,128,256,512,1024", help="comma-separated powers of two")
     parser.add_argument(
-        "--workloads", default="scalar,cd", help="comma-separated subset of scalar,cd"
+        "--workloads", default="scalar,cd", help="comma-separated subset of scalar,cd (default: both)"
     )
-    parser.add_argument("--trials", type=int, default=10000)
-    parser.add_argument("--blocks", type=int, default=24)
-    parser.add_argument("--warmup", type=int, default=2)
-    parser.add_argument("--min-time-ms", type=float, default=20)
-    parser.add_argument("--seed", type=int, default=20261104)
-    parser.add_argument("--cpu", type=int)
-    parser.add_argument("--subprocess-timeout", type=float, default=3600)
+    parser.add_argument("--trials", type=int, default=10000, help="operand pairs per cell")
+    parser.add_argument("--blocks", type=int, default=24, help="timing blocks per cell")
+    parser.add_argument("--warmup", type=int, default=2, help="untimed corpus passes before each observation")
+    parser.add_argument("--min-time-ms", type=float, default=20, help="minimum duration of one observation, in ms")
+    parser.add_argument("--seed", type=int, default=20261104, help="seed of the corpora")
+    parser.add_argument("--cpu", type=int, help="logical CPU to pin to (Linux; default: the first allowed CPU of the highest maximum frequency)")
+    parser.add_argument("--subprocess-timeout", type=float, default=3600, help="seconds allowed for one run of the runner")
     args = parser.parse_args(argv)
     if args.output.suffix.lower() == ".md":
         parser.error("output and Markdown report paths must differ")
@@ -96,7 +99,8 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         or args.subprocess_timeout <= 0
     ):
         parser.error(
-            "positive trials/timeout, an even positive block count and nonnegative timing options are required"
+            "use positive trials and a positive timeout, an even positive block count, and "
+            "nonnegative warmup and minimum time"
         )
     try:
         args.field_pairs = parse_fields(args.fields)
@@ -162,7 +166,8 @@ def preflight(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("--runner must name fastcd_flint_benchmark")
     if metadata["flint_compile_version"] != metadata["flint_runtime_version"]:
         raise ValueError(
-            "FLINT compile/runtime versions differ; rebuild with a consistent installation"
+            "the runner was compiled with one FLINT version and loads another; rebuild it "
+            "against the installed FLINT"
         )
     identity = common.provenance(args)
     record = dict(
@@ -230,77 +235,88 @@ def summarize(run: dict[str, Any], blocks: int) -> dict[str, Any]:
 
 
 def report(path: Path, document: dict[str, Any]) -> None:
+    """Write the report of a run of the FLINT protocol."""
     metadata = document["metadata"]
-    lines = [
-        "# Finite-field comparison with FLINT",
-        "",
-        "FLINT (Fast Library for Number Theory) is an independent C library. "
-        "This experiment compares its nmod_mul (prime fields) and fq_nmod_mul "
-        "(polynomial-basis extensions) with fastCD's public arithmetic.",
-        "",
-        f"FLINT {metadata['flint_runtime_version']}; one arithmetic thread; "
-        f"{document['configuration']['trials']:,} pairs per cell; "
-        f"{document['configuration']['blocks']} paired blocks "
-        "at separate stack offsets; "
-        f"{document['configuration']['warmup']} warmup passes; "
-        f"{document['configuration']['min_time_ms']:g} ms calibration target; {document['cpu']}.",
-        "",
-        "Times are means in ns/product. FLINT/fastCD is the geometric mean "
-        "of paired block ratios with a 95% Student-t interval. Values above "
-        "1 favor fastCD. Scalar and complete CD products are separate workloads.",
-        "",
-    ]
-    for kind, title in (
-        ("scalar", "Scalar field multiplication"),
-        ("cd", "Complete CD multiplication"),
-    ):
-        runs = [r for r in document["runs"] if r["kind"] == kind]
-        if not runs:
+    configuration = document["configuration"]
+    runs = document["runs"]
+    fields = list(dict.fromkeys(layout.field(run["char"], run["deg"]) for run in runs))
+    dimensions = sorted({run["dimension"] for run in runs if run["kind"] == "cd"})
+    lines = ["# Finite-field arithmetic against FLINT", "", *layout.paragraph(
+        "FLINT (Fast Library for Number Theory) is an independent C library for exact",
+        "arithmetic, and it is the kind of mature library on which fastCD could have built",
+        "its products over finite fields. fastCD instead has a finite-field kernel of its",
+        "own, and this report gives the measurement behind that choice, timing the same work",
+        "with fastCD's kernel and with FLINT's field arithmetic. It describes these two",
+        "implementations on the machine specified in this report and is not a comparison of",
+        "the libraries in general. `docs/benchmark.md` describes the method in full and",
+        "interprets the archived run."),
+        "## The run", "", *layout.facts([
+            ("Processor", layout.processor(document["cpu"], None, configuration["cpu"])),
+            ("FLINT", f"{metadata['flint_runtime_version']}, one thread"),
+            ("Source", layout.source(document.get("git"))),
+            ("Fields", ", ".join(fields)),
+            ("Dimensions", ", ".join(map(str, dimensions)) if dimensions else None),
+            ("Corpus", f"{layout.count(configuration['trials'], 'operand pairs')} per cell, seed "
+                       f"{configuration['seed']}"),
+            ("Blocks", f"{configuration['blocks']} per cell"),
+        ]),
+        "## The two workloads", "", *layout.paragraph(
+            "The *field* workload multiplies two field elements, and a cell of it is one",
+            "field. fastCD's side is `fastcd_ff_field_mul`, and FLINT's side is `nmod_mul` in",
+            "a prime field and `fq_nmod_mul` in an extension, on the same defining polynomial."),
+        *layout.paragraph(
+            "The *Cayley-Dickson* workload multiplies two elements of dimension `N` over the",
+            "field, and a cell of it is one field at one dimension. fastCD's side is `fastcd_ff_cd_mul`. FLINT has no Cayley-Dickson product, so",
+            "its side is fastCD's own quasilinear schedule with every field operation carried",
+            "out by FLINT, which makes the two sides perform the same field operations and",
+            "differ in the arithmetic underneath and in how the elements are stored."),
+        "## Reading the tables", "", *layout.paragraph(
+            "Both sides multiply the same operands for the same number of passes over the",
+            "corpus, in blocks that time one side and then the other, the first side",
+            "alternating from block to block and each block running at its own stack offset.",
+            "Setup, the conversion of the operands to FLINT's types, and allocation are outside",
+            "the timers, and everything a FLINT call does internally is inside them."),
+        *layout.paragraph(
+            "A time is the mean over the blocks in ns per product, where a product is one field",
+            "multiplication in the first table and one Cayley-Dickson product in the second.",
+            "The last column divides FLINT's time by fastCD's within each block and gives the geometric mean of these",
+            "ratios with its 95% Student-t interval, so a value above 1 means that fastCD was",
+            "the faster.")]
+    for kind, title in (("scalar", "Field multiplication"), ("cd", "Cayley-Dickson products")):
+        selected = [run for run in runs if run["kind"] == kind]
+        if not selected:
             continue
-        lines += [
-            f"## {title}",
-            "",
-            "| Field | N | fastCD | FLINT | FLINT/fastCD (95% CI) |",
-            "|---|---:|---:|---:|---| ",
-        ]
-        for run in runs:
+        # One field multiplication has no dimension
+        size = kind == "cd"
+        lines += [f"## {title}", "",
+                  "| Field | " + ("N | " if size else "") + "fastCD | FLINT | FLINT / fastCD |",
+                  "|:---|" + ("---:|" if size else "") + "---:|---:|:---|"]
+        for run in selected:
             means = run["summary"]["ns_per_product"]
-            ratio = run["summary"]["flint_over_fastcd"]
-            lo, hi = ratio["ci95"]
             lines.append(
-                f"| F({run['char']}^{run['deg']}) | {run['dimension']} | "
-                f"{means['fastcd']['mean']:.2f} | {means['flint']['mean']:.2f} | "
-                f"{ratio['geometric_mean']:.3f} ({lo:.3f}-{hi:.3f}) |"
-            )
+                f"| {layout.field(run['char'], run['deg'])} | "
+                + (f"{run['dimension']} | " if size else "")
+                + f"{means['fastcd']['mean']:.2f} | {means['flint']['mean']:.2f} | "
+                f"{layout.ratio(run['summary']['flint_over_fastcd'])} |")
         lines.append("")
-    lines += [
-        "CD results compare fastCD's public quasilinear dispatcher with the "
-        "same maintained algebraic recurrence using FLINT coefficients. FLINT "
-        "does not provide the CD algorithm. Native degree specialization, "
-        "packed SIMD backends, element layouts and normalization costs are "
-        "part of this implementation comparison; scalar results measure "
-        "coefficient multiplication separately.",
-        "",
-        "Both backends use identical operands and defining polynomials, "
-        "preallocated outputs/scratch and a common calibrated pass count. "
-        "Setup and conversions are excluded; work inside FLINT's arithmetic "
-        "routines is included. Every input pair and every actual final timed "
-        "buffer were checked against an independent polynomial/basis oracle.",
-        "",
-        "The adjacent JSON records exact moduli, corpora, raw observations, "
-        "verification counts, versions, build/source hashes and resolved shared "
-        "library hashes where available. This fixed selection of fields is "
-        "not a guarantee for other fields, representations or machines.",
-        "",
-    ]
+    lines += layout.backends(runs, "fastcd_backend", "each row of Cayley-Dickson products")
+    lines += ["## Verification", "", *layout.paragraph(
+        "The runner computed a reference for every operand pair with schoolbook arithmetic on",
+        "ordinary remainders, which shares no code with fastCD or with FLINT. After every",
+        "observation it compared the output of the last pass with the reference, exactly, and",
+        "both sides passed in every observation.")]
+    lines += layout.recorded(
+        "every observation", "the settings of the run", "the modulus and the backend of every cell",
+        "the versions and the hash of the FLINT library",
+        "the hashes of the corpora, the runner, and every source file", "the build record")
     path.write_text("\n".join(lines))
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_arguments(argv)
     identity = preflight(args)
-    if args.cpu is None and hasattr(os, "sched_getaffinity"):
-        args.cpu = min(os.sched_getaffinity(0))
+    if args.cpu is None:
+        args.cpu = common.default_cpu()
     if args.cpu is not None:
         if not hasattr(os, "sched_setaffinity"):
             raise ValueError("CPU affinity is unavailable on this platform")
@@ -308,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
     document: dict[str, Any] = {
         "schema": "fastcd-flint-report-1",
         "status": "incomplete",
-        "cpu": common.cpu_name(),
+        "cpu": common.cpu_name(args.cpu),
         "platform": platform.platform(),
         "numpy": np.__version__,
         "git": common.git_state(Path(__file__).resolve().parents[1]),

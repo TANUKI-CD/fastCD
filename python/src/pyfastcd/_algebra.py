@@ -648,8 +648,11 @@ class Algebra:
             over R only and through dimension 1024, ``"cariow_cariowa"``.
             ``"auto"`` selects :attr:`default_algorithm` for a single
             product and :attr:`default_batch_algorithm` for a batch of two
-            or more elements. The name is checked even when no
-            multiplication kernel runs, as for scalar factors or empty
+            or more elements. At dimension 8, over R and C, the name
+            ``"octonion_rank44"`` selects a specialized octonion kernel
+            with 44 multiplications in place of the 64 of ``"direct"``,
+            which ``"auto"`` never selects. The name is checked even when
+            no multiplication kernel runs, as for scalar factors or empty
             batches, whose results do not depend on it.
 
         Returns
@@ -684,7 +687,7 @@ class Algebra:
                 return cast(
                     Element,
                     _core._apply_elements(
-                        _MULTIPLY, _domains.algorithm_code(algorithm), 0, x, y
+                        _MULTIPLY, _domains.algorithm_code(algorithm, self), 0, x, y
                     ),
                 )
             return cast(
@@ -800,7 +803,8 @@ class Algebra:
             element, if an operand belongs to another algebra or does not
             end in :attr:`coefficient_shape`, if the plane operands do not
             both have shape ``(dimension, count)`` for one ``count``, or if
-            ``algorithm`` is unknown or ``"cariow_cariowa"``.
+            ``algorithm`` is unknown, ``"cariow_cariowa"``, or
+            ``"octonion_rank44"``.
 
         Notes
         -----

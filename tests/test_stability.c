@@ -316,6 +316,6 @@ int main(void) {
     if (!accumulator_cases()) return EXIT_FAILURE;
     for (size_t d = 0; d < sizeof(dimensions) / sizeof(dimensions[0]); d++)
         if (!run_dimension(dimensions[d])) return EXIT_FAILURE;
-    puts("Balanced-reduction real/complex integration checks passed");
+    puts("Balanced-reduction checks of real and complex products passed");
     return EXIT_SUCCESS;
 }

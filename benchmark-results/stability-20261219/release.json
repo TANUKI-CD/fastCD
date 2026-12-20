@@ -1,0 +1,380 @@
+{
+  "schema": "fastcd-stability-release-1",
+  "completed": true,
+  "command": [
+    "/usr/bin/python3",
+    "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_release.py",
+    "--accuracy",
+    "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/accuracy.json",
+    "--measured",
+    "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0",
+    "--earlier",
+    "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/release-simd/libfastcd.so.1.5.1",
+    "--gaussian",
+    "1000",
+    "--real-max",
+    "2048",
+    "--complex-max",
+    "512",
+    "--output",
+    "/hdd/math/fastCD/benchmark-results/stability-20261219/release.json"
+  ],
+  "measured": {
+    "sha256": "3520812441b0e72c5be44fed03b363b735685ba2924567d15241185092efc0e5",
+    "version": "1.6.0",
+    "kernels": {
+      "name": "avx512",
+      "lanes": 8
+    }
+  },
+  "earlier": {
+    "sha256": "2b3fc3981feb95d9ee28c3853e34c3b04de685abb26e3a1124b903b39efdcc1f",
+    "version": "1.5.1",
+    "kernels": null
+  },
+  "direct_max": 1024,
+  "accuracy_sha256": "27aa35019029da82169fcc33b2c1fd86d58397b36687033a602dad8acc9f3e21",
+  "families": [
+    "alternating_magnitude",
+    "correlated_minus",
+    "correlated_plus",
+    "dyadic_cancellation",
+    "gaussian",
+    "imaginary_only",
+    "isotropic",
+    "long_sum_cancellation",
+    "near_isotropic",
+    "near_zero_divisor_20",
+    "near_zero_divisor_40",
+    "near_zero_divisor_52",
+    "rademacher",
+    "recursive_blocks",
+    "repeated",
+    "repeated_blocks",
+    "scalar_cancellation",
+    "scalar_only",
+    "sparse_basis",
+    "sparse_eighth",
+    "sparse_four",
+    "uniform",
+    "zero_divisor"
+  ],
+  "gaussian": {
+    "pairs_per_dimension": 1000,
+    "seed": 20261217,
+    "real_max": 2048,
+    "complex_max": 512
+  },
+  "counts": {
+    "cariow_cariowa": {
+      "cases": 14816,
+      "comparisons": 29632,
+      "mismatches": 0
+    },
+    "direct": {
+      "cases": 32416,
+      "comparisons": 64832,
+      "mismatches": 0
+    },
+    "quasilinear": {
+      "cases": 33584,
+      "comparisons": 67168,
+      "mismatches": 0
+    }
+  },
+  "sources": {
+    "families": {
+      "pairs": 13584,
+      "comparisons": 65632
+    },
+    "gaussian": {
+      "pairs": 20000,
+      "comparisons": 96000
+    }
+  },
+  "differing_outputs": 0,
+  "mismatches": [],
+  "auto": [
+    {
+      "domain": "complex",
+      "output": "batch",
+      "dimension": 2,
+      "comparisons": 2056,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "batch",
+      "dimension": 4,
+      "comparisons": 2056,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "batch",
+      "dimension": 8,
+      "comparisons": 2056,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "batch",
+      "dimension": 16,
+      "comparisons": 2056,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "batch",
+      "dimension": 32,
+      "comparisons": 2056,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "batch",
+      "dimension": 64,
+      "comparisons": 1464,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "batch",
+      "dimension": 128,
+      "comparisons": 1464,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "batch",
+      "dimension": 256,
+      "comparisons": 1200,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "batch",
+      "dimension": 512,
+      "comparisons": 1200,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "single",
+      "dimension": 2,
+      "comparisons": 2056,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "single",
+      "dimension": 4,
+      "comparisons": 2056,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "single",
+      "dimension": 8,
+      "comparisons": 2056,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "single",
+      "dimension": 16,
+      "comparisons": 2056,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "single",
+      "dimension": 32,
+      "comparisons": 2056,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "single",
+      "dimension": 64,
+      "comparisons": 1464,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "single",
+      "dimension": 128,
+      "comparisons": 1464,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "single",
+      "dimension": 256,
+      "comparisons": 1200,
+      "differing": 0
+    },
+    {
+      "domain": "complex",
+      "output": "single",
+      "dimension": 512,
+      "comparisons": 1200,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "batch",
+      "dimension": 2,
+      "comparisons": 1992,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "batch",
+      "dimension": 4,
+      "comparisons": 1992,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "batch",
+      "dimension": 8,
+      "comparisons": 1992,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "batch",
+      "dimension": 16,
+      "comparisons": 2120,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "batch",
+      "dimension": 32,
+      "comparisons": 2120,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "batch",
+      "dimension": 64,
+      "comparisons": 1496,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "batch",
+      "dimension": 128,
+      "comparisons": 1496,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "batch",
+      "dimension": 256,
+      "comparisons": 1216,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "batch",
+      "dimension": 512,
+      "comparisons": 1216,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "batch",
+      "dimension": 1024,
+      "comparisons": 1168,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "batch",
+      "dimension": 2048,
+      "comparisons": 1168,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "single",
+      "dimension": 2,
+      "comparisons": 1992,
+      "differing": 24
+    },
+    {
+      "domain": "real",
+      "output": "single",
+      "dimension": 4,
+      "comparisons": 1992,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "single",
+      "dimension": 8,
+      "comparisons": 1992,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "single",
+      "dimension": 16,
+      "comparisons": 2120,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "single",
+      "dimension": 32,
+      "comparisons": 2120,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "single",
+      "dimension": 64,
+      "comparisons": 1496,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "single",
+      "dimension": 128,
+      "comparisons": 1496,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "single",
+      "dimension": 256,
+      "comparisons": 1216,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "single",
+      "dimension": 512,
+      "comparisons": 1216,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "single",
+      "dimension": 1024,
+      "comparisons": 1168,
+      "differing": 0
+    },
+    {
+      "domain": "real",
+      "output": "single",
+      "dimension": 2048,
+      "comparisons": 1168,
+      "differing": 0
+    }
+  ],
+  "measured_outputs_sha256": "70a19e5e5a63a5322fece211ede987151f1408ae8f5b2f0190d53a3a5c00e018"
+}

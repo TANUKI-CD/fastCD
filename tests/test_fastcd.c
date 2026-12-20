@@ -467,7 +467,8 @@ static void test_library_info(void) {
         {FASTCD_ALGORITHM_AUTO, "auto"},
         {FASTCD_ALGORITHM_DIRECT, "direct"},
         {FASTCD_ALGORITHM_CARIOW_CARIOWA, "cariow_cariowa"},
-        {FASTCD_ALGORITHM_QUASILINEAR, "quasilinear"}
+        {FASTCD_ALGORITHM_QUASILINEAR, "quasilinear"},
+        {FASTCD_ALGORITHM_OCTONION_RANK44, "octonion_rank44"}
     };
     const char* version = fastcd_version_string();
     const char* unknown_status = fastcd_status_string((FastCDStatus)999);
@@ -477,6 +478,10 @@ static void test_library_info(void) {
     printf("\n=== library information ===\n");
 
     CHECK(version != NULL && version[0] != '\0', "version string is nonempty");
+    CHECK(strcmp(fastcd_sum_simd_name(), "portable") == 0
+            || strcmp(fastcd_sum_simd_name(), "avx2") == 0
+            || strcmp(fastcd_sum_simd_name(), "avx512") == 0,
+            "fused-sum kernel has one of its three names");
     CHECK(version != NULL && isdigit((unsigned char)version[0]) != 0
             && strchr(version, '.') != NULL,
             "version string looks like a semantic version");
@@ -509,7 +514,11 @@ static void test_library_info(void) {
         bool lowercase = text != NULL;
 
         for (const char* c = text; lowercase && *c != '\0'; c++) {
-            if (!islower((unsigned char)*c) && *c != '_') lowercase = false;
+            // A name is made of lowercase letters, digits, and underscores
+            if (!islower((unsigned char)*c) && !isdigit((unsigned char)*c)
+                    && *c != '_') {
+                lowercase = false;
+            }
         }
         CHECK(text != NULL && strcmp(text, algorithm_names[i].name) == 0,
                 "algorithm %d is named %s", (int)algorithm_names[i].algorithm,
@@ -519,15 +528,15 @@ static void test_library_info(void) {
     }
     CHECK(strcmp(fastcd_algorithm_string((FastCDAlgorithm)7), "unknown") == 0,
             "algorithm value 7 is unknown");
-    CHECK(strcmp(fastcd_algorithm_string((FastCDAlgorithm)4), "unknown") == 0,
-            "algorithm value 4 is unknown");
+    CHECK(strcmp(fastcd_algorithm_string((FastCDAlgorithm)5), "unknown") == 0,
+            "algorithm value 5 is unknown");
     CHECK(strcmp(fastcd_algorithm_string((FastCDAlgorithm)1000), "unknown")
             == 0, "algorithm value 1000 is unknown");
 }
 
 /* ---------- Dimension utilities ---------- */
 
-// Test power-of-two validation and dimension/level round trips
+// Test power-of-two validation and round trips between dimension and level
 static void test_dimension_utilities(void) {
     const size_t bit_count = sizeof(size_t) * CHAR_BIT;
     size_t value = 777;
@@ -583,7 +592,7 @@ static void test_dimension_utilities(void) {
 static void test_algorithm_selection(void) {
     const size_t max_level = 20;
     const FastCDAlgorithm invalid_algorithms[] = {
-        (FastCDAlgorithm)4, (FastCDAlgorithm)7, (FastCDAlgorithm)1000
+        (FastCDAlgorithm)5, (FastCDAlgorithm)7, (FastCDAlgorithm)1000
     };
     const size_t invalid_count =
         sizeof(invalid_algorithms) / sizeof(invalid_algorithms[0]);
@@ -649,27 +658,56 @@ static void test_algorithm_selection(void) {
                 dimension);
         {
             /* These tables restate the rules of "Algorithm selection" in
-             * docs/c-api.md for N = 1 through 16. Builds without the
-             * two-lane SIMD kernels use the single-product rule for batches,
-             * and such a build is recognized by its batch choice at N = 16. */
+             * docs/c-api.md for N = 1 through 16, which have one form for
+             * Apple silicon, one for other AArch64 targets, and one for
+             * x86. Builds without SIMD kernels have one batch rule on every
+             * target, and such a build is recognized by its batch choice at
+             * N = 16, which is direct in no build with kernels. */
+#if defined(__aarch64__) && defined(__APPLE__)
             static const FastCDAlgorithm documented_single[] = {
+                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_CARIOW_CARIOWA,
                 FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_QUASILINEAR,
+                FASTCD_ALGORITHM_QUASILINEAR
+            };
+            static const FastCDAlgorithm documented_batch[] = {
+                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_DIRECT,
+                FASTCD_ALGORITHM_DIRECT, FASTCD_ALGORITHM_DIRECT,
+                FASTCD_ALGORITHM_QUASILINEAR
+            };
+#else
+            static const FastCDAlgorithm documented_single[] = {
+                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_DIRECT,
                 FASTCD_ALGORITHM_DIRECT, FASTCD_ALGORITHM_DIRECT,
                 FASTCD_ALGORITHM_DIRECT
             };
+#if defined(__aarch64__)
+            static const FastCDAlgorithm documented_batch[] = {
+                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_DIRECT,
+                FASTCD_ALGORITHM_DIRECT, FASTCD_ALGORITHM_DIRECT,
+                FASTCD_ALGORITHM_CARIOW_CARIOWA
+            };
+#else
             static const FastCDAlgorithm documented_batch[] = {
                 FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_QUASILINEAR,
                 FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_DIRECT,
                 FASTCD_ALGORITHM_CARIOW_CARIOWA
             };
+#endif
+#endif
+            static const FastCDAlgorithm documented_scalar_batch[] = {
+                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_QUASILINEAR,
+                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_DIRECT,
+                FASTCD_ALGORITHM_DIRECT
+            };
             FastCDAlgorithm probe = FASTCD_ALGORITHM_AUTO;
             bool paired = fastcd_default_batch_algorithm(16, &probe)
-                == FASTCD_SUCCESS && probe == FASTCD_ALGORITHM_CARIOW_CARIOWA;
+                == FASTCD_SUCCESS && probe != FASTCD_ALGORITHM_DIRECT;
             FastCDAlgorithm want_single = level < 5 ? documented_single[level]
                 : FASTCD_ALGORITHM_QUASILINEAR;
-            FastCDAlgorithm want_batch = !paired ? want_single
-                : level < 5 ? documented_batch[level]
-                : FASTCD_ALGORITHM_QUASILINEAR;
+            FastCDAlgorithm want_batch = level >= 5
+                ? FASTCD_ALGORITHM_QUASILINEAR
+                : paired ? documented_batch[level]
+                : documented_scalar_batch[level];
 
             CHECK(algorithm == want_single,
                     "single-product default follows the documented table N=%zu",
@@ -689,6 +727,10 @@ static void test_algorithm_selection(void) {
                 == (dimension <= FASTCD_CARIOW_CARIOWA_MAX_DIMENSION),
                 "cariow_cariowa support matches its maximum dimension N=%zu",
                 dimension);
+        CHECK(fastcd_algorithm_supports_dimension(
+                    FASTCD_ALGORITHM_OCTONION_RANK44, dimension)
+                == (dimension == 8),
+                "octonion_rank44 supports only N=8, N=%zu", dimension);
         for (size_t i = 0; i < invalid_count; i++) {
             CHECK(!fastcd_algorithm_supports_dimension(invalid_algorithms[i],
                         dimension), "invalid algorithm %d is unsupported N=%zu",
@@ -779,6 +821,14 @@ static void test_algorithm_selection(void) {
                     FASTCD_ALGORITHM_CARIOW_CARIOWA, &workspace)
                 == FASTCD_UNSUPPORTED_ALGORITHM && array_is(out, wide, SENTINEL),
                 "cariow_cariowa product above its maximum is unsupported without writing");
+        CHECK(fastcd_mul_with_algorithm_f64(out, x, y, 16,
+                    FASTCD_ALGORITHM_OCTONION_RANK44, &workspace)
+                == FASTCD_UNSUPPORTED_ALGORITHM && array_is(out, wide, SENTINEL),
+                "octonion_rank44 product at N=16 is unsupported without writing");
+        CHECK(fastcd_mul_batch_with_algorithm_f64(out, 4, x, 4, y, 4, 2, 4,
+                    FASTCD_ALGORITHM_OCTONION_RANK44, &workspace)
+                == FASTCD_UNSUPPORTED_ALGORITHM && array_is(out, wide, SENTINEL),
+                "octonion_rank44 batch at N=4 is unsupported without writing");
         for (size_t i = 0; i < invalid_count; i++) {
             CHECK(fastcd_mul_with_algorithm_f64(out, x, y, 8,
                         invalid_algorithms[i], &workspace)
@@ -1355,7 +1405,7 @@ static void test_overlap_validation(void) {
         CHECK(products[p](storage + 1, storage, separate, dimension,
                     &workspace.value) == FASTCD_OVERLAPPING_BUFFERS
                 && arrays_bitwise(storage, snapshot, 9),
-                "%s rejects partial output/input overlap", product_names[p]);
+                "%s rejects partial overlap of output and input", product_names[p]);
         CHECK(products[p](output, storage, storage + 1, dimension,
                     &workspace.value) == FASTCD_OVERLAPPING_BUFFERS
                 && array_is(output, dimension, SENTINEL),
@@ -1387,7 +1437,7 @@ static void test_overlap_validation(void) {
         CHECK(crosses[c](storage + 1, storage, separate, dimension,
                     &workspace.value) == FASTCD_OVERLAPPING_BUFFERS
                 && arrays_bitwise(storage, snapshot, 9),
-                "%s rejects partial output/input overlap", cross_names[c]);
+                "%s rejects partial overlap of output and input", cross_names[c]);
         CHECK(crosses[c](output, storage, storage + 1, dimension,
                     &workspace.value) == FASTCD_OVERLAPPING_BUFFERS
                 && array_is(output, dimension, SENTINEL),
@@ -2769,7 +2819,7 @@ static void test_batch_multiplication(void) {
             CHECK(mul_route_batch(route, x + 1, x_stride, x, x_stride, y,
                         y_stride, batch_count, dimension, &workspace.value)
                     == FASTCD_OVERLAPPING_BUFFERS,
-                    "%s rejects partial output/input overlap N=%zu",
+                    "%s rejects partial overlap of output and input N=%zu",
                     route->name, dimension);
             if (dimension > 1) {
                 CHECK(mul_route_batch(route, out, out_stride, x, x_stride,
@@ -2891,7 +2941,7 @@ static void test_batch_multiplication(void) {
     }
 }
 
-// Check floating batches, odd tails, and N beyond the SIMD storage bound
+// Check floating batches, odd tails, and N beyond the stack packing storage
 static void test_batch_backends(void) {
     const size_t dimensions[] = {16, 32, 64, 128, 1024, 2048, 4096, 8192};
 
@@ -3044,7 +3094,7 @@ static void test_batch_minimal_spans(void) {
     }
 }
 
-// Check complete products against the oracle above the SIMD pairing limit
+// Check batches at N = 2048 through 8192 against single products and the oracle
 static void test_large_dimension_products(void) {
     const size_t dimensions[] = {2048, 4096, 8192};
     const size_t count = 3;
@@ -3744,10 +3794,25 @@ static void test_reference_oracle(void) {
     }
 }
 
+#if defined(FASTCD_TEST_SIMD_LIMIT)
+// Use SIMD kernels with at most lanes lanes (internal, from src/simd.h)
+void fastcd_simd_set_limit(size_t lanes);
+#endif
+
+/* In a static build, an argument is the largest lane count of the SIMD
+ * kernels to use, and 1 selects the scalar code, so that the suite can run
+ * once for every lane count on one processor. */
 // Run the complete fastCD test suite
-int main(void) {
+int main(int argc, char** argv) {
     clock_t start = clock();
     double elapsed;
+
+#if defined(FASTCD_TEST_SIMD_LIMIT)
+    if (argc > 1) fastcd_simd_set_limit((size_t)strtoul(argv[1], NULL, 10));
+#else
+    (void)argc;
+    (void)argv;
+#endif
 
     printf("fastCD automated test suite (library %s)\n",
             fastcd_version_string());

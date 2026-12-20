@@ -21,9 +21,9 @@
 /* Benchmark runner for the fused sums of products. The corpus is a run of
  * real-coefficient elements cut into samples of `count` elements, and every
  * task computes the sum of products of each sample. The fused sums read
- * either the elements as stored, the N coefficients of each element together,
- * or coordinate planes, which hold one coordinate of every element of a
- * sample together:
+ * either the elements as stored, with the N coefficients of each element
+ * together, or coordinate planes, which hold one coordinate of every element
+ * of a sample together:
  *
  *   products            one batch of products, then a sum over the products
  *   records             fastcd_mul_sum_f64 on the elements as stored
@@ -238,9 +238,12 @@ static size_t parse(const char* value) {
 int main(int argc, char** argv) {
     if (argc == 2 && strcmp(argv[1], "--metadata") == 0) {
         printf("{\"schema\":\"fastcd-sums-1\",\"build_id\":\"%s\",\"version\":\"%s\","
+               "\"simd\":\"%s\",\"simd_lanes\":%d,\"sum_kernel\":\"%s\","
                "\"tasks\":[\"products\",\"records\",\"planes_direct\","
                "\"planes_quasilinear\",\"dgemm\"],\"clock\":\"monotonic\"}\n",
-                FASTCD_BENCHMARK_BUILD_ID, fastcd_version_string());
+                FASTCD_BENCHMARK_BUILD_ID, fastcd_version_string(),
+                fastcd_simd_name(), fastcd_simd_lanes(),
+                fastcd_sum_simd_name());
         return EXIT_SUCCESS;
     }
     Task t = {0};
@@ -295,7 +298,8 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
     t.samples = trials / t.count;
-    // Eight spare doubles avoid a power-of-two stride and its cache conflicts
+    /* Eight spare doubles per row keep a power-of-two count of 16 or more
+     * off a power-of-two stride, which would cause cache conflicts. */
     t.pitch = t.count + 8;
     if (blas) {
 #if defined(_WIN32)

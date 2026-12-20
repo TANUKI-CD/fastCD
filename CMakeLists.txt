@@ -17,7 +17,7 @@ endif()
 
 project(fastCD
     VERSION ${FASTCD_VERSION_STRING}
-    DESCRIPTION "Cayley-Dickson arithmetic over real, complex and finite fields"
+    DESCRIPTION "Cayley-Dickson arithmetic over real, complex, and finite fields"
     LANGUAGES C)
 
 include(CTest)
@@ -82,9 +82,12 @@ add_library(fastcd
     src/quasilinear.c
     src/cariow_cariowa.c
     src/direct.c
+    src/octonion.c
     src/arithmetic.c
     src/fused_sum.c
     src/complex.c
+    src/simd.c
+    src/simd_base.c
     src/finite/field.c
     src/finite/finite.c
     src/finite/plan.c
@@ -117,10 +120,10 @@ if(NOT MSVC)
 endif()
 
 # The finite-field kernels have portable code and, on x86 with GCC or Clang,
-# SSE4.1, AVX2, and AVX-512 kernels chosen at run time. These generated files
-# and the fused-sum kernels below are the only sources compiled with ISA
-# flags.
-option(FASTCD_ENABLE_FINITE_SIMD "Runtime-dispatched finite x86 kernels" ON)
+# SSE4.1, AVX2, and AVX-512 kernels chosen at run time. These generated
+# files, the fused-sum kernels, and the multiplication kernels below are the
+# only sources compiled with ISA flags.
+option(FASTCD_ENABLE_FINITE_SIMD "Runtime-dispatched x86 kernels of finite-field multiplication" ON)
 set(FASTCD_HAVE_FINITE_SIMD OFF)
 if(FASTCD_ENABLE_FINITE_SIMD AND NOT FASTCD_TUNING_DEFINITIONS MATCHES "FASTCD_DISABLE_SIMD=1"
         AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i[3-6]86)$"
@@ -154,6 +157,24 @@ if(FASTCD_ENABLE_FINITE_SIMD AND NOT FASTCD_TUNING_DEFINITIONS MATCHES "FASTCD_D
         src/finite/generated/finite_shuffle_32.c src/finite/generated/finite_medium_bar.c
         src/finite/generated/finite_medium_mont.c src/finite/generated/finite_byte.c
         PROPERTIES COMPILE_OPTIONS "-mavx512f;-mavx512bw")
+endif()
+
+# Real and complex multiplication have scalar code and, with GCC or Clang on
+# targets with SSE2 or AArch64 SIMD, 2-lane kernels in src/simd_base.c, which
+# need no flags. On x86 they also have AVX2 and AVX-512 kernels chosen at run
+# time.
+option(FASTCD_ENABLE_MUL_SIMD "Runtime-dispatched x86 kernels of multiplication" ON)
+set(FASTCD_HAVE_MUL_SIMD OFF)
+if(FASTCD_ENABLE_MUL_SIMD AND NOT FASTCD_TUNING_DEFINITIONS MATCHES "FASTCD_DISABLE_SIMD=1"
+        AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i[3-6]86)$"
+        AND CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+    target_compile_definitions(fastcd PRIVATE FASTCD_SIMD_X86=1)
+    set(FASTCD_HAVE_MUL_SIMD ON)
+    target_sources(fastcd PRIVATE src/simd_avx2.c src/simd_avx512.c)
+    set_source_files_properties(src/simd_avx2.c
+        PROPERTIES COMPILE_OPTIONS "-mavx2")
+    set_source_files_properties(src/simd_avx512.c
+        PROPERTIES COMPILE_OPTIONS "-mavx512f")
 endif()
 
 # The fused sums have a portable kernel and, on x86 with GCC or Clang, AVX2
@@ -191,6 +212,18 @@ if(BUILD_TESTING)
     fastcd_configure_target(fastcd_tests)
     add_test(NAME fastcd.tests COMMAND fastcd_tests)
     set_tests_properties(fastcd.tests PROPERTIES TIMEOUT 600)
+    # A static build also runs the suite with lane limits 1, 2, and 4, which
+    # select the scalar code and the SIMD kernels of 2 and 4 lanes; a limit at
+    # or above the widest lane count that the processor runs repeats the
+    # default run. Only a static build can set the limit, since a shared
+    # library does not export the internal function fastcd_simd_set_limit.
+    if(NOT BUILD_SHARED_LIBS)
+        target_compile_definitions(fastcd_tests PRIVATE FASTCD_TEST_SIMD_LIMIT=1)
+        foreach(lanes 1 2 4)
+            add_test(NAME fastcd.tests.lanes${lanes} COMMAND fastcd_tests ${lanes})
+            set_tests_properties(fastcd.tests.lanes${lanes} PROPERTIES TIMEOUT 600)
+        endforeach()
+    endif()
 
     add_executable(fastcd_leaf_tests tests/test_quasilinear_leaf.c)
     target_include_directories(fastcd_leaf_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -213,6 +246,7 @@ if(BUILD_TESTING)
     target_compile_definitions(fastcd_sum_tests PRIVATE
         fastcd_fused_sum=test_fused_sum
         fastcd_fused_sum_kernels=test_fused_sum_kernels
+        fastcd_fused_sum_kernel_name=test_fused_sum_kernel_name
         fastcd_fused_sum_workspace=test_fused_sum_workspace
         fastcd_fused_sum_portable=test_fused_sum_portable
         fastcd_fused_sum_avx2=test_fused_sum_avx2
@@ -231,6 +265,17 @@ if(BUILD_TESTING)
     add_test(NAME fastcd.fused_sum COMMAND fastcd_sum_tests)
     set_tests_properties(fastcd.fused_sum PROPERTIES TIMEOUT 600)
 
+    # The SIMD kernel test lowers the lane limit through an internal function,
+    # which a shared library does not export.
+    if(NOT BUILD_SHARED_LIBS)
+        add_executable(fastcd_simd_tests tests/test_simd.c)
+        target_include_directories(fastcd_simd_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
+        target_link_libraries(fastcd_simd_tests PRIVATE fastcd::fastcd)
+        fastcd_configure_target(fastcd_simd_tests)
+        add_test(NAME fastcd.simd COMMAND fastcd_simd_tests)
+        set_tests_properties(fastcd.simd PROPERTIES TIMEOUT 600)
+    endif()
+
     add_executable(fastcd_domain_tests tests/test_domains.c)
     if(FASTCD_HAVE_FINITE_SIMD)
         target_compile_definitions(fastcd_domain_tests PRIVATE FASTCD_TEST_FINITE_SIMD=1)
@@ -239,6 +284,13 @@ if(BUILD_TESTING)
     fastcd_configure_target(fastcd_domain_tests)
     add_test(NAME fastcd.domains COMMAND fastcd_domain_tests)
     set_tests_properties(fastcd.domains PROPERTIES TIMEOUT 600)
+    if(NOT BUILD_SHARED_LIBS)
+        target_compile_definitions(fastcd_domain_tests PRIVATE FASTCD_TEST_SIMD_LIMIT=1)
+        foreach(lanes 1 2 4)
+            add_test(NAME fastcd.domains.lanes${lanes} COMMAND fastcd_domain_tests ${lanes})
+            set_tests_properties(fastcd.domains.lanes${lanes} PROPERTIES TIMEOUT 600)
+        endforeach()
+    endif()
 
     add_executable(fastcd_finite_direct_tests tests/test_finite_direct.c)
     target_include_directories(fastcd_finite_direct_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -272,6 +324,21 @@ if(FASTCD_BUILD_BENCHMARK)
     add_executable(fastcd_sums_benchmark benchmarks/sums.c)
     target_link_libraries(fastcd_sums_benchmark PRIVATE fastcd::fastcd ${CMAKE_DL_LIBS})
     fastcd_configure_target(fastcd_sums_benchmark)
+    # The domains runner names the finite-field backend that the library
+    # selects through internal functions, which a shared library does not
+    # export.
+    if(NOT BUILD_SHARED_LIBS)
+        target_compile_definitions(fastcd_domains_benchmark PRIVATE
+            FASTCD_BENCHMARK_KERNEL_NAMES=1)
+    endif()
+    # The SIMD runner selects each lane count through an internal function,
+    # which a shared library does not export.
+    if(NOT BUILD_SHARED_LIBS)
+        add_executable(fastcd_simd_benchmark benchmarks/simd.c)
+        target_include_directories(fastcd_simd_benchmark PRIVATE ${PROJECT_SOURCE_DIR}/src)
+        target_link_libraries(fastcd_simd_benchmark PRIVATE fastcd::fastcd)
+        fastcd_configure_target(fastcd_simd_benchmark)
+    endif()
     # FLINT (Fast Library for Number Theory), an independent exact-arithmetic
     # C library, is linked only into this comparison runner, so the library,
     # its installed CMake target, the Python package, and the other runners
@@ -289,6 +356,10 @@ if(FASTCD_BUILD_BENCHMARK)
                 "Install FLINT and set CMAKE_PREFIX_PATH or PKG_CONFIG_PATH to its prefix.")
         endif()
         add_executable(fastcd_flint_benchmark benchmarks/flint.c)
+        if(NOT BUILD_SHARED_LIBS)
+            target_compile_definitions(fastcd_flint_benchmark PRIVATE
+                FASTCD_BENCHMARK_KERNEL_NAMES=1)
+        endif()
         target_include_directories(fastcd_flint_benchmark PRIVATE
             ${PROJECT_SOURCE_DIR}/src/finite)
         target_include_directories(fastcd_flint_benchmark SYSTEM PRIVATE
@@ -320,7 +391,7 @@ if(FASTCD_BUILD_BENCHMARK)
         endif()
     endif()
     foreach(runner IN ITEMS fastcd_benchmark fastcd_domains_benchmark
-            fastcd_sums_benchmark fastcd_flint_benchmark)
+            fastcd_sums_benchmark fastcd_simd_benchmark fastcd_flint_benchmark)
         if(TARGET ${runner} AND fastcd_runner_options)
             target_compile_options(${runner} PRIVATE ${fastcd_runner_options})
         endif()
@@ -369,6 +440,10 @@ if(FASTCD_BUILD_BENCHMARK)
         FASTCD_BENCHMARK_BUILD_ID="${fastcd_build_id}-$<CONFIG>")
     target_compile_definitions(fastcd_sums_benchmark PRIVATE
         FASTCD_BENCHMARK_BUILD_ID="${fastcd_build_id}-$<CONFIG>")
+    if(TARGET fastcd_simd_benchmark)
+        target_compile_definitions(fastcd_simd_benchmark PRIVATE
+            FASTCD_BENCHMARK_BUILD_ID="${fastcd_build_id}-$<CONFIG>")
+    endif()
     file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/fastcd-build-$<CONFIG>.txt"
         CONTENT "build_id=${fastcd_build_id}-$<CONFIG>\n${fastcd_build_record}")
     if(FASTCD_BUILD_FLINT_BENCHMARK)
@@ -403,6 +478,9 @@ if(FASTCD_BUILD_BENCHMARK)
         add_test(NAME fastcd.benchmark_metadata COMMAND fastcd_benchmark --metadata)
         add_test(NAME fastcd.domains_benchmark_metadata COMMAND fastcd_domains_benchmark --metadata)
         add_test(NAME fastcd.sums_benchmark_metadata COMMAND fastcd_sums_benchmark --metadata)
+        if(TARGET fastcd_simd_benchmark)
+            add_test(NAME fastcd.simd_benchmark_metadata COMMAND fastcd_simd_benchmark --metadata)
+        endif()
         if(FASTCD_BUILD_FLINT_BENCHMARK)
             add_test(NAME fastcd.flint_benchmark_metadata COMMAND fastcd_flint_benchmark --metadata)
             add_test(NAME fastcd.flint_agreement COMMAND fastcd_flint_benchmark --self-test)

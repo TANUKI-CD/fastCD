@@ -276,7 +276,7 @@ def add_direct(source, name):
     source = re.sub(
         r"(typedef\s+struct\s*\{[^{}]*)(\}\s*Context;)", r"\1int direct;\n\2", source
     )
-    # Initialize the direct flag in every Context literal, including loop helpers
+    # Initialize the direct flag in every Context literal
     for match in reversed(list(re.finditer(r"Context c\s*=\s*\{", source))):
         end = source.index("};", match.end())
         source = source[:end] + ",0" + source[end:]

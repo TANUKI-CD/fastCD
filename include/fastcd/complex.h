@@ -30,6 +30,8 @@ FASTCD_API FastCDStatus fastcd_apply_c128(FastCDComplexF64* out,
         size_t dimension, FastCDOperation operation, size_t basis_index,
         FastCDAlgorithm algorithm, const FastCDWorkspaceF64* workspace);
 
+/* At dimension 8 the function also accepts OCTONION_RANK44, the specialized
+ * octonion kernel of fastcd.h. */
 // Multiply using AUTO, DIRECT, or QUASILINEAR; other algorithms are rejected
 FASTCD_API FastCDStatus fastcd_mul_with_algorithm_c128(FastCDComplexF64* out,
         const FastCDComplexF64* x, const FastCDComplexF64* y, size_t dimension,

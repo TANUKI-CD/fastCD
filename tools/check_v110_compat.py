@@ -2,7 +2,7 @@
 """Compare pyfastcd's real-coefficient results with those of v1.1.0.
 
 --baseline-path and --current-path name directories that each contain an
-installed pyfastcd, the first at v1.1.0; installing the old tag with
+installed pyfastcd, the first at v1.1.0; installing that tag with
 pip install --target gives such a directory. The script runs the same probe
 on each in a fresh subprocess of this interpreter, with the directory as
 PYTHONPATH. At every level from 0 through 10, the probe collects the results
@@ -226,12 +226,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--baseline-path", type=Path, required=True)
-    parser.add_argument("--current-path", type=Path, required=True)
+    parser.add_argument("--baseline-path", type=Path, required=True,
+                        help="directory that contains pyfastcd v1.1.0")
+    parser.add_argument("--current-path", type=Path, required=True,
+                        help="directory that contains the current pyfastcd")
     args = parser.parse_args()
     before, after = probe(args.baseline_path), probe(args.current_path)
     if len(before) != len(after):
-        raise SystemExit(f"different result counts: {len(before)} vs {len(after)}")
+        raise SystemExit(
+            f"the two runs returned {len(before)} and {len(after)} results"
+        )
     mismatches = []
     selections = []
     rounded = 0

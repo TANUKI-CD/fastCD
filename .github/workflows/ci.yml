@@ -1,6 +1,6 @@
 # Runs on the canonical repository at git.tanuki-cd.com (Forgejo Actions) and
-# on its GitHub mirror. The *-hosted jobs need GitHub's macOS, Windows and ARM
-# runners, so they run only on GitHub and are skipped on Forgejo.
+# on its GitHub mirror. The *-hosted jobs need GitHub's macOS, Windows, and
+# ARM runners, so they run only on GitHub and are skipped on Forgejo.
 name: CI
 
 on:
@@ -145,8 +145,8 @@ jobs:
           release = Path(os.environ["RELEASE_DIR"])
           with tarfile.open(next((release / "dist").glob("*.tar.gz"))) as archive:
               prefix = archive.getnames()[0].split("/", 1)[0]
-              # Compare exactly the published archive files, even when local
-              # raw study data happens to be available in the checkout.
+              # Take the published files from git, which leaves out the raw
+              # study data that .gitignore excludes
               paths = subprocess.check_output([
                   "git", "ls-files", "--cached", "--others", "--exclude-standard",
                   "-z", "--", "benchmark-results",
@@ -157,7 +157,7 @@ jobs:
                   bundled = archive.extractfile(f"{prefix}/{path.as_posix()}")
                   assert bundled is not None, path
                   assert bundled.read() == path.read_bytes(), path
-              # Nothing else under benchmark-results, such as raw study data, may ship.
+              # Nothing else under benchmark-results may ship
               bundled_results = {
                   member.name.split("/", 1)[1] for member in archive.getmembers()
                   if member.isfile() and member.name.startswith(f"{prefix}/benchmark-results/")

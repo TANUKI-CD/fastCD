@@ -1,7 +1,7 @@
 #include <stdint.h>
 
 #include "fastcd_internal.h"
-#include "pair.h"
+#include "simd.h"
 
 /*
  * Quasilinear multiplication of real elements: single products, alternating
@@ -19,12 +19,11 @@
  * performs the same operations as the recursion, so the two cutoffs change
  * the speed but not the result.
  *
- * In builds with the two-lane SIMD type, a single product or alternating
- * product above the full leaf runs quasilinear_simd.h, and batches of two or
- * more products at dimensions 16 through FASTCD_PAIR_MAX_DIMENSION evaluate
- * two products at a time, one per lane, through the paired instantiation of
- * quasilinear_impl.h. Both perform the same operations in each lane as the
- * scalar recursion, so neither changes the result.
+ * This file holds the scalar recursion, which every build has. In builds
+ * with SIMD kernels, single products and alternating products from
+ * dimension FASTCD_SIMD_QL_MIN, and batches from FASTCD_SIMD_BATCH_MIN
+ * through FASTCD_SIMD_QL_BATCH_MAX, run the kernels of quasilinear_simd.h,
+ * which return the result of the scalar recursion.
  */
 
 #ifndef FASTCD_QL_COMPLEX_LEAF
@@ -49,61 +48,49 @@
 #undef FASTCD_ZERO
 #undef FASTCD_REAL
 
-#if FASTCD_HAVE_PAIR
-#define FASTCD_REAL FastCDPair
-#define FASTCD_ZERO ((FastCDPair){0.0, 0.0})
-#define FASTCD_NAME(name) fastcd_pair_##name
-#include "generated/quasilinear_kernels.h"
-#include "quasilinear_impl.h"
-#undef FASTCD_NAME
-#undef FASTCD_ZERO
-#undef FASTCD_REAL
-#include "quasilinear_simd.h"
-#endif
-
+/* Products through the full leaf run the generated straight-line code
+ * without consulting the SIMD dispatch. */
 // Evaluate one complete quasilinear product without validation
 void fastcd_quasilinear_mul(double* restrict out, const double* x,
         const double* y, size_t dimension, double* restrict workspace) {
-#if FASTCD_HAVE_PAIR
     if (dimension > FASTCD_QL_FULL_LEAF) {
-        ql_simd_cross_recursive(out, x, y, dimension, workspace);
-        ql_simd_reconstruct(out, x, y, dimension);
-        return;
+        FastCDSimdProduct* kernel = fastcd_simd_product(FASTCD_SIMD_QL_MUL,
+                dimension);
+
+        if (kernel != NULL) {
+            kernel(out, x, y, dimension, workspace);
+            return;
+        }
     }
-#endif
     fastcd_ql_mul_recursive(out, x, y, dimension, workspace);
 }
 
 // Compute one quasilinear alternating product without validation
 void fastcd_quasilinear_cross(double* restrict out, const double* x,
         const double* y, size_t dimension, double* restrict workspace) {
-#if FASTCD_HAVE_PAIR
     if (dimension > FASTCD_QL_FULL_LEAF) {
-        ql_simd_cross_recursive(out, x, y, dimension, workspace);
-        return;
+        FastCDSimdProduct* kernel = fastcd_simd_product(FASTCD_SIMD_QL_CROSS,
+                dimension);
+
+        if (kernel != NULL) {
+            kernel(out, x, y, dimension, workspace);
+            return;
+        }
     }
-#endif
     fastcd_ql_cross_recursive(out, x, y, dimension, workspace);
 }
 
-// Evaluate a validated strided batch of quasilinear products
-void fastcd_quasilinear_mul_batch(double* restrict out, size_t out_stride,
+/* Products above the full leaf go through fastcd_quasilinear_mul, and so
+ * through the single-product SIMD kernel where there is one. In SIMD builds
+ * the function is out of line, so that the register allocation of its loops
+ * does not depend on the SIMD dispatch in fastcd_quasilinear_mul_batch. */
+// Evaluate a validated batch one product at a time
+#if FASTCD_HAVE_SIMD
+__attribute__((noinline))
+#endif
+static void ql_scalar_batch(double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,
         size_t count, size_t dimension, double* restrict workspace) {
-#if FASTCD_HAVE_PAIR
-    if (count >= 2 && dimension >= 16
-            && dimension <= FASTCD_PAIR_MAX_DIMENSION) {
-        size_t paired = fastcd_pair_batch(out, out_stride, x, x_stride, y,
-                y_stride, count, dimension, fastcd_pair_ql_mul_recursive);
-
-        if (paired != count) {
-            fastcd_quasilinear_mul(out + paired * out_stride,
-                    x + paired * x_stride, y + paired * y_stride, dimension,
-                    workspace);
-        }
-        return;
-    }
-#endif
 #define FASTCD_QL_BATCH(kernel) \
     for (size_t i = 0; i < count; i++) { \
         kernel(out + i * out_stride, x + i * x_stride, y + i * y_stride); \
@@ -130,7 +117,23 @@ void fastcd_quasilinear_mul_batch(double* restrict out, size_t out_stride,
     }
 }
 
-// Return the scratch length of one call to the complex kernel
+/* fastcd_simd_batch evaluates the leading products in whole groups of
+ * lanes, and ql_scalar_batch the rest, which is the whole batch at a
+ * dimension without a batch kernel. */
+// Evaluate a validated strided batch of quasilinear products
+void fastcd_quasilinear_mul_batch(double* restrict out, size_t out_stride,
+        const double* x, size_t x_stride, const double* y, size_t y_stride,
+        size_t count, size_t dimension, double* restrict workspace) {
+    size_t done = fastcd_simd_batch(FASTCD_SIMD_QL_BATCH, out, out_stride, x,
+            x_stride, y, y_stride, count, dimension, workspace);
+
+    if (done == count) return;
+    ql_scalar_batch(out + done * out_stride, out_stride, x + done * x_stride,
+            x_stride, y + done * y_stride, y_stride, count - done, dimension,
+            workspace);
+}
+
+// Return the scratch length of one call of the kernel C_k
 static size_t complex_workspace(size_t dimension) {
     size_t total = 0;
 
@@ -141,21 +144,18 @@ static size_t complex_workspace(size_t dimension) {
     return total;
 }
 
-#if FASTCD_HAVE_PAIR
-// Return the scratch length of the SIMD top call in doubles: an alignment
-// word, six pair planes, and the scratch of the paired recursive calls
-static size_t simd_complex_workspace(size_t dimension) {
-    if (dimension <= 8 || dimension <= FASTCD_QL_COMPLEX_LEAF) return 0;
-    return 1 + 6 * dimension + 2 * complex_workspace(dimension >> 1);
-}
-#endif
-
+/* The scalar recursion needs the scratch of the kernel C_(n-1). A build with
+ * SIMD kernels asks for the larger of that and the scratch of the
+ * single-product kernel, so that one length serves whichever code runs.
+ * The length serves batches too, because the batch kernels take no
+ * workspace from the caller. */
 // Return the scratch length of the quasilinear and alternating products
 size_t fastcd_quasilinear_workspace(size_t dimension) {
+    size_t scalar;
+    size_t simd;
+
     if (dimension <= FASTCD_QL_FULL_LEAF) return 0;
-#if FASTCD_HAVE_PAIR
-    return simd_complex_workspace(dimension >> 1);
-#else
-    return complex_workspace(dimension >> 1);
-#endif
+    scalar = complex_workspace(dimension >> 1);
+    simd = fastcd_simd_product_workspace(FASTCD_SIMD_QL_MUL, dimension);
+    return simd > scalar ? simd : scalar;
 }

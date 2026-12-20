@@ -1,0 +1,13 @@
+== Linux aarch64, compiler: Ubuntu clang version 18.1.3 (1ubuntu1)
+== building /root/campaign/src/build-simd-arm-clang/static and running the C test suite
+== timing into /root/campaign/src/benchmark-results/simd-20261219-214814-arm-clang-Linux-aarch64/simd.json
+N=16: verifying and timing
+N=32: verifying and timing
+N=64: verifying and timing
+N=128: verifying and timing
+N=256: verifying and timing
+N=512: verifying and timing
+N=1024: verifying and timing
+N=2048: verifying and timing
+N=4096: verifying and timing
+== wrote /root/campaign/src/benchmark-results/simd-20261219-214814-arm-clang-Linux-aarch64

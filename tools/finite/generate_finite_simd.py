@@ -19,7 +19,7 @@ def generate(lanes, bits, prefix, target, fast=False, values=False, build=True):
     name = f"{'value' if values else 'fast' if fast else 'packed'}{lanes}"
     z = f"{p}_setzero_si{bits}()"
 
-    # Intrinsic names for register-wide bitwise operations follow the register width
+    # Bitwise intrinsic names follow the register width
     def And(a, b):
         return f"{p}_and_si{bits}({a},{b})"
 

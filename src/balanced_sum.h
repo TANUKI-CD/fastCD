@@ -5,12 +5,14 @@
  * cover the same number of blocks. A sum of m terms still takes m - 1
  * additions, but its rounding depth is at most B + ceil(log2(ceil(m / B)))
  * instead of m - 1. The quasilinear kernels use it for their sums of growing
- * length, over R and C, as does the pairing of complex coefficients.
+ * length, over R and C, as does the bilinear complex inner product
+ * sum_i x_i y_i of complex.c.
  *
  * The file is a template: the includer defines FASTCD_REAL, FASTCD_ZERO, and
  * FASTCD_NAME for one element type. It has no include guard because one
- * translation unit may instantiate it for both double and FastCDPair, whose
- * two lanes then hold two independent sums with one shared counter.
+ * translation unit may instantiate it for several types, as simd_impl.h does
+ * for its lane types. With a lane type, each lane holds an independent sum,
+ * and all lanes share one counter.
  */
 #include <limits.h>
 

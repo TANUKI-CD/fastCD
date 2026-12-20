@@ -3,8 +3,10 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "fastcd/fastcd.h"
+#include "simd.h"
 
 /*
  * Private kernel interfaces shared by the fastCD translation units. Every
@@ -44,6 +46,9 @@ void fastcd_quasilinear_cross(double* restrict out, const double* x,
 // Report whether a Cariow-Cariowa kernel exists for a valid dimension
 bool fastcd_cc_supported(size_t dimension);
 
+// Return the sign-correction table of a dimension from 16 through 1024
+const uint64_t* fastcd_cc_mask_table(size_t dimension);
+
 // Return the scratch length used by the Cariow-Cariowa product
 static inline size_t fastcd_cc_workspace(size_t dimension) {
     return dimension > FASTCD_CC_LEAF ? 2 * dimension : 0;
@@ -72,18 +77,32 @@ void fastcd_direct_mul_batch(double* restrict out, size_t out_stride,
         const double* x, size_t x_stride, const double* y, size_t y_stride,
         size_t count, size_t dimension, double* restrict workspace);
 
+/* ---------- Octonion multiplication of rank 44 ---------- */
+
+// Evaluate one octonion product after validation
+void fastcd_octonion_mul(double* restrict out, const double* x,
+        const double* y);
+
+// Evaluate a validated strided batch of octonion products
+void fastcd_octonion_mul_batch(double* restrict out, size_t out_stride,
+        const double* x, size_t x_stride, const double* y, size_t y_stride,
+        size_t count);
+
 /* ---------- Fused sums of products ---------- */
 
 struct FastCDSumJob;
 
-// Return the scratch length of a fused sum of either schedule
+// Return the scratch length of a fused sum with either algorithm
 size_t fastcd_fused_sum_workspace(size_t dimension);
 
 // Evaluate one validated fused sum with the fastest kernel of this processor
 void fastcd_fused_sum(double* restrict out, const struct FastCDSumJob* job,
         double* restrict workspace);
 
-// Kernels this processor can run: 1 portable, 2 with AVX2, 3 with AVX-512
+// Return the best kernel available: 1 portable, 2 AVX2 and FMA, 3 AVX-512
 int fastcd_fused_sum_kernels(void);
+
+// Return the static lowercase name of the kernel that fastcd_fused_sum runs
+const char* fastcd_fused_sum_kernel_name(void);
 
 #endif

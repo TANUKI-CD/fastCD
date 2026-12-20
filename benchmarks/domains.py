@@ -34,6 +34,8 @@ except ImportError:  # Support direct execution from this directory
 
 DEFAULT_FIELDS = "3:1,5:1,13:1,3:5,5:2,13:5,65521:1,65521:2,2147483647:1,0:2"
 
+layout = real_benchmark.report
+
 
 def corpus(
     path: Path, p: int, d: int, n: int, trials: int, seed: int
@@ -114,64 +116,103 @@ def summary(run: dict[str, Any]) -> dict[str, Any]:
 
 
 def report(path: Path, document: dict[str, Any]) -> None:
-    lines = [
-        "# Complex and finite-field benchmark",
-        "",
-        f"Measured {document['configuration']['trials']:,} pairs per cell, "
-        f"{document['configuration']['blocks']} blocks at separate stack offsets, "
-        f"on {document['cpu']}.",
-        "",
-        "Times are means in ns/product. Ratios are paired geometric means "
-        "with 95% Student-t intervals; values above 1 favor quasilinear.",
-        "",
-        "| Field | N | Mode | Direct | Quasilinear | Direct/QL (95% CI) |",
-        "|---|---:|---|---:|---:|---|",
-    ]
-    for run in document["runs"]:
-        field = f"F({run['char']}^{run['deg']})" if run["char"] else "C"
+    """Write the report of a run of the domains protocol."""
+    configuration = document["configuration"]
+    runs = document["runs"]
+    fields = list(dict.fromkeys(layout.field(run["char"], run["deg"]) for run in runs))
+    dimensions = sorted({run["dimension"] for run in runs})
+    cell = "field and dimension"
+    lines = ["# Multiplication over complex coefficients and finite fields", "", *layout.paragraph(
+        "Over the complex numbers and over finite fields, fastCD multiplies with the direct",
+        "and the quasilinear algorithm, and it selects direct multiplication through dimension",
+        "4 and the quasilinear algorithm above it. This report times both algorithms in each",
+        "field at each dimension, to show where the quasilinear algorithm becomes the faster",
+        "on the machine specified in this report. `docs/benchmark.md` describes the method in",
+        "full and interprets the archived run."),
+        "## The run", "", *layout.facts([
+            ("Processor", layout.processor(document["cpu"], None, configuration["cpu"])),
+            ("Multiplication kernels over C", layout.kernels(document.get("metadata") or {})),
+            ("Source", layout.source(document.get("git"))),
+            ("Fields", ", ".join(fields)),
+            ("Dimensions", ", ".join(map(str, dimensions))),
+            ("Corpus", f"{layout.count(configuration['trials'], 'operand pairs')} per {cell}, "
+                       f"seed {configuration['seed']}"),
+            ("Blocks", f"{configuration['blocks']} per {cell}"),
+        ]),
+        "## Reading the table", "", *layout.paragraph(
+            "A row is one field at one dimension in one mode: in batch mode an observation",
+            "makes one batch call for the whole corpus, and in single mode it makes one call",
+            "for each pair. `F(p^d)` is the field with `p^d` elements, and the JSON file",
+            "records the polynomial that defines each extension."),
+        *layout.paragraph(
+            "A block takes one observation of each algorithm in each mode, at its own stack",
+            "offset, and a time is the mean over the blocks in ns per product. The last column",
+            "divides the time of direct multiplication by that of the quasilinear algorithm",
+            "within each block and gives the geometric mean of these ratios with its 95%",
+            "Student-t interval, so a value above 1 means that quasilinear was the faster."),
+        "## Times", "",
+        "| Field | N | Mode | Direct | Quasilinear | Direct / quasilinear |",
+        "|:---|---:|:---|---:|---:|:---|"]
+    for run in runs:
         for mode, stats in run["summary"].items():
             means = stats["ns_per_product"]
-            ratio = stats["ratios_to_quasilinear"]["direct"]
-            lo, hi = ratio["ci95"]
             lines.append(
-                f"| {field} | {run['dimension']} | {mode} | "
+                f"| {layout.field(run['char'], run['deg'])} | {run['dimension']} | {mode} | "
                 f"{means['direct']['mean']:.2f} | {means['quasilinear']['mean']:.2f} | "
-                f"{ratio['geometric_mean']:.3f} ({lo:.3f}-{hi:.3f}) |"
-            )
-    lines += [
-        "",
-        "All corpus pairs were verified against an independent schoolbook "
-        "polynomial / defining-basis oracle outside timing. Complex checks use "
-        "long-double accumulation and a norm-scaled error bound.",
-        "",
-        "Raw observations, corpus hashes, selected backend, exact modulus, "
-        "runner/build/source hashes and optional baseline measurements are "
-        "recorded in the adjacent JSON. AUTO over C and finite fields selects "
-        "direct for N <= 4 and quasilinear otherwise; "
-        "these machine-specific measurements do not change the real defaults.",
-        "",
-    ]
+                f"{layout.ratio(stats['ratios_to_quasilinear']['direct'])} |")
+    lines.append("")
+    lines += layout.backends(runs, "backend", "each finite-field row")
+    if configuration.get("baseline"):
+        lines += ["## Three real products", "", *layout.paragraph(
+            "A complex product can also be formed from three real quasilinear products, and",
+            "the runner timed that construction as a third task. The last column divides its",
+            "time by the time of the quasilinear product over C within each block, so a value",
+            "above 1 means that the product over C was the faster."),
+            "| N | Mode | Three real products | Three real / quasilinear |",
+            "|---:|:---|---:|:---|"]
+        for run in runs:
+            for mode, stats in run["summary"].items():
+                if "three_real" in stats["ns_per_product"]:
+                    lines.append(
+                        f"| {run['dimension']} | {mode} | "
+                        f"{stats['ns_per_product']['three_real']['mean']:.2f} | "
+                        f"{layout.ratio(stats['ratios_to_quasilinear']['three_real'])} |")
+        lines.append("")
+    finite = any(run["char"] for run in runs)
+    complex_runs = any(not run["char"] for run in runs)
+    lines += ["## Verification", "", *layout.paragraph(
+        "Before timing, the runner computed every product of every corpus with both",
+        "algorithms in both modes and compared it with a schoolbook evaluation that shares no",
+        "code with the library.",
+        "Over a finite field the comparison is exact." if finite else "",
+        "Over C the reference accumulates in `long double`, and a product passes when its"
+        " error is within a bound scaled by the norms of the operands." if complex_runs else "",
+        "Every product passed.")]
+    lines += layout.recorded(
+        "every observation", "the settings of the run", "the modulus and the backend of every cell",
+        "the hashes of the corpora, the runner, and every source file", "the build record")
     path.write_text("\n".join(lines))
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runner", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--build-metadata", type=Path)
+    parser.add_argument("--runner", type=Path, required=True, help="the fastcd_domains_benchmark executable")
+    parser.add_argument("--output", type=Path, required=True, help="JSON file to write; the Markdown report is written beside it")
+    parser.add_argument("--build-metadata", type=Path, help="build record of the runner (default: the one beside the runner)")
     parser.add_argument(
-        "--corpora", type=Path, default=Path("benchmark-corpora/domains")
+        "--corpora", type=Path, default=Path("benchmark-corpora/domains"),
+        help="directory for the operand corpora",
     )
-    parser.add_argument("--fields", default=DEFAULT_FIELDS)
-    parser.add_argument("--dimensions", default="2,4,8,16,32,64,128,256,512,1024")
-    parser.add_argument("--trials", type=int, default=10000)
-    parser.add_argument("--blocks", type=int, default=24)
-    parser.add_argument("--warmup", type=int, default=2)
-    parser.add_argument("--min-time-ms", type=float, default=20)
-    parser.add_argument("--seed", type=int, default=20261103)
-    parser.add_argument("--cpu", type=int)
-    parser.add_argument("--modes", default="batch,single")
-    parser.add_argument("--subprocess-timeout", type=float, default=3600)
+    parser.add_argument("--fields", default=DEFAULT_FIELDS, help="comma-separated char:deg pairs, where C is 0:2")
+    parser.add_argument("--dimensions", default="2,4,8,16,32,64,128,256,512,1024", help="comma-separated powers of two")
+    parser.add_argument("--trials", type=int, default=10000, help="operand pairs per cell")
+    parser.add_argument("--blocks", type=int, default=24, help="timing blocks per cell")
+    parser.add_argument("--warmup", type=int, default=2, help="untimed corpus passes before each observation")
+    parser.add_argument("--min-time-ms", type=float, default=20, help="minimum duration of one observation, in ms")
+    parser.add_argument("--seed", type=int, default=20261103, help="seed of the corpora")
+    parser.add_argument("--cpu", type=int, help="logical CPU to pin to (Linux; default: the first allowed CPU of the highest maximum frequency)")
+    parser.add_argument("--modes", default="batch,single", help="comma-separated subset of batch,single")
+    parser.add_argument("--subprocess-timeout", type=float, default=3600, help="seconds allowed for one run of the runner")
     parser.add_argument(
         "--baseline",
         action="store_true",
@@ -215,7 +256,8 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("modes must be a comma-separated subset of batch,single")
     args.modes = tuple(m for m in ("batch", "single") if m in modes)
     if args.blocks % ((3 if args.baseline else 2) * len(args.modes)):
-        parser.error("block count must balance all algorithm/mode tasks")
+        parser.error("the block count must be a multiple of the number of tasks, which is one for "
+                     "each algorithm in each mode")
     if args.baseline and any(p for p, _ in args.field_pairs):
         parser.error(
             "--baseline requires --fields 0:2; finite comparisons use the flint protocol"
@@ -232,8 +274,8 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_arguments(argv)
-    if args.cpu is None and hasattr(os, "sched_getaffinity"):
-        args.cpu = min(os.sched_getaffinity(0))
+    if args.cpu is None:
+        args.cpu = real_benchmark.default_cpu()
     if args.cpu is not None:
         if not hasattr(os, "sched_setaffinity"):
             raise ValueError("CPU affinity is unavailable on this platform")
@@ -243,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(__file__).resolve().parents[1]
     document = {
         "schema": "fastcd-domains-report-1",
-        "cpu": real_benchmark.cpu_name(),
+        "cpu": real_benchmark.cpu_name(args.cpu),
         "platform": platform.platform(),
         "numpy": np.__version__,
         "configuration": vars(args).copy(),

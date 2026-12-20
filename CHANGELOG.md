@@ -5,6 +5,67 @@ All notable changes to fastCD are recorded in this file. The project follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The C library and the
 `pyfastcd` package share one version number, defined in `src/fastcd.c`.
 
+## [1.6.0] - 2026-12-20
+
+### Added
+
+- SIMD kernels of real and complex multiplication with 2, 4, and 8 lanes. A
+  batch puts one product in each lane, and a single quasilinear product puts its
+  recursive calls there. GCC and Clang builds have kernels of 2 lanes on targets
+  with SSE2 or AArch64 SIMD, and x86 builds also have kernels for AVX2 and
+  AVX-512 (CMake option `FASTCD_ENABLE_MUL_SIMD`), among which the library
+  selects by the processor when a product runs. Every lane count returns the
+  bits of the scalar code.
+- `fastcd_simd_lanes` and `fastcd_simd_name`, which report the kernels of
+  multiplication that the processor runs, and `fastcd_sum_simd_name`, which
+  reports the kernel of the fused sums.
+- `FASTCD_ALGORITHM_OCTONION_RANK44`, and `"octonion_rank44"` in `pyfastcd`: a
+  specialized kernel that multiplies octonions over R and over C with 44
+  multiplications and 60 additions, where direct multiplication uses 64 and 56.
+  It is selected by name at dimension 8, `AUTO` never selects it, and its
+  results can differ from those of direct multiplication in the last bits.
+- Benchmarks of the SIMD kernels (`benchmarks/simd.py`), a report that combines
+  the results of several machines (`benchmarks/machines.py`), and a comparison
+  of speed and rounding error with the Kyosu and hypercomplex libraries
+  (`benchmarks/compare.py`).
+- A step of the stability study that checks that every named algorithm returns
+  the bits of an earlier release (`benchmarks/stability_release.py`).
+
+### Changed
+
+- `AUTO` selects its algorithm for real products by target as well as by
+  dimension, with one set of choices for x86, one for Apple silicon, and one
+  for other AArch64 targets, each the fastest in measurements on that kind of
+  processor. Its results can therefore differ in the last bits between targets
+  and from those of 1.5.1: on x86, single products at dimension 2 use direct
+  multiplication instead of quasilinear multiplication, which changes only the
+  sign of a zero result, and on AArch64 the choices differ at several
+  dimensions below 32. Builds without SIMD kernels have one rule for batches,
+  which now selects quasilinear multiplication at dimension 4 where it selected
+  direct multiplication. A product with a named algorithm returns the same bits
+  as in 1.5.1 and on every target.
+- Products are faster at every dimension: on the Xeon Gold 6148 of the
+  benchmark, single products are 1.2 to 2.3 times and batches 1.5 to 2.8 times
+  as fast as in 1.5.1.
+- Workspace lengths of products above dimension 16 in builds with SIMD kernels.
+  As before, programs obtain them from the query functions.
+- Fused sums of products and the covariance are no longer described as
+  experimental.
+- The documentation says "element" where it said "record" for the stored
+  coefficients of one element.
+
+### Fixed
+
+- The alternating product and the commutator over C (`FASTCD_OP_IMAG_CROSS` and
+  `FASTCD_OP_COMMUTATOR`, and `imag_cross` and `commutator` in `pyfastcd` for
+  complex parents) no longer lose accuracy when the scalar parts of the operands
+  are much larger than the imaginary parts. They computed the whole product and
+  removed the terms of the scalar parts afterwards, which cancelled, and they
+  now multiply copies whose scalar parts are zero, so the result does not depend
+  on those parts. Their workspace over C is `4N` doubles longer, as
+  `fastcd_workspace_size_c128` reports for those operations. Real and
+  finite-field results were not affected.
+
 ## [1.5.1] - 2026-11-22
 
 ### Changed

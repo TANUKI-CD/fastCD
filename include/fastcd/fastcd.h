@@ -93,12 +93,21 @@ typedef enum {
  * dimension and kind of call, and fastcd_default_algorithm,
  * fastcd_default_batch_algorithm, and fastcd_default_sum_algorithm report its
  * choice for single products, batches, and fused sums.
+ *
+ * These three are the algorithms of the library, each defined at every level
+ * of the Cayley-Dickson tower. A further value of the type selects a
+ * specialized kernel, a fixed circuit for one algebra: OCTONION_RANK44
+ * multiplies octonions, over R or C, with 44 multiplications and 60
+ * additions where DIRECT uses 64 and 56, and its results can differ from
+ * those of DIRECT in the last bits. It is supported at dimension 8 only, and
+ * AUTO does not select it.
  */
 typedef enum {
     FASTCD_ALGORITHM_AUTO = 0,
     FASTCD_ALGORITHM_DIRECT,
     FASTCD_ALGORITHM_CARIOW_CARIOWA,
-    FASTCD_ALGORITHM_QUASILINEAR
+    FASTCD_ALGORITHM_QUASILINEAR,
+    FASTCD_ALGORITHM_OCTONION_RANK44
 } FastCDAlgorithm;
 
 #define FASTCD_CARIOW_CARIOWA_MAX_DIMENSION ((size_t)1024)
@@ -138,6 +147,35 @@ FASTCD_API const char* fastcd_status_string(FastCDStatus status);
 // Return the static lowercase name of a FastCDAlgorithm value
 FASTCD_API const char* fastcd_algorithm_string(FastCDAlgorithm algorithm);
 
+/*
+ * GCC and Clang builds for targets with SSE2 or AArch64 SIMD have SIMD
+ * kernels of real and complex multiplication, which carry several
+ * independent computations in the lanes of each instruction: 2 with SSE2 or
+ * AArch64 SIMD and, in x86 builds with FASTCD_ENABLE_MUL_SIMD on (the
+ * default), 4 with AVX2 and 8 with AVX-512. Every lane count returns the
+ * result of the scalar code, so the two functions below describe the speed
+ * of a product and never its value. They report the lane count and the
+ * instruction set of the widest kernels that the processor runs, the name
+ * being one of "sse2", "neon", "avx2", and "avx512", or 1 and "scalar" when
+ * the build has no SIMD kernels. The fused sums and the finite-field kernels
+ * select their instruction sets separately.
+ */
+// Return the lane count of the widest kernels that this processor runs
+FASTCD_API int fastcd_simd_lanes(void);
+
+// Return the static lowercase name of their instruction set
+FASTCD_API const char* fastcd_simd_name(void);
+
+/*
+ * The fused sums have kernels of their own, of which the library runs the
+ * best that the processor supports: "avx512", "avx2", which also needs the
+ * fused multiply-add instructions of the processor, or "portable", which is
+ * the only kernel of a build for another target or without
+ * FASTCD_ENABLE_SUM_SIMD.
+ */
+// Return the static lowercase name of the kernel that the fused sums run
+FASTCD_API const char* fastcd_sum_simd_name(void);
+
 /* ---------- Dimension utilities ---------- */
 
 // Check whether dimension is a nonzero power of two
@@ -156,8 +194,8 @@ FASTCD_API FastCDStatus fastcd_default_algorithm(size_t dimension,
         FastCDAlgorithm* algorithm);
 
 /* fastcd_mul_batch_f64 uses this choice for two or more products and the
- * single-product choice for one. The two can differ only in builds with the
- * two-lane SIMD kernels, and only through dimension 512. */
+ * single-product choice for one. The two can differ only in builds with SIMD
+ * kernels, and only below dimension 32. */
 // Write the algorithm that FASTCD_ALGORITHM_AUTO selects for a batch
 FASTCD_API FastCDStatus fastcd_default_batch_algorithm(size_t dimension,
         FastCDAlgorithm* algorithm);

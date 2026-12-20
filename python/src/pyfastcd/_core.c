@@ -309,7 +309,8 @@ static const FastCDAlgorithm pyfastcd_algorithms[] = {
     FASTCD_ALGORITHM_AUTO,
     FASTCD_ALGORITHM_DIRECT,
     FASTCD_ALGORITHM_CARIOW_CARIOWA,
-    FASTCD_ALGORITHM_QUASILINEAR
+    FASTCD_ALGORITHM_QUASILINEAR,
+    FASTCD_ALGORITHM_OCTONION_RANK44
 };
 
 #define PYFASTCD_ALGORITHM_COUNT \
@@ -351,11 +352,12 @@ static int pyfastcd_algorithm_from_name(PyObject* name,
     }
     PyErr_Format(PyExc_ValueError,
             "unknown multiplication algorithm %R; expected one of "
-            "'%s', '%s', '%s', or '%s'", name,
+            "'%s', '%s', '%s', or '%s', or '%s' at dimension 8", name,
             fastcd_algorithm_string(FASTCD_ALGORITHM_AUTO),
             fastcd_algorithm_string(FASTCD_ALGORITHM_DIRECT),
             fastcd_algorithm_string(FASTCD_ALGORITHM_CARIOW_CARIOWA),
-            fastcd_algorithm_string(FASTCD_ALGORITHM_QUASILINEAR));
+            fastcd_algorithm_string(FASTCD_ALGORITHM_QUASILINEAR),
+            fastcd_algorithm_string(FASTCD_ALGORITHM_OCTONION_RANK44));
     return -1;
 }
 
@@ -1508,9 +1510,11 @@ static PyObject* pyfastcd_apply_elements_entry(PyObject* Py_UNUSED(module),
         PyErr_SetString(PyExc_ValueError, "invalid operation or basis index");
         return NULL;
     }
+    // The library rejects the octonion kernel where it does not exist
     if (algorithm_value != FASTCD_ALGORITHM_AUTO
             && algorithm_value != FASTCD_ALGORITHM_DIRECT
-            && algorithm_value != FASTCD_ALGORITHM_QUASILINEAR) {
+            && algorithm_value != FASTCD_ALGORITHM_QUASILINEAR
+            && algorithm_value != FASTCD_ALGORITHM_OCTONION_RANK44) {
         PyErr_SetString(PyExc_ValueError,
                 "unsupported multiplication algorithm");
         return NULL;
@@ -2476,11 +2480,12 @@ static PyObject* pyfastcd_element_copy_method(PyObject* self,
 PyDoc_STRVAR(pyfastcd_element_copy_doc,
 "copy($self, /)\n"
 "--\n\n"
-"Return an independent copy of this element.\n\n"
+"Return an independent copy of this element.\n"
+"\n"
 "Returns\n"
 "-------\n"
 "Element\n"
-"    A new immutable element with a distinct inline coefficient buffer.");
+"    A new element with its own coefficient storage.");
 
 // Expose Cayley-Dickson conjugation as an element method
 static PyObject* pyfastcd_element_conjugate(PyObject* self,
@@ -2495,12 +2500,18 @@ static PyObject* pyfastcd_element_conjugate(PyObject* self,
 PyDoc_STRVAR(pyfastcd_element_conjugate_doc,
 "conjugate($self, /)\n"
 "--\n\n"
-"Return the standard Cayley-Dickson conjugate.\n\n"
+"Return the conjugate of this element.\n"
+"\n"
 "Returns\n"
 "-------\n"
 "Element\n"
-"    A new element with the scalar coordinate preserved and every\n"
-"    imaginary coordinate negated.");
+"    A new element with coordinate zero kept and every other coordinate\n"
+"    negated.\n"
+"\n"
+"Notes\n"
+"-----\n"
+"Only the signs of coordinates change, so complex coefficients are not\n"
+"conjugated and the Frobenius map of a finite field is not applied.");
 
 // Expose imaginary-part extraction as an element method
 static PyObject* pyfastcd_element_imag_part(PyObject* self,
@@ -2515,12 +2526,13 @@ static PyObject* pyfastcd_element_imag_part(PyObject* self,
 PyDoc_STRVAR(pyfastcd_element_imag_part_doc,
 "imag_part($self, /)\n"
 "--\n\n"
-"Return the imaginary part of this element.\n\n"
+"Return the imaginary part of this element.\n"
+"\n"
 "Returns\n"
 "-------\n"
 "Element\n"
-"    A new element with coordinate zero replaced by zero and all other\n"
-"    coordinates preserved.");
+"    A new element with coordinate zero set to zero and the other\n"
+"    coordinates kept.");
 
 // Return the bilinear coefficient pairing of two elements
 static PyObject* pyfastcd_element_inner(PyObject* self_object,
@@ -2554,33 +2566,36 @@ static PyObject* pyfastcd_element_inner(PyObject* self_object,
     return PyFloat_FromDouble(value);
 }
 
-PyDoc_STRVAR(
-    pyfastcd_element_inner_doc,
-    "inner($self, other, /)\n"
-    "--\n"
-    "\n"
-    "Return the bilinear coefficient pairing with ``other``.\n"
-    "\n"
-    "Parameters\n"
-    "----------\n"
-    "other : Element\n"
-    "    Element of the same algebra.\n"
-    "\n"
-    "Returns\n"
-    "-------\n"
-    "float, complex, or coefficient-field Element\n"
-    "    The bilinear sum of coordinate products; coefficients are not conjugated.\n"
-    "\n"
-    "Raises\n"
-    "------\n"
-    "TypeError\n"
-    "    If ``other`` is not an Element.\n"
-    "ValueError\n"
-    "    If the two elements have different parents.\n"
-    "\n"
-    "Notes\n"
-    "-----\n"
-    "Accumulation is not compensated or scaled.");
+PyDoc_STRVAR(pyfastcd_element_inner_doc,
+"inner($self, other, /)\n"
+"--\n\n"
+"Return the coefficient pairing with ``other``.\n"
+"\n"
+"The pairing of ``x`` and ``y`` is ``sum_i x_i*y_i``: the Euclidean inner\n"
+"product over R, and bilinear, without conjugation, over C.\n"
+"\n"
+"Parameters\n"
+"----------\n"
+"other : Element\n"
+"    An element of the same parent.\n"
+"\n"
+"Returns\n"
+"-------\n"
+"float, complex, or Element\n"
+"    A float over R, a complex over C, and over a finite field an Element\n"
+"    whose parent is the coefficient field.\n"
+"\n"
+"Raises\n"
+"------\n"
+"TypeError\n"
+"    If ``other`` is not an Element.\n"
+"ValueError\n"
+"    If ``other`` has another parent.\n"
+"\n"
+"Notes\n"
+"-----\n"
+"Over R the sum is accumulated in order, without compensation or scaling,\n"
+"and over a finite field it is exact.");
 
 // Return the sum of the squared coefficients of an element
 static PyObject* pyfastcd_element_norm_squared(PyObject* self_object,
@@ -2602,21 +2617,12 @@ static PyObject* pyfastcd_element_norm_squared(PyObject* self_object,
 }
 
 PyDoc_STRVAR(pyfastcd_element_norm_squared_doc,
-             "norm_squared($self, /)\n"
-             "--\n"
-             "\n"
-             "Return the quadratic form sum(x_i**2) in the coefficient field.\n"
-             "\n"
-             "Returns\n"
-             "-------\n"
-             "float, complex, or coefficient-field Element\n"
-             "    The sum of squared CD coefficients, as in quadratic_norm().\n"
-             "\n"
-             "Notes\n"
-             "-----\n"
-             "A coefficient-field scalar c has quadratic norm c*c.\n"
-             "Over R it uses scaled accumulation to reduce overflow and underflow.\n"
-             "NaN and infinity follow IEEE-754 behavior.");
+"norm_squared($self, /)\n"
+"--\n\n"
+"Return the same value as ``quadratic_norm()``.\n"
+"\n"
+"Over C this is the bilinear ``sum_i x_i**2``, not the Hermitian\n"
+"``sum_i abs(x_i)**2`` that the name might suggest.");
 
 // Return the Euclidean coefficient norm of an element
 static PyObject* pyfastcd_element_norm(PyObject* self_object,
@@ -2626,23 +2632,19 @@ static PyObject* pyfastcd_element_norm(PyObject* self_object,
 
 PyDoc_STRVAR(pyfastcd_element_norm_doc,
 "norm($self, /)\n"
-"--\n"
-"\n"
-"Return the Euclidean norm for real coefficients.\n"
+"--\n\n"
+"Return the Euclidean norm of this element.\n"
 "\n"
 "Returns\n"
 "-------\n"
 "float\n"
-"    The same value returned by ``abs(self)``.\n"
+"    The norm, computed with scaled accumulation, which avoids needless\n"
+"    overflow and underflow. ``abs(self)`` returns the same value.\n"
 "\n"
 "Raises\n"
 "------\n"
 "TypeError\n"
-"    For complex or finite parents; use quadratic_norm() instead.\n"
-"\n"
-"Notes\n"
-"-----\n"
-"Scaled accumulation reduces avoidable finite overflow and underflow.");
+"    If the coefficients are not real; use ``quadratic_norm()`` instead.");
 
 // Return a normalized copy of an element
 static PyObject* pyfastcd_element_normalized(PyObject* self,
@@ -2656,27 +2658,26 @@ static PyObject* pyfastcd_element_normalized(PyObject* self,
 
 PyDoc_STRVAR(pyfastcd_element_normalized_doc,
 "normalized($self, /)\n"
-"--\n"
-"\n"
-"Return a real element divided by its Euclidean norm.\n"
+"--\n\n"
+"Divide this element by its Euclidean norm.\n"
 "\n"
 "Returns\n"
 "-------\n"
 "Element\n"
-"    A newly allocated normalized element.\n"
+"    The element ``x / norm(x)``, as a new element.\n"
 "\n"
 "Raises\n"
 "------\n"
 "TypeError\n"
-"    If the parent has complex or finite coefficients.\n"
+"    If the coefficients are not real.\n"
 "ZeroDivisionError\n"
-"    If every coefficient is exactly zero.  No near-zero tolerance is\n"
-"    applied.\n"
+"    If every coefficient is exactly zero; no tolerance is applied to\n"
+"    small elements.\n"
 "\n"
 "Notes\n"
 "-----\n"
-"Scaled norm accumulation reduces avoidable finite overflow and underflow.\n"
-"NaN and infinity follow the native IEEE-754 path.");
+"The norm uses scaled accumulation, which avoids needless overflow and\n"
+"underflow.");
 
 // Return the canonical conjugate-over-norm-squared reciprocal
 static PyObject* pyfastcd_element_reciprocal(PyObject* self,
@@ -2690,26 +2691,30 @@ static PyObject* pyfastcd_element_reciprocal(PyObject* self,
 
 PyDoc_STRVAR(pyfastcd_element_reciprocal_doc,
 "reciprocal($self, /)\n"
-"--\n"
-"\n"
-"Return ``conjugate(self) / norm_squared(self)``.\n"
+"--\n\n"
+"Return the reciprocal of this element.\n"
 "\n"
 "Returns\n"
 "-------\n"
 "Element\n"
-"    The newly allocated canonical reciprocal.\n"
+"    A new element ``conjugate(x) / Q(x)``, where ``Q(x)`` is\n"
+"    ``quadratic_norm()``.\n"
 "\n"
 "Raises\n"
 "------\n"
 "ZeroDivisionError\n"
-"    If the quadratic norm is zero, including nonzero isotropic complex\n"
-"    or finite elements. No near-zero tolerance is applied.\n"
+"    Over R, if the element is zero, and over C and finite fields, if the\n"
+"    computed ``Q(x)`` is zero, which happens for some nonzero elements.\n"
 "\n"
 "Notes\n"
 "-----\n"
-"The result satisfies the individual products ``self*r == 1`` and\n"
-"``r*self == 1`` in exact arithmetic.  In higher nonassociative algebras it\n"
-"is not a general left- or right-division solver.");
+"Over R the division is scaled, which avoids needless overflow and\n"
+"underflow, so an element whose computed ``Q(x)`` underflows to zero still\n"
+"has a reciprocal.\n"
+"\n"
+"In exact arithmetic the reciprocal ``r`` satisfies ``x*r == 1`` and\n"
+"``r*x == 1``. From dimension 16 on, ``r*(x*y)`` need not equal ``y``, so\n"
+"multiplying by the reciprocal does not undo a multiplication in general.");
 
 // Return an element square through the specialized native kernel
 static PyObject* pyfastcd_element_square(PyObject* self,
@@ -2724,16 +2729,19 @@ static PyObject* pyfastcd_element_square(PyObject* self,
 PyDoc_STRVAR(pyfastcd_element_square_doc,
 "square($self, /)\n"
 "--\n\n"
-"Return the square using the specialized linear-time identity.\n\n"
+"Return the square of this element, computed by the linear-time square kernel.\n"
+"\n"
 "Returns\n"
 "-------\n"
 "Element\n"
-"    A new element equal in exact arithmetic to ``self**2``.\n\n"
+"    A new element equal to ``x**2`` in exact arithmetic.\n"
+"\n"
 "Notes\n"
 "-----\n"
-"For ``self = alpha + u``, the kernel evaluates\n"
-"``(alpha**2 - inner(u, u)) + 2*alpha*u``.  Its operation order may round\n"
-"differently from general ``self*self``.");
+"For ``x = alpha + u``, with scalar part ``alpha`` and imaginary part\n"
+"``u``, the kernel evaluates\n"
+"``x**2 = (alpha**2 - inner(u, u)) + 2*alpha*u``, which may round\n"
+"differently from ``x * x``.");
 
 // Return the alternating product of the imaginary parts of two elements
 static PyObject* pyfastcd_element_imag_cross(PyObject* self,
@@ -2752,33 +2760,32 @@ static PyObject* pyfastcd_element_imag_cross(PyObject* self,
 
 PyDoc_STRVAR(pyfastcd_element_imag_cross_doc,
 "imag_cross($self, other, /)\n"
-"--\n"
-"\n"
-"Return the alternating product of the imaginary parts with ``other``.\n"
+"--\n\n"
+"Return the alternating product of the imaginary parts.\n"
 "\n"
 "Parameters\n"
 "----------\n"
 "other : Element\n"
-"    Element of the same algebra.\n"
+"    An element of the same parent.\n"
 "\n"
 "Returns\n"
 "-------\n"
 "Element\n"
-"    The value ``(X*Y - Y*X)/2``, where ``X`` and ``Y`` are the imaginary\n"
-"    parts.  Its scalar coordinate is zero.\n"
+"    A new element ``(X*Y - Y*X)/2``, where ``X`` and ``Y`` are the\n"
+"    imaginary parts of ``self`` and ``other``. Coordinate zero is zero.\n"
 "\n"
 "Raises\n"
 "------\n"
 "TypeError\n"
 "    If ``other`` is not an Element.\n"
 "ValueError\n"
-"    If the two elements have different parents.\n"
+"    If ``other`` has another parent.\n"
 "\n"
 "Notes\n"
 "-----\n"
-"Scalar coordinates are ignored.  At dimension four this agrees with the\n"
-"ordinary vector cross product under fastCD's basis orientation; higher-\n"
-"dimensional vector identities need not hold.");
+"At dimension four this is the three-dimensional vector cross product in\n"
+"the basis ``e_1, e_2, e_3``. At higher dimensions it need not satisfy the\n"
+"identities of that cross product.");
 
 // Return the multiplication commutator of two elements
 static PyObject* pyfastcd_element_commutator(PyObject* self,
@@ -2797,31 +2804,31 @@ static PyObject* pyfastcd_element_commutator(PyObject* self,
 
 PyDoc_STRVAR(pyfastcd_element_commutator_doc,
 "commutator($self, other, /)\n"
-"--\n"
-"\n"
-"Return the algebra commutator with ``other``.\n"
+"--\n\n"
+"Return the commutator ``self*other - other*self``.\n"
 "\n"
 "Parameters\n"
 "----------\n"
 "other : Element\n"
-"    Element of the same algebra.\n"
+"    An element of the same parent.\n"
 "\n"
 "Returns\n"
 "-------\n"
 "Element\n"
-"    A new value ``self*other - other*self``.\n"
+"    A new element ``x*y - y*x``, for ``x`` this element and ``y`` the\n"
+"    other.\n"
 "\n"
 "Raises\n"
 "------\n"
 "TypeError\n"
 "    If ``other`` is not an Element.\n"
 "ValueError\n"
-"    If the two elements have different parents.\n"
+"    If ``other`` has another parent.\n"
 "\n"
 "Notes\n"
 "-----\n"
-"The optimized matrix-free alternating-product schedule does not form and\n"
-"subtract two independent complete products.");
+"The commutator is computed as twice ``imag_cross()``, not from two\n"
+"products, so it may round differently from ``x*y - y*x``.");
 
 // Return the multiplication anticommutator of two elements
 static PyObject* pyfastcd_element_anticommutator(PyObject* self,
@@ -2840,31 +2847,32 @@ static PyObject* pyfastcd_element_anticommutator(PyObject* self,
 
 PyDoc_STRVAR(pyfastcd_element_anticommutator_doc,
 "anticommutator($self, other, /)\n"
-"--\n"
-"\n"
-"Return the algebra anticommutator with ``other``.\n"
+"--\n\n"
+"Return the anticommutator ``self*other + other*self``.\n"
 "\n"
 "Parameters\n"
 "----------\n"
 "other : Element\n"
-"    Element of the same algebra.\n"
+"    An element of the same parent.\n"
 "\n"
 "Returns\n"
 "-------\n"
 "Element\n"
-"    A new value ``self*other + other*self``.\n"
+"    A new element ``x*y + y*x``, for ``x`` this element and ``y`` the\n"
+"    other.\n"
 "\n"
 "Raises\n"
 "------\n"
 "TypeError\n"
 "    If ``other`` is not an Element.\n"
 "ValueError\n"
-"    If the two elements have different parents.\n"
+"    If ``other`` has another parent.\n"
 "\n"
 "Notes\n"
 "-----\n"
-"The native implementation uses a linear-time scalar-imaginary identity\n"
-"rather than forming two complete products.");
+"The anticommutator is computed with O(N) operations from the scalar and\n"
+"imaginary parts, not from two products, so it may round differently from\n"
+"``x*y + y*x``.");
 
 // Return the associator of three compatible elements
 static PyObject* pyfastcd_element_associator(PyObject* self_object,
@@ -2927,25 +2935,29 @@ static PyObject* pyfastcd_element_associator(PyObject* self_object,
 PyDoc_STRVAR(pyfastcd_element_associator_doc,
 "associator($self, y, z, /)\n"
 "--\n\n"
-"Return the associator ``(self*y)*z - self*(y*z)``.\n\n"
+"Return the associator ``(self*y)*z - self*(y*z)``.\n"
+"\n"
 "Parameters\n"
 "----------\n"
 "y, z : Element\n"
-"    Elements of the same algebra as ``self``.\n\n"
+"    Elements of the same parent as ``self``.\n"
+"\n"
 "Returns\n"
 "-------\n"
 "Element\n"
-"    The newly allocated associator.\n\n"
+"    A new element ``(x*y)*z - x*(y*z)``, for ``x`` this element.\n"
+"\n"
 "Raises\n"
 "------\n"
 "TypeError\n"
-"    If either operand is not an Element.\n"
+"    If ``y`` or ``z`` is not an Element.\n"
 "ValueError\n"
-"    If an element has a different parent.\n\n"
+"    If ``y`` or ``z`` has another parent.\n"
+"\n"
 "Notes\n"
 "-----\n"
-"The displayed parenthesization is part of the numerical contract once\n"
-"multiplication is nonassociative.");
+"The products are evaluated in exactly the grouping shown, which matters\n"
+"from dimension 8 on, where multiplication is not associative.");
 
 // Export element coefficients to a copied or zero-copy NumPy array
 static PyObject* pyfastcd_element_to_numpy(PyObject* self,
@@ -2977,22 +2989,19 @@ static PyObject* pyfastcd_element_to_numpy(PyObject* self,
 
 PyDoc_STRVAR(pyfastcd_element_to_numpy_doc,
 "to_numpy($self, /, *, copy=True)\n"
-"--\n"
-"\n"
-"Return the coefficients as a NumPy array.\n"
+"--\n\n"
+"Return the coefficients as an ndarray.\n"
 "\n"
 "Parameters\n"
 "----------\n"
 "copy : bool, optional\n"
-"    If true, return independent writable storage.  If false, return a\n"
-"    zero-copy read-only view.\n"
+"    If ``True``, return a writable copy. If ``False``, return a read-only\n"
+"    view that shares the coefficient storage, like ``coefficients``.\n"
 "\n"
 "Returns\n"
 "-------\n"
 "numpy.ndarray\n"
-"    Native coefficients with the parent's dtype and coefficient_shape.\n"
-"    Elements over finite extension fields have shape (dimension, deg);\n"
-"    field scalars have shape () at degree one, otherwise (deg,).\n"
+"    The coefficients, with the parent's dtype and ``coefficient_shape``.\n"
 "\n"
 "Raises\n"
 "------\n"
@@ -3001,8 +3010,8 @@ PyDoc_STRVAR(pyfastcd_element_to_numpy_doc,
 "\n"
 "Notes\n"
 "-----\n"
-"A zero-copy view retains this Element as its owner.  ``np.asarray(self)``\n"
-"and ``memoryview(self)`` expose the same read-only native storage.");
+"A view keeps this element alive. ``np.asarray(self)`` and\n"
+"``memoryview(self)`` read the same storage without copying it.");
 
 // Return the algebra call and coefficients needed to pickle an element
 static PyObject* pyfastcd_element_reduce(PyObject* self_object,
@@ -3197,65 +3206,72 @@ static PyObject* pyfastcd_element_array_ufunc(PyObject* self,
 
 PyDoc_STRVAR(pyfastcd_element_array_ufunc_doc,
 "__array_ufunc__($self, ufunc, method, *inputs, **kwargs)\n"
-"--\n"
+"--\n\n"
+"Apply a supported NumPy ufunc with its algebraic meaning.\n"
 "\n"
-"Dispatch the intentional NumPy ufunc subset algebraically.\n"
+"The supported ufuncs, called directly, are ``add``, ``subtract``,\n"
+"``multiply``, ``true_divide``, ``power``, ``negative``, ``positive``,\n"
+"``square``, ``conjugate``, ``absolute``, ``equal``, and ``not_equal``.\n"
+"Each does what the matching operator or method does, so ``multiply`` is\n"
+"the Cayley-Dickson product, never a coordinatewise product, and\n"
+"``absolute`` needs real coefficients. Only ``multiply`` accepts ``out=``,\n"
+"which must be an ElementArray or an ndarray with exactly the shape of the\n"
+"result and the parent's dtype.\n"
 "\n"
-"Supported ``__call__`` ufuncs are ``add``, ``subtract``, ``true_divide``,\n"
-"``power``, ``negative``, ``positive``, ``multiply``, ``square``,\n"
-"``conjugate``, ``absolute``, ``equal``, and ``not_equal``.\n"
-"Multiplication remains Cayley-Dickson multiplication, never\n"
-"coordinatewise multiplication.  Only multiplication accepts ``out=``; the\n"
-"output must be an exact-shape ElementArray or ndarray in the parent dtype.\n"
-"\n"
-"Unsupported ufuncs, nonscalar raw ndarray operands, methods such as\n"
-"``reduce``, and extra keyword options return ``NotImplemented`` and normally\n"
-"cause NumPy to raise ``TypeError``.  Compatible zero-dimensional ndarrays are\n"
-"coefficient scalars. Conjugation fixes coefficients; absolute requires R.");
+"A zero-dimensional ndarray with a suitable dtype counts as a coefficient\n"
+"scalar. Any other ufunc, ufunc method such as ``reduce``, keyword option,\n"
+"or operand, such as a nonscalar ndarray, returns ``NotImplemented``, so\n"
+"NumPy raises ``TypeError`` unless another operand handles the call.");
 
 PyDoc_STRVAR(pyfastcd_element_algebra_doc,
-"Algebra or FiniteField: The cached parent.\n"
+"Algebra or FiniteField: The parent of this element.\n"
 "\n"
-"Structural results have this parent. Finite quadratic norms and inner\n"
-"products return an Element over the coefficient FiniteField instead.");
+"The methods that return elements return them in this parent, except that\n"
+"over a finite field ``inner()`` and ``quadratic_norm()`` return an Element\n"
+"of the coefficient field.");
 
 PyDoc_STRVAR(pyfastcd_element_dimension_doc,
-"int: Number of coefficients over the selected field.");
+"int: The number of coefficients of this element.");
 
 PyDoc_STRVAR(pyfastcd_element_level_doc,
-"int: Doubling level ``n`` satisfying ``dimension == 2**n``.");
+"int: Parent level ``n`` satisfying ``dimension == 2**n``.");
 
 PyDoc_STRVAR(pyfastcd_element_real_doc,
-"The scalar CD coefficient, as float, complex, or a field Element.\n"
+"float, complex, or Element: Coordinate zero of this element.\n"
 "\n"
-"A coefficient-field scalar returns a copy of itself.");
+"The value is a float over R, a complex over C, and over a finite field an\n"
+"Element whose parent is the coefficient field. A scalar of a coefficient\n"
+"field returns a copy of itself.");
 
 PyDoc_STRVAR(pyfastcd_element_imag_doc,
-"Element: Imaginary part in newly allocated storage.\n\n"
-"Coordinate zero is replaced by zero.  This is equivalent to\n"
-"``self.imag_part()`` and never aliases ``self``.");
+"Element: The imaginary part, as a new element.\n"
+"\n"
+"This is equivalent to ``imag_part()``; it is not a view.");
 
 PyDoc_STRVAR(pyfastcd_element_coefficients_doc,
-"numpy.ndarray: Read-only zero-copy coefficient storage.\n"
+"numpy.ndarray: A read-only view of the coefficient storage.\n"
 "\n"
-"The view uses the parent's dtype and coefficient_shape and retains this\n"
-"Element as owner. Use to_numpy(copy=True) for independent writable storage.");
+"No coefficients are copied. The view has the parent's dtype and\n"
+"``coefficient_shape`` and keeps this element alive, and\n"
+"``to_numpy(copy=True)`` returns storage that can be written.");
 
 PyDoc_STRVAR(pyfastcd_element_shape_doc,
-"tuple[int, ...]: The parent's complete coefficient_shape.\n"
+"tuple[int, ...]: The parent's ``coefficient_shape``.\n"
 "\n"
-"Elements have shape (dimension,), or (dimension, deg) over finite\n"
-"extensions. Field scalars have shape () at degree one, otherwise (deg,).");
+"An element has shape ``(dimension,)``, or ``(dimension, deg)`` over an\n"
+"extension field of degree ``deg``. A scalar of a coefficient field has\n"
+"shape ``()`` at degree one and ``(deg,)`` otherwise.");
 
 PyDoc_STRVAR(pyfastcd_element_dtype_doc,
-"numpy.dtype: Parent storage dtype.\n"
+"numpy.dtype: The parent's coefficient dtype.\n"
 "\n"
-"float64 over R, complex128 over C, or uint32 over finite fields.");
+"It is float64 over R, complex128 over C, and uint32 over finite fields.");
 
 PyDoc_STRVAR(pyfastcd_element_array_priority_doc,
-"float: NumPy dispatch priority, ``1000.0``.\n\n"
-"This lets supported mixed ufunc calls reach fastCD before ordinary ndarray\n"
-"coordinate semantics are selected.");
+"float: The NumPy dispatch priority, ``1000.0``.\n"
+"\n"
+"The priority makes NumPy pass a supported ufunc call with mixed operands\n"
+"to this class instead of treating the element as an array of coordinates.");
 
 static PyGetSetDef pyfastcd_element_getset[] = {
     {"algebra", pyfastcd_element_get_algebra, NULL,
@@ -3286,15 +3302,23 @@ static PyObject* pyfastcd_element_quadratic_norm(PyObject* self, PyObject* args)
 
 PyDoc_STRVAR(pyfastcd_element_quadratic_norm_doc,
 "quadratic_norm($self, /)\n"
-"--\n"
+"--\n\n"
+"Return the quadratic form ``Q(x) = sum_i x_i**2`` of this element.\n"
 "\n"
-"Return Q(x) = sum_i x_i**2 in the coefficient field.\n"
+"Returns\n"
+"-------\n"
+"float, complex, or Element\n"
+"    A float over R, a complex over C, and over a finite field an Element\n"
+"    whose parent is the coefficient field.\n"
 "\n"
-"The result is a float over R, complex over C, or an Element with the\n"
-"FiniteField parent over finite fields. CD conjugation fixes coefficients;\n"
-"x * x.conjugate() equals the scalar embedding of Q(x) in exact arithmetic.\n"
-"Over R it uses scaled accumulation.\n"
-"For a coefficient-field scalar c, Q(c)=c*c, not the relative field norm.");
+"Notes\n"
+"-----\n"
+"Over R the sum uses scaled accumulation, which avoids needless overflow\n"
+"and underflow. Over C and finite fields the form can vanish on nonzero\n"
+"elements. In exact arithmetic ``x * x.conjugate()`` is the element with\n"
+"``Q(x)`` at coordinate zero and zeros elsewhere. For a scalar ``c`` of a\n"
+"coefficient field, ``Q(c)`` is ``c*c``, not the norm of ``c`` over the\n"
+"prime field.");
 
 static PyMethodDef pyfastcd_element_methods[] = {
     {"__class_getitem__", Py_GenericAlias, METH_O | METH_CLASS,
@@ -5139,38 +5163,44 @@ static PyNumberMethods pyfastcd_element_number = {
 #  define PYFASTCD_ITEMS_AT_END 0
 #endif
 
-PyDoc_STRVAR(
-    pyfastcd_element_type_doc,
-    "An immutable element of a standard Cayley-Dickson algebra or finite field.\n"
-    "\n"
-    "Construct with an Algebra parent or a FiniteField parent. Direct Element\n"
-    "construction and subclassing are unsupported. Storage is contiguous and\n"
-    "uses the parent's dtype and coefficient_shape: float64 over R, complex128\n"
-    "over C, or uint32 polynomial coordinates over finite fields.\n"
-    "\n"
-    "Elements are immutable and hashable; values equal to coefficient scalars\n"
-    "hash like those scalars. Operations allocate new values. Finite inner\n"
-    "products and quadratic norms have the coefficient field as result parent.\n"
-    "The read-only buffer supports np.asarray(x) and memoryview(x) without a copy.\n"
-    "\n"
-    "Arithmetic operators accept compatible elements/arrays and coefficient\n"
-    "scalars. Scalars embed in CD coordinate zero for addition/subtraction and\n"
-    "scale every coordinate for multiplication/division. Named structural\n"
-    "methods require Element operands of the same parent. CD conjugation fixes\n"
-    "coefficient scalars, including complex coefficients.\n"
-    "\n"
-    "quadratic_norm() and norm_squared() return the canonical sum of squared CD\n"
-    "coefficients. norm(), abs() and normalized() require real coefficients.\n"
-    "A reciprocal requires nonzero quadratic norm; nonzero isotropic complex\n"
-    "or finite elements raise ZeroDivisionError too. A coefficient-field scalar\n"
-    "has no sequence indexing or length: inspect its polynomial coefficients.\n"
-    "\n"
-    "Integer powers use the written exponentiation-by-squaring order; x**2 uses\n"
-    "the specialized square. Negative powers first take the canonical reciprocal.\n"
-    "Real Element exponents must fit signed C long long; complex/finite elements\n"
-    "accept arbitrary Python integer exponents. Use **; ^ remains bitwise XOR.\n"
-    "Composition, associativity and cancellation do not hold throughout the full\n"
-    "CD tower. Preserve parentheses in higher-dimensional calculations.");
+PyDoc_STRVAR(pyfastcd_element_type_doc,
+"An immutable element of a Cayley-Dickson algebra or scalar of a finite field.\n"
+"\n"
+"An element belongs to a parent, an Algebra or, for a field scalar, a\n"
+"FiniteField, and it is created by the methods of the parent; the class\n"
+"cannot be called directly or subclassed. Its coefficients are stored\n"
+"contiguously with the parent's dtype and ``coefficient_shape``: float64\n"
+"over R, complex128 over C, and over a finite field the uint32 coordinates\n"
+"of each coefficient in the polynomial basis.\n"
+"\n"
+"An element is immutable and hashable, and every operation returns a new\n"
+"element. An element equal to a coefficient scalar has the hash of that\n"
+"scalar. ``np.asarray(x)`` and ``memoryview(x)`` read the coefficients\n"
+"without copying them.\n"
+"\n"
+"Operators combine an element with elements and arrays of the same parent\n"
+"and with coefficient-field scalars: ``+`` and ``-`` place a scalar at\n"
+"coordinate zero, and ``*`` and ``/`` apply it to every coordinate. The\n"
+"named methods, such as ``inner()`` and ``commutator()``, take Element\n"
+"operands of the same parent. Conjugation negates every coordinate but the\n"
+"first and leaves each coefficient as it is, so complex coefficients are\n"
+"not conjugated.\n"
+"\n"
+"``quadratic_norm()`` and ``norm_squared()`` return the sum of the squares\n"
+"of the coefficients, while ``norm()``, ``abs()``, and ``normalized()``\n"
+"need real coefficients. ``reciprocal()`` raises ``ZeroDivisionError`` when\n"
+"the quadratic norm is zero, which over C and finite fields happens for\n"
+"some nonzero elements. A scalar of a coefficient field has no length and\n"
+"cannot be indexed, and its coordinates are read through ``coefficients``.\n"
+"\n"
+"Powers are written ``x ** k``, since ``^`` is Python's bitwise XOR. An\n"
+"integer power is computed by squaring in a fixed order, with ``x ** 2``\n"
+"computed by ``square()``, and a negative power is the power of the\n"
+"reciprocal. Over R the exponent must fit a C ``long long``, and over C and\n"
+"finite fields it may be any Python integer. Multiplication is not\n"
+"associative from dimension 8 on, and from dimension 16 on a product of\n"
+"nonzero elements can be zero, so the grouping of a product must be written\n"
+"with parentheses.");
 
 static PyTypeObject PyFastCDElementType = {
     PyVarObject_HEAD_INIT(NULL, 0)

@@ -77,8 +77,9 @@ def test_report_states_what_was_verified(tmp_path):
     stats = {"mean": 1.0}
     ratio = {"geometric_mean": 2.0, "ci95": [1.5, 2.5]}
     document = {
-        "cpu": "test", "blas": None,
-        "configuration": {"trials": 64, "blocks": 60, "verify_samples": 0},
+        "cpu": "test", "blas": None, "metadata": {"sum_kernel": "avx2"},
+        "configuration": {"trials": 64, "blocks": 60, "verify_samples": 0, "cpu": 3,
+                          "seed": 1, "blas_symbol": "cblas_dgemm"},
         "runs": [{
             "dimension": 8, "count": 64, "exact_samples": 0, "samples": 1,
             "summary": {"ns_per_element": {"products": stats, "records": stats},
@@ -86,13 +87,18 @@ def test_report_states_what_was_verified(tmp_path):
         }],
     }
     driver.report(tmp_path / "r.md", document)
-    assert "verified 0 of 1 sample." in (tmp_path / "r.md").read_text()
+    text = (tmp_path / "r.md").read_text()
+    assert "evaluated no sample in `long double`" in text
+    assert "| Kernel of the fused sums | avx2 |" in text
+    # Without a BLAS library the report has no column or sentence for dgemm
+    assert "| Matrix product | not timed |" in text and "dgemm" not in text
+    assert "| 8 | 64 | 2.00 [1.50, 2.50] |" in text
     document["configuration"]["verify_samples"] = 8
     document["runs"][0]["exact_samples"] = 1
     document["runs"].append(dict(document["runs"][0], count=4, samples=16, exact_samples=8))
     driver.report(tmp_path / "r.md", document)
     text = (tmp_path / "r.md").read_text()
-    assert "verified 9 of 17 samples" in text
+    assert "evaluated 9 of the 17 samples" in " ".join(text.split())
 
 
 @pytest.fixture

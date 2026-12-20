@@ -37,7 +37,17 @@ cmake --install build --prefix "$HOME/.local"
 The default configuration builds a static library together with the test suite
 and the benchmark runner, while `-DBUILD_SHARED_LIBS=ON` builds a shared library
 instead and `-DBUILD_TESTING=OFF -DFASTCD_BUILD_BENCHMARK=OFF` builds the
-library alone. The installation provides the headers under `<fastcd/...>`, the
+library alone.
+
+Builds with GCC or Clang include SIMD kernels of multiplication, which compute
+several products, or several parts of one product, in the lanes of each
+instruction. An x86 build contains kernels for SSE2, AVX2, and AVX-512 and
+selects among them when a program runs, according to the processor, so one build
+serves every x86 processor, and `-DFASTCD_ENABLE_MUL_SIMD=OFF` leaves the AVX2
+and AVX-512 kernels out. The kernels change how fast a product is computed and
+never its result, as [SIMD kernels](c-api.md#calling-contract) explains.
+
+The installation provides the headers under `<fastcd/...>`, the
 library `libfastcd`, and a CMake package, so a CMake project links fastCD with
 
 ```cmake
@@ -96,8 +106,8 @@ The program prints `3 6 4 8 0 0 0 0`, the coefficients of `(1 + 2 e_1)(3 + 4
 e_2) = 3 + 6 e_1 + 4 e_2 + 8 e_3`, and it shows the three conventions that every
 function of the library follows.
 
-**Records.** An element of dimension `N`, a power of two, is stored as a
-*record* of `N` consecutive `double` coefficients in the standard basis
+**Storage.** An element of dimension `N`, a power of two, is stored as `N`
+consecutive `double` coefficients in the standard basis
 `e_0 = 1, e_1, ..., e_(N-1)`, with the scalar part first, and the output of a
 product must be an array separate from its inputs, although the two inputs may
 be the same array.
@@ -154,8 +164,10 @@ returns `FASTCD_SUCCESS`.
 ## Batches
 
 To multiply many pairs of elements in one call, `fastcd_mul_batch_f64` takes
-arrays of records together with their *strides*, the distance in doubles between
-the starts of successive records:
+arrays of elements together with their *strides*, the distance in doubles
+between the starts of successive elements. A batch is also the faster way to
+compute many products, because the SIMD kernels of the library compute several
+products of a batch at once, one in each lane:
 
 ```c
 #include <stdio.h>
@@ -164,7 +176,7 @@ the starts of successive records:
 
 int main(void) {
     enum { N = 8, COUNT = 1000 };
-    double* xs = malloc(COUNT * N * sizeof(double));   /* COUNT records */
+    double* xs = malloc(COUNT * N * sizeof(double));   /* COUNT elements */
     double* out = malloc(COUNT * N * sizeof(double));
     double y[N];
     size_t length;
@@ -182,7 +194,7 @@ int main(void) {
     FastCDStatus status = fastcd_mul_batch_f64(out, N, xs, N, y, 0, COUNT, N,
             length == 0 ? NULL : &workspace);
     if (status == FASTCD_SUCCESS) {
-        for (size_t i = 0; i < N; i++) printf("%g ", out[i]);   /* record 0 */
+        for (size_t i = 0; i < N; i++) printf("%g ", out[i]);   /* element 0 */
         putchar('\n');
     }
     free(scratch);
@@ -192,8 +204,8 @@ int main(void) {
 }
 ```
 
-The program prints `-1 0 3 -2 5 -4 -7 6`, the product of the first record,
-`e_1 + 2 e_2 + ... + 7 e_7`, with `e_1`. A stride of zero repeats one record
+The program prints `-1 0 3 -2 5 -4 -7 6`, the product of the first element,
+`e_1 + 2 e_2 + ... + 7 e_7`, with `e_1`. A stride of zero repeats one element
 throughout the batch, as it does here for `y`, and the batch uses one workspace,
 of the length that `fastcd_mul_workspace_size` reports, for all of its products.
 The output must not overlap either input.
@@ -249,15 +261,30 @@ auto selects direct (single) and cariow_cariowa (batch)
 3 6 4 8
 ```
 
-on a build with the two-lane SIMD batch kernels, which GCC and Clang provide on
-SSE2 and AArch64 targets; on other builds batches follow the choice for single
-products. The choices come from benchmarks of the three algorithms, which [How
-the results set the defaults](benchmark.md#how-the-results-set-the-defaults)
-reports. An explicitly selected algorithm needs the workspace that
+on an x86 processor. The choices of `AUTO` below dimension 32 depend on the
+target, because the fastest algorithm does: on Apple silicon the program reports
+`quasilinear` for both, and a build without SIMD kernels reports `direct` for
+both. [Algorithm selection](c-api.md#algorithm-selection)
+lists the choices on every target, and [How the results set the
+defaults](benchmark.md#how-the-results-set-the-defaults) reports the benchmarks
+of the three algorithms that they come from.
+
+An explicitly selected algorithm needs the workspace that
 `fastcd_mul_algorithm_workspace_size` reports for it, and
 `fastcd_algorithm_supports_dimension` tells whether an algorithm is available at
 a dimension: direct and quasilinear multiplication support every dimension, and
-Cariow-Cariowa supports dimensions through 1024.
+Cariow-Cariowa supports dimensions through 1024. A named algorithm also returns
+the same bits on every target, which a product under `AUTO` does not promise,
+since two algorithms round differently.
+
+The same argument selects a *specialized kernel*, a fixed circuit for one
+algebra that `AUTO` never chooses. fastCD has one,
+`FASTCD_ALGORITHM_OCTONION_RANK44`, which multiplies octonions, the elements of
+dimension 8, with 44 multiplications of coefficients where direct multiplication
+uses 64. A program selects it in the same way as an algorithm, with
+`fastcd_mul_with_algorithm_f64` or `fastcd_mul_batch_with_algorithm_f64` at
+`N = 8`, and [Specialized kernels](c-api.md#specialized-kernels) gives its
+rules.
 
 ## Other operations
 
@@ -415,7 +442,7 @@ Finite-field arithmetic is declared in `<fastcd/finite.h>`, and it needs two
 objects that the real and complex functions do not. A `FastCDField` describes
 the field F_(p^d), including the irreducible polynomial whose residue classes
 represent its elements, and a `FastCDPlanFF` fixes the Cayley-Dickson dimension
-over that field, so that the size of a record and of the workspace is computed
+over that field, so that the size of an element and of the workspace is computed
 once. Each coefficient occupies `d` consecutive `uint32_t` residues, constant
 term first, so an element of dimension `N` is `N * d` words, coefficient `i`
 starts at word `i * d`, and lengths, strides, and workspaces count words:
@@ -461,11 +488,9 @@ complex and finite-field interface.
 
 ## Sums of products and covariance
 
-Sums of products and covariances are available for real coefficients only, and
-they are experimental features of fastCD: they may not be fully optimized or
-ready for production use, and the code implementing them may change over time,
-but their API is expected to remain the same. `fastcd_mul_sum_f64` adds up the
-products of `count` pairs of records without storing them, because it
+Sums of products and covariances are available for real coefficients only.
+`fastcd_mul_sum_f64` adds up the
+products of `count` pairs of elements without storing them, because it
 accumulates the multiplications of the algorithm over all the pairs and applies
 the rest of the algorithm once (see [Fused sums of
 products](mathematics.md#fused-sums-of-products)), and `fastcd_covariance_f64`
@@ -514,12 +539,12 @@ int main(void) {
 The program prints `-84016 0.01001`, the scalar coordinates of the sum and of
 the covariance. The eighth argument of `fastcd_mul_sum_f64`, here `NULL`, is an
 optional `FastCDSumMapF64`, which shifts and scales the coordinates of the
-records as they are read, and when each coordinate of a sample is already stored
-as one contiguous row, `fastcd_mul_sum_planes_f64` reads that layout directly
-(see [Fused sums](c-api.md#fused-sums)). Whether a fused sum is faster than a
-batch of products followed by a sum depends on the dimension, the number of
-pairs, and the processor, and the [benchmark](benchmark.md#fused-sums) reports
-measurements.
+elements as they are read, and when each coordinate of a sample is already
+stored as one contiguous row, `fastcd_mul_sum_planes_f64` reads that layout
+directly (see [Fused sums](c-api.md#fused-sums)). Whether a fused sum is faster
+than a batch of products followed by a sum depends on the dimension, the number
+of pairs, and the processor, and the [benchmark](benchmark.md#fused-sums)
+reports measurements.
 
 ## Where to go next
 

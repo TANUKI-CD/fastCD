@@ -17,8 +17,10 @@ from pathlib import Path
 from typing import Any
 
 RUNNERS = ("fastcd_benchmark", "fastcd_domains_benchmark")
-BOOTSTRAP = "4000 paired-block resamples, seed 71193, percentile 95% interval of the median ratio"
-CORPUS_DISTRIBUTION = "uniform integers in [-2^20, 2^20) divided by 2^20, from Python random.Random"
+BOOTSTRAP = ("percentile 95% interval of the median ratio, from 4,000 resamples of the paired "
+             "blocks with seed 71193")
+CORPUS_DISTRIBUTION = ("every coordinate is an integer uniform on [-2^20, 2^20) divided by 2^20, "
+                       "drawn with Python's random.Random")
 
 
 def quantile(values: list[float], probability: float) -> float:
@@ -128,6 +130,22 @@ def build_record(directory: Path) -> dict[str, Any]:
             and (path.name in RUNNERS or path.name.startswith("libfastcd.so."))
         },
     }
+
+
+def scalar_build(directory: Path) -> Path:
+    """Return a build directory after checking that it has no SIMD kernels.
+
+    The timing comparisons between two commits, and between block sizes, are
+    made in builds configured with FASTCD_DISABLE_SIMD=1, whose build record
+    lists that definition.
+    """
+    directory = directory.resolve()
+    record = (directory / "fastcd-build-Release.txt").read_text()
+    definitions = next((line.split("=", 1)[1].split() for line in record.splitlines()
+                        if line.startswith("definitions=")), [])
+    if "FASTCD_DISABLE_SIMD=1" not in definitions:
+        raise ValueError(f"{directory} was not configured with FASTCD_DISABLE_SIMD=1")
+    return directory
 
 
 def pin(cpu: int | None) -> list[int] | None:

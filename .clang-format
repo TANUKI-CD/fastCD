@@ -1,5 +1,5 @@
-# Conventions of the original real kernels: four-space blocks, eight-space
-# continuations, type-attached pointers, and comments explaining each stage.
+# fastCD's C conventions: four-space blocks, eight-space continuations,
+# type-attached pointers, and comments left as written.
 BasedOnStyle: LLVM
 IndentWidth: 4
 ContinuationIndentWidth: 8

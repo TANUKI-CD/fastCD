@@ -1,0 +1,4118 @@
+{
+  "schema": "fastcd-compare-1",
+  "cpu": "Intel(R) Xeon(R) Gold 6148 CPU @ 2.40GHz",
+  "platform": "Linux-7.2.11-arch1-1-x86_64-with-glibc2.44",
+  "machine": "x86_64",
+  "configuration": {
+    "kyosu": "/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+    "eve": "/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+    "library": "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+    "include": "/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+    "build_dir": "/hdd/math/fastCD/build/campaign-8a80c74/compare",
+    "output": "/hdd/math/fastCD/benchmark-results/t440-20261219/compare.json",
+    "cxx": "c++",
+    "cxx_flags": "-O3 -march=native -DNDEBUG",
+    "dimensions": "2,4,8,16,32,64,128,256,512,1024",
+    "kyosu_max": 1024,
+    "wide_max": 256,
+    "hypercomplex_max": 1024,
+    "compile_memory_gb": 75.0,
+    "compile_timeout": 3600.0,
+    "doubles": 16384,
+    "blocks": 24,
+    "min_time_ms": 20.0,
+    "python_seconds": 0.25,
+    "cpu": 7,
+    "dimension_list": [
+      2,
+      4,
+      8,
+      16,
+      32,
+      64,
+      128,
+      256,
+      512,
+      1024
+    ]
+  },
+  "git": {
+    "commit": "8a80c7421777030718e215d93893d505871fcc7a",
+    "dirty": false,
+    "describe": "v1.5.1-9-g8a80c74"
+  },
+  "versions": {
+    "cxx": "c++ (GCC) 16.2.1 20260810",
+    "fastcd": "1.6.0",
+    "kyosu": "commit `c3eac14e51ad`",
+    "eve": "commit `be1e8b693bfc`",
+    "hypercomplex": "0.3.4",
+    "python": "3.14.8",
+    "numpy": "2.5.5"
+  },
+  "library_sha256": "03b8497dc558494bb666c478280003d724037958164fa758e1fbe573d28b614a",
+  "cpu_state_before": {
+    "scaling_governor": null,
+    "intel_pstate_no_turbo": null,
+    "cpufreq_boost": null,
+    "smt_control": "on"
+  },
+  "runs": [
+    {
+      "dimension": 2,
+      "build": {
+        "attempts": [
+          {
+            "command": [
+              "c++",
+              "-std=c++20",
+              "-O3",
+              "-march=native",
+              "-DNDEBUG",
+              "-DDIM=2",
+              "-DCOMPARE_WIDE=1",
+              "-ftemplate-depth=8192",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+              "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+              "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+              "-o",
+              "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-2-wide"
+            ],
+            "built": true,
+            "wide": true,
+            "seconds": 4.466125085949898,
+            "peak_rss_kb": 539100,
+            "message": null,
+            "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-2-wide",
+            "sha256": "a24de6556d91d7f6cfde186ad4708a1d620bbbd4e841521b8fdd7bfdd1f5bd7c"
+          }
+        ],
+        "runner": {
+          "command": [
+            "c++",
+            "-std=c++20",
+            "-O3",
+            "-march=native",
+            "-DNDEBUG",
+            "-DDIM=2",
+            "-DCOMPARE_WIDE=1",
+            "-ftemplate-depth=8192",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+            "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+            "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+            "-o",
+            "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-2-wide"
+          ],
+          "built": true,
+          "wide": true,
+          "seconds": 4.466125085949898,
+          "peak_rss_kb": 539100,
+          "message": null,
+          "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-2-wide",
+          "sha256": "a24de6556d91d7f6cfde186ad4708a1d620bbbd4e841521b8fdd7bfdd1f5bd7c"
+        }
+      },
+      "observations": {
+        "kyosu_single": [
+          1.10433,
+          1.434927,
+          1.266038,
+          1.409883,
+          1.552437,
+          1.500797,
+          1.315422,
+          1.295308,
+          1.115443,
+          1.099459,
+          1.153069,
+          1.278813,
+          1.255108,
+          1.117114,
+          1.084346,
+          1.161501,
+          1.105095,
+          1.155607,
+          1.148933,
+          1.14558,
+          1.091297,
+          1.113908,
+          1.220979,
+          1.242458
+        ],
+        "kyosu_wide": [
+          0.439993,
+          0.446633,
+          0.493239,
+          0.7135,
+          0.675001,
+          0.624143,
+          0.517866,
+          0.455845,
+          0.496089,
+          0.437458,
+          0.431377,
+          0.482674,
+          0.4303,
+          0.42286,
+          0.441586,
+          0.477641,
+          0.42465,
+          0.482478,
+          0.42942,
+          0.480448,
+          0.447339,
+          0.436706,
+          0.487732,
+          0.531143
+        ],
+        "fastcd_single": [
+          11.744659,
+          12.152263,
+          12.131389,
+          18.546729,
+          14.78892,
+          13.549782,
+          13.519832,
+          11.236235,
+          11.875659,
+          11.68354,
+          11.37943,
+          12.29739,
+          12.00215,
+          11.159333,
+          11.818394,
+          11.833662,
+          11.304839,
+          12.756728,
+          11.750595,
+          12.12272,
+          12.011648,
+          11.616223,
+          11.299916,
+          13.310124
+        ],
+        "fastcd_batch": [
+          0.569728,
+          0.835302,
+          0.65388,
+          0.773437,
+          0.86978,
+          0.861715,
+          0.859243,
+          0.698922,
+          0.583286,
+          0.609213,
+          0.556496,
+          0.718161,
+          0.540557,
+          0.564657,
+          0.60033,
+          0.546302,
+          0.552455,
+          0.64991,
+          0.530561,
+          0.555047,
+          0.568524,
+          0.581422,
+          0.535379,
+          0.611946
+        ],
+        "pyfastcd_single": [
+          108.33579278113348,
+          108.47017328785569,
+          112.41135755568621,
+          107.52382673118177,
+          104.75506195817275,
+          111.13220965697224,
+          105.75263242884603,
+          107.02710717680475,
+          112.97622704020682,
+          108.0874252323838,
+          104.68184274969872,
+          113.18286130546085,
+          106.27624869030683,
+          104.74125300419246,
+          111.71317293445782,
+          117.88995735173557,
+          105.09298720151605,
+          109.42722683537909,
+          109.51647944068554,
+          102.88951113324174,
+          110.69624328285954,
+          110.18904100268401,
+          110.56702042822053,
+          106.79298023674733
+        ],
+        "pyfastcd_batch": [
+          57.43804543101305,
+          64.26340481979764,
+          57.764144800742656,
+          51.153774327517,
+          68.2670515672612,
+          50.93239785480819,
+          50.56050111917898,
+          51.69281380723589,
+          53.42013742470897,
+          50.12085346756123,
+          54.80139542157758,
+          56.637085021904454,
+          50.152614505805104,
+          53.07094186335348,
+          69.52967068762916,
+          62.60250851042315,
+          56.600219622282566,
+          55.11354839171645,
+          54.60659391332001,
+          60.05866626246359,
+          75.85909855833961,
+          49.15278828399039,
+          49.63364785837143,
+          63.12394340568517
+        ],
+        "hypercomplex": [
+          5372.754884547248,
+          5092.696284236808,
+          5004.332166436143,
+          5250.505125786731,
+          4909.853771550843,
+          4938.175777624565,
+          4984.78175359196,
+          4924.538330897121,
+          5058.776622490768,
+          5115.247546427781,
+          5095.4887740317645,
+          4974.700914317509,
+          4837.807253466053,
+          4997.041742171859,
+          4915.099111713062,
+          5394.178231199476,
+          4935.01147502684,
+          5114.708272913049,
+          5181.8122415170365,
+          5226.306655004009,
+          4964.380849514782,
+          4902.323979649736,
+          5007.960709235704,
+          4984.136239727377
+        ]
+      },
+      "pairs": 8192,
+      "lanes": 4,
+      "fastcd_kernels": "avx512",
+      "python_pairs": {
+        "pyfastcd_single": 64,
+        "pyfastcd_batch": 64,
+        "hypercomplex": 64
+      },
+      "eta": {
+        "kyosu_single": {
+          "pairs": 64,
+          "median": 0.4118247175105546,
+          "max": 1.095767873557072
+        },
+        "kyosu_wide": {
+          "pairs": 64,
+          "median": 0.4118247175105546,
+          "max": 1.095767873557072
+        },
+        "fastcd_single": {
+          "pairs": 64,
+          "median": 0.5191869964161997,
+          "max": 1.347940761352064
+        },
+        "fastcd_batch": {
+          "pairs": 64,
+          "median": 0.5191869964161997,
+          "max": 1.347940761352064
+        },
+        "pyfastcd_single": {
+          "pairs": 64,
+          "median": 0.5191869964161997,
+          "max": 1.347940761352064
+        },
+        "pyfastcd_batch": {
+          "pairs": 64,
+          "median": 0.5191869964161997,
+          "max": 1.347940761352064
+        },
+        "hypercomplex": {
+          "pairs": 64,
+          "median": 0.5191869964161997,
+          "max": 1.347940761352064
+        }
+      },
+      "summary": {
+        "kyosu_single": {
+          "count": 24,
+          "mean": 1.2236605,
+          "sd": 0.13591423694822186,
+          "se": 0.02774337744190599,
+          "ci95": [
+            1.1662689511160467,
+            1.2810520488839534
+          ],
+          "median": 1.158554,
+          "min": 1.084346,
+          "max": 1.552437
+        },
+        "kyosu_wide": {
+          "count": 24,
+          "mean": 0.48775504166666667,
+          "sd": 0.07793225872929876,
+          "se": 0.015907855699111843,
+          "ci95": [
+            0.4548471349092358,
+            0.5206629484240975
+          ],
+          "median": 0.466743,
+          "min": 0.42286,
+          "max": 0.7135
+        },
+        "fastcd_single": {
+          "count": 24,
+          "mean": 12.412173333333334,
+          "sd": 1.5715512939748602,
+          "se": 0.32079156457075425,
+          "ci95": [
+            11.748565421925504,
+            13.075781244741163
+          ],
+          "median": 11.9389045,
+          "min": 11.159333,
+          "max": 18.546729
+        },
+        "fastcd_batch": {
+          "count": 24,
+          "mean": 0.6427605416666666,
+          "sd": 0.11511540627522987,
+          "se": 0.023497833908957825,
+          "ci95": [
+            0.5941515687225158,
+            0.6913695146108174
+          ],
+          "median": 0.591808,
+          "min": 0.530561,
+          "max": 0.86978
+        },
+        "pyfastcd_single": {
+          "count": 24,
+          "mean": 108.75535997693457,
+          "sd": 3.4860561503515095,
+          "se": 0.7115882319210196,
+          "ci95": [
+            107.28332756548585,
+            110.2273923883833
+          ],
+          "median": 108.40298303449458,
+          "min": 102.88951113324174,
+          "max": 117.88995735173557
+        },
+        "pyfastcd_batch": {
+          "count": 24,
+          "mean": 56.939826955278626,
+          "sd": 7.115937454009328,
+          "se": 1.452534650323541,
+          "ci95": [
+            53.93503009648808,
+            59.944623814069175
+          ],
+          "median": 54.957471906647015,
+          "min": 49.15278828399039,
+          "max": 75.85909855833961
+        },
+        "hypercomplex": {
+          "count": 24,
+          "mean": 5049.275779711593,
+          "sd": 147.15882167648877,
+          "se": 30.03866868805151,
+          "ci95": [
+            4987.1360591231705,
+            5111.415500300015
+          ],
+          "median": 5000.686954304001,
+          "min": 4837.807253466053,
+          "max": 5394.178231199476
+        }
+      },
+      "ratios": {
+        "kyosu_single/fastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 0.09866991595713025,
+          "ci95": [
+            0.09492933105532311,
+            0.1025578944542791
+          ],
+          "competitor_faster_blocks": 24,
+          "competitor_slower_blocks": 0
+        },
+        "kyosu_wide/fastcd_batch": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 0.7615274359141573,
+          "ci95": [
+            0.7218586419650358,
+            0.8033761763540407
+          ],
+          "competitor_faster_blocks": 24,
+          "competitor_slower_blocks": 0
+        },
+        "hypercomplex/pyfastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 46.43188027958854,
+          "ci95": [
+            45.67836515617708,
+            47.197825467851665
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        }
+      }
+    },
+    {
+      "dimension": 4,
+      "build": {
+        "attempts": [
+          {
+            "command": [
+              "c++",
+              "-std=c++20",
+              "-O3",
+              "-march=native",
+              "-DNDEBUG",
+              "-DDIM=4",
+              "-DCOMPARE_WIDE=1",
+              "-ftemplate-depth=8192",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+              "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+              "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+              "-o",
+              "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-4-wide"
+            ],
+            "built": true,
+            "wide": true,
+            "seconds": 4.927712727920152,
+            "peak_rss_kb": 541392,
+            "message": null,
+            "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-4-wide",
+            "sha256": "34a9f6d08f513045ba65f019a86f1c7064ecd9527df52bf030ecca06c717351a"
+          }
+        ],
+        "runner": {
+          "command": [
+            "c++",
+            "-std=c++20",
+            "-O3",
+            "-march=native",
+            "-DNDEBUG",
+            "-DDIM=4",
+            "-DCOMPARE_WIDE=1",
+            "-ftemplate-depth=8192",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+            "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+            "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+            "-o",
+            "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-4-wide"
+          ],
+          "built": true,
+          "wide": true,
+          "seconds": 4.927712727920152,
+          "peak_rss_kb": 541392,
+          "message": null,
+          "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-4-wide",
+          "sha256": "34a9f6d08f513045ba65f019a86f1c7064ecd9527df52bf030ecca06c717351a"
+        }
+      },
+      "observations": {
+        "kyosu_single": [
+          2.612681,
+          2.501177,
+          2.539094,
+          2.607203,
+          2.504478,
+          2.570563,
+          2.538725,
+          2.58446,
+          2.702807,
+          2.462356,
+          2.658184,
+          2.454741,
+          2.463793,
+          2.431318,
+          2.558001,
+          2.448172,
+          2.519133,
+          2.270821,
+          2.434848,
+          2.672663,
+          2.505544,
+          2.494377,
+          2.408623,
+          2.470665
+        ],
+        "kyosu_wide": [
+          1.722346,
+          1.468557,
+          1.436063,
+          1.411033,
+          1.461382,
+          1.4904,
+          1.529181,
+          1.843109,
+          1.543483,
+          1.420578,
+          1.875021,
+          1.400219,
+          1.620596,
+          1.429739,
+          1.518127,
+          1.521992,
+          1.43592,
+          1.460348,
+          1.464124,
+          1.461124,
+          1.524562,
+          1.446455,
+          1.373277,
+          1.426939
+        ],
+        "fastcd_single": [
+          14.944027,
+          14.0837,
+          13.927319,
+          14.349205,
+          14.13248,
+          14.970702,
+          14.419978,
+          14.72636,
+          14.451108,
+          14.196,
+          14.331923,
+          13.861922,
+          14.446774,
+          14.050288,
+          14.339987,
+          13.926287,
+          14.358298,
+          14.434494,
+          13.400058,
+          14.261287,
+          14.641181,
+          13.454443,
+          15.186054,
+          14.281268
+        ],
+        "fastcd_batch": [
+          1.865117,
+          2.118599,
+          2.200613,
+          1.94768,
+          1.790076,
+          2.01134,
+          1.966362,
+          1.719584,
+          1.996454,
+          2.347892,
+          1.775429,
+          2.040696,
+          1.863736,
+          1.701133,
+          1.993303,
+          1.918452,
+          1.700506,
+          1.722512,
+          1.756578,
+          1.874436,
+          1.837947,
+          1.946426,
+          1.885532,
+          1.832428
+        ],
+        "pyfastcd_single": [
+          114.76522043807336,
+          110.85324835846677,
+          115.34669486223947,
+          109.725315500242,
+          120.19846717947757,
+          115.09982300594856,
+          107.25714139070419,
+          114.73054506438984,
+          113.38962924156704,
+          108.45295328465454,
+          120.04776017704444,
+          114.17992018536438,
+          111.25327681327235,
+          113.91391341319945,
+          107.51115420148949,
+          116.53504916608881,
+          108.28639629423265,
+          113.61077145721765,
+          121.3526421572908,
+          115.51334022641413,
+          121.37889093821741,
+          114.08751676711404,
+          116.99144364385461,
+          110.95561580631852
+        ],
+        "pyfastcd_batch": [
+          54.4174081351656,
+          53.652031040130055,
+          58.80429254645492,
+          68.16087139149829,
+          55.71803485260318,
+          59.64142624215185,
+          56.187833719079094,
+          71.7522772308854,
+          56.73434255726306,
+          53.54969223603234,
+          85.01715864639436,
+          54.72977648857125,
+          55.87584128718959,
+          58.51884843366406,
+          64.16975417700144,
+          61.43023689730853,
+          62.82358744336136,
+          62.49754513909522,
+          86.90467456773376,
+          59.312282640888725,
+          68.50017930659646,
+          67.74059668757104,
+          56.11416420414628,
+          61.36926455901914
+        ],
+        "hypercomplex": [
+          35300.242188895936,
+          36867.62795496179,
+          36970.023415960895,
+          41450.89451412787,
+          41331.89850108465,
+          39615.80569011858,
+          39506.50386741472,
+          36773.83006106538,
+          38187.94039034401,
+          41266.89748318313,
+          42372.431607873295,
+          39440.79685425095,
+          38112.06056525407,
+          37581.02047868306,
+          40083.99309896049,
+          37856.7177676814,
+          36420.43748186552,
+          38088.19531059271,
+          67727.05091862008,
+          38093.79779795563,
+          42456.92002768919,
+          38420.12597488065,
+          37763.00786739739,
+          37630.589872605924
+        ]
+      },
+      "pairs": 4096,
+      "lanes": 4,
+      "fastcd_kernels": "avx512",
+      "python_pairs": {
+        "pyfastcd_single": 64,
+        "pyfastcd_batch": 64,
+        "hypercomplex": 64
+      },
+      "eta": {
+        "kyosu_single": {
+          "pairs": 64,
+          "median": 0.6283853902261543,
+          "max": 1.1963621081197688
+        },
+        "kyosu_wide": {
+          "pairs": 64,
+          "median": 0.6283853902261543,
+          "max": 1.1963621081197688
+        },
+        "fastcd_single": {
+          "pairs": 64,
+          "median": 0.7292400979682837,
+          "max": 1.6655520810536042
+        },
+        "fastcd_batch": {
+          "pairs": 64,
+          "median": 0.7348181648247332,
+          "max": 1.5836822198913052
+        },
+        "pyfastcd_single": {
+          "pairs": 64,
+          "median": 0.7292400979682837,
+          "max": 1.6655520810536042
+        },
+        "pyfastcd_batch": {
+          "pairs": 64,
+          "median": 0.7348181648247332,
+          "max": 1.5836822198913052
+        },
+        "hypercomplex": {
+          "pairs": 64,
+          "median": 0.7239569283361592,
+          "max": 1.4719602680225334
+        }
+      },
+      "summary": {
+        "kyosu_single": {
+          "count": 24,
+          "mean": 2.517267791666667,
+          "sd": 0.09557856864061882,
+          "se": 0.019509893626257813,
+          "ci95": [
+            2.4769085017382237,
+            2.55762708159511
+          ],
+          "median": 2.505011,
+          "min": 2.270821,
+          "max": 2.702807
+        },
+        "kyosu_wide": {
+          "count": 24,
+          "mean": 1.5118572916666666,
+          "sd": 0.13049168217585802,
+          "se": 0.026636503084023894,
+          "ci95": [
+            1.4567554868469248,
+            1.5669590964864084
+          ],
+          "median": 1.462753,
+          "min": 1.373277,
+          "max": 1.875021
+        },
+        "fastcd_single": {
+          "count": 24,
+          "mean": 14.298964291666666,
+          "sd": 0.4262250914695375,
+          "se": 0.08700283247262118,
+          "ci95": [
+            14.118985220144081,
+            14.47894336318925
+          ],
+          "median": 14.335955,
+          "min": 13.400058,
+          "max": 15.186054
+        },
+        "fastcd_batch": {
+          "count": 24,
+          "mean": 1.9088679583333334,
+          "sd": 0.16146445863906672,
+          "se": 0.032958794605036056,
+          "ci95": [
+            1.840687497043356,
+            1.977048419623311
+          ],
+          "median": 1.8799839999999999,
+          "min": 1.700506,
+          "max": 2.347892
+        },
+        "pyfastcd_single": {
+          "count": 24,
+          "mean": 113.97653039887008,
+          "sd": 4.179899661726441,
+          "se": 0.8532184456051494,
+          "ci95": [
+            112.21151356801826,
+            115.7415472297219
+          ],
+          "median": 114.13371847623921,
+          "min": 107.25714139070419,
+          "max": 121.37889093821741
+        },
+        "pyfastcd_batch": {
+          "count": 24,
+          "mean": 62.23425501790854,
+          "sd": 8.902923926026267,
+          "se": 1.8173017364650237,
+          "ci95": [
+            58.474879950340686,
+            65.99363008547638
+          ],
+          "median": 59.47685444152029,
+          "min": 53.54969223603234,
+          "max": 86.90467456773376
+        },
+        "hypercomplex": {
+          "count": 24,
+          "mean": 39971.617070477805,
+          "sd": 6215.784281047849,
+          "se": 1268.7916533149682,
+          "ci95": [
+            37346.92156081042,
+            42596.31258014519
+          ],
+          "median": 38150.00047779904,
+          "min": 35300.242188895936,
+          "max": 67727.05091862008
+        }
+      },
+      "ratios": {
+        "kyosu_single/fastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 0.17599821676980254,
+          "ci95": [
+            0.1728001928683737,
+            0.1792554266981932
+          ],
+          "competitor_faster_blocks": 24,
+          "competitor_slower_blocks": 0
+        },
+        "kyosu_wide/fastcd_batch": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 0.7920337430636458,
+          "ci95": [
+            0.7491658735797591,
+            0.8373545462687478
+          ],
+          "competitor_faster_blocks": 22,
+          "competitor_slower_blocks": 2
+        },
+        "hypercomplex/pyfastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 347.9321521285413,
+          "ci95": [
+            331.57980512361723,
+            365.0909392375898
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        }
+      }
+    },
+    {
+      "dimension": 8,
+      "build": {
+        "attempts": [
+          {
+            "command": [
+              "c++",
+              "-std=c++20",
+              "-O3",
+              "-march=native",
+              "-DNDEBUG",
+              "-DDIM=8",
+              "-DCOMPARE_WIDE=1",
+              "-ftemplate-depth=8192",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+              "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+              "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+              "-o",
+              "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-8-wide"
+            ],
+            "built": true,
+            "wide": true,
+            "seconds": 5.191658794996329,
+            "peak_rss_kb": 560020,
+            "message": null,
+            "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-8-wide",
+            "sha256": "83f6ab8bc56bd17be8b24d76dd920e04cc68b8e306f5e1f68928a490f6c5cc4d"
+          }
+        ],
+        "runner": {
+          "command": [
+            "c++",
+            "-std=c++20",
+            "-O3",
+            "-march=native",
+            "-DNDEBUG",
+            "-DDIM=8",
+            "-DCOMPARE_WIDE=1",
+            "-ftemplate-depth=8192",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+            "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+            "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+            "-o",
+            "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-8-wide"
+          ],
+          "built": true,
+          "wide": true,
+          "seconds": 5.191658794996329,
+          "peak_rss_kb": 560020,
+          "message": null,
+          "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-8-wide",
+          "sha256": "83f6ab8bc56bd17be8b24d76dd920e04cc68b8e306f5e1f68928a490f6c5cc4d"
+        }
+      },
+      "observations": {
+        "kyosu_single": [
+          11.84021,
+          7.293734,
+          7.921836,
+          7.799808,
+          8.187779,
+          7.501295,
+          8.913796,
+          7.858407,
+          9.877516,
+          8.344358,
+          7.571721,
+          9.872593,
+          9.644756,
+          7.712503,
+          7.263182,
+          10.076317,
+          7.414415,
+          7.828034,
+          8.828119,
+          8.229102,
+          7.556029,
+          8.16471,
+          8.008569,
+          7.802587
+        ],
+        "kyosu_wide": [
+          4.525955,
+          3.553445,
+          4.137452,
+          3.611536,
+          3.585409,
+          3.852165,
+          4.563323,
+          3.807495,
+          4.239269,
+          4.461219,
+          3.908817,
+          4.622601,
+          3.753681,
+          4.831031,
+          4.505626,
+          4.406451,
+          3.666003,
+          3.570446,
+          4.007937,
+          3.948752,
+          4.484974,
+          4.034811,
+          3.377731,
+          3.757364
+        ],
+        "fastcd_single": [
+          27.835034,
+          20.758119,
+          21.391862,
+          20.486289,
+          20.363745,
+          25.446262,
+          24.229546,
+          26.020789,
+          26.784603,
+          26.808453,
+          21.592211,
+          27.057456,
+          24.931537,
+          29.56238,
+          23.235515,
+          28.055558,
+          23.993498,
+          38.104746,
+          20.868931,
+          20.447571,
+          24.266986,
+          25.372815,
+          23.455693,
+          25.907311
+        ],
+        "fastcd_batch": [
+          6.441392,
+          5.848164,
+          5.382326,
+          6.150232,
+          6.279152,
+          7.9423,
+          6.02844,
+          8.862866,
+          6.78899,
+          9.186604,
+          6.366066,
+          8.511597,
+          8.480345,
+          6.391171,
+          6.157658,
+          8.740032,
+          5.686191,
+          7.835404,
+          5.738897,
+          6.703687,
+          5.8888,
+          7.255086,
+          8.031147,
+          5.590189
+        ],
+        "pyfastcd_single": [
+          139.53179189840625,
+          130.89913553088195,
+          182.17919173224573,
+          161.73444761236055,
+          162.34596245112698,
+          153.9155496388389,
+          129.45542549047673,
+          147.00711448156767,
+          131.71480572893302,
+          124.36436458429512,
+          136.7688371445297,
+          166.40654809663147,
+          137.1971931618532,
+          155.6999742469145,
+          165.3463819195622,
+          165.53324844181816,
+          144.65428144205816,
+          134.91742745230795,
+          122.94130691259397,
+          165.17604795041052,
+          134.3788951224667,
+          124.7761876044251,
+          126.86966321950877,
+          129.39155569213767
+        ],
+        "pyfastcd_batch": [
+          60.77809699966963,
+          65.54818154924646,
+          66.91686049720147,
+          91.70585268947207,
+          86.0172923999869,
+          86.42057425234384,
+          57.115318252698444,
+          77.64922749231573,
+          62.72496788639614,
+          83.69389759010915,
+          65.64157861710385,
+          92.22127550501114,
+          65.04135896534535,
+          60.66815960714678,
+          103.46553391826774,
+          86.02589796069537,
+          66.86379072640136,
+          59.83942030773903,
+          57.7567977888549,
+          65.1433564868853,
+          86.68405904188603,
+          56.74968162061589,
+          57.01880834152462,
+          68.06973651407588
+        ],
+        "hypercomplex": [
+          206278.88352464652,
+          336271.4069226058,
+          277956.13277703524,
+          242298.24248322984,
+          216894.62482754607,
+          264139.4376041717,
+          204459.7576968954,
+          212711.89871185925,
+          202328.57787050307,
+          243402.25718333386,
+          202554.0079557686,
+          212408.32757030148,
+          199150.2576856874,
+          235332.29705208214,
+          243906.38282056898,
+          211626.35948712705,
+          204964.77372944355,
+          194954.80410114396,
+          202866.90687498776,
+          207408.9370580623,
+          284699.1101250751,
+          199208.4917219472,
+          197048.46909007756,
+          198849.78064510506
+        ]
+      },
+      "pairs": 2048,
+      "lanes": 4,
+      "fastcd_kernels": "avx512",
+      "python_pairs": {
+        "pyfastcd_single": 64,
+        "pyfastcd_batch": 64,
+        "hypercomplex": 64
+      },
+      "eta": {
+        "kyosu_single": {
+          "pairs": 64,
+          "median": 0.7812817305542494,
+          "max": 1.4426739412043093
+        },
+        "kyosu_wide": {
+          "pairs": 64,
+          "median": 0.7812817305542494,
+          "max": 1.4426739412043093
+        },
+        "fastcd_single": {
+          "pairs": 64,
+          "median": 0.9414459658525067,
+          "max": 1.69307438413961
+        },
+        "fastcd_batch": {
+          "pairs": 64,
+          "median": 0.9414459658525067,
+          "max": 1.69307438413961
+        },
+        "pyfastcd_single": {
+          "pairs": 64,
+          "median": 0.9414459658525067,
+          "max": 1.69307438413961
+        },
+        "pyfastcd_batch": {
+          "pairs": 64,
+          "median": 0.9414459658525067,
+          "max": 1.69307438413961
+        },
+        "hypercomplex": {
+          "pairs": 64,
+          "median": 0.8132041234763603,
+          "max": 1.4426739412043093
+        }
+      },
+      "summary": {
+        "kyosu_single": {
+          "count": 24,
+          "mean": 8.396307333333333,
+          "sd": 1.1231052482745316,
+          "se": 0.229252898809535,
+          "ci95": [
+            7.922061579500142,
+            8.870553087166524
+          ],
+          "median": 7.9652025,
+          "min": 7.263182,
+          "max": 11.84021
+        },
+        "kyosu_wide": {
+          "count": 24,
+          "mean": 4.050562208333333,
+          "sd": 0.4145159279624933,
+          "se": 0.08461270948036485,
+          "ci95": [
+            3.87552748292852,
+            4.225596933738146
+          ],
+          "median": 3.9783445,
+          "min": 3.377731,
+          "max": 4.831031
+        },
+        "fastcd_single": {
+          "count": 24,
+          "mean": 24.874037916666666,
+          "sd": 3.914107697064388,
+          "se": 0.7989638880089922,
+          "ci95": [
+            23.22125518928611,
+            26.52682064404722
+          ],
+          "median": 24.599261499999997,
+          "min": 20.363745,
+          "max": 38.104746
+        },
+        "fastcd_batch": {
+          "count": 24,
+          "mean": 6.928614,
+          "sd": 1.1967698860274942,
+          "se": 0.24428963002467838,
+          "ci95": [
+            6.4232623977027625,
+            7.433965602297237
+          ],
+          "median": 6.4162815,
+          "min": 5.382326,
+          "max": 9.186604
+        },
+        "pyfastcd_single": {
+          "count": 24,
+          "mean": 144.71688906484795,
+          "sd": 17.12364057408554,
+          "se": 3.4953484954440324,
+          "ci95": [
+            137.48620979867755,
+            151.94756833101835
+          ],
+          "median": 138.36449253012972,
+          "min": 122.94130691259397,
+          "max": 182.17919173224573
+        },
+        "pyfastcd_batch": {
+          "count": 24,
+          "mean": 72.07332187545803,
+          "sd": 13.811547524292855,
+          "se": 2.819270332726479,
+          "ci95": [
+            66.24121684583208,
+            77.90542690508398
+          ],
+          "median": 66.2526846717526,
+          "min": 56.74968162061589,
+          "max": 103.46553391826774
+        },
+        "hypercomplex": {
+          "count": 24,
+          "mean": 225071.67189663355,
+          "sd": 35281.345736337855,
+          "se": 7201.7745410622165,
+          "ci95": [
+            210173.66618373618,
+            239969.67760953092
+          ],
+          "median": 209517.64827259467,
+          "min": 194954.80410114396,
+          "max": 336271.4069226058
+        }
+      },
+      "ratios": {
+        "kyosu_single/fastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 0.33855719816496227,
+          "ci95": [
+            0.3158538218256016,
+            0.3628924790803936
+          ],
+          "competitor_faster_blocks": 24,
+          "competitor_slower_blocks": 0
+        },
+        "kyosu_wide/fastcd_batch": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 0.5897597662515642,
+          "ci95": [
+            0.5432216091116175,
+            0.6402848783168208
+          ],
+          "competitor_faster_blocks": 24,
+          "competitor_slower_blocks": 0
+        },
+        "hypercomplex/pyfastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 1549.3932779120087,
+          "ci95": [
+            1447.6539876151803,
+            1658.282676783576
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        }
+      }
+    },
+    {
+      "dimension": 16,
+      "build": {
+        "attempts": [
+          {
+            "command": [
+              "c++",
+              "-std=c++20",
+              "-O3",
+              "-march=native",
+              "-DNDEBUG",
+              "-DDIM=16",
+              "-DCOMPARE_WIDE=1",
+              "-ftemplate-depth=8192",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+              "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+              "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+              "-o",
+              "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-16-wide"
+            ],
+            "built": true,
+            "wide": true,
+            "seconds": 5.747978802071884,
+            "peak_rss_kb": 609792,
+            "message": null,
+            "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-16-wide",
+            "sha256": "b022085ba8c9a257bccce7d1f96cb99dedc9cd815c244eff5711334fd2d7b08f"
+          }
+        ],
+        "runner": {
+          "command": [
+            "c++",
+            "-std=c++20",
+            "-O3",
+            "-march=native",
+            "-DNDEBUG",
+            "-DDIM=16",
+            "-DCOMPARE_WIDE=1",
+            "-ftemplate-depth=8192",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+            "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+            "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+            "-o",
+            "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-16-wide"
+          ],
+          "built": true,
+          "wide": true,
+          "seconds": 5.747978802071884,
+          "peak_rss_kb": 609792,
+          "message": null,
+          "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-16-wide",
+          "sha256": "b022085ba8c9a257bccce7d1f96cb99dedc9cd815c244eff5711334fd2d7b08f"
+        }
+      },
+      "observations": {
+        "kyosu_single": [
+          83.913582,
+          79.579124,
+          69.480036,
+          84.826916,
+          67.439611,
+          74.499247,
+          78.580753,
+          75.07798,
+          68.953201,
+          94.055882,
+          67.938471,
+          67.968285,
+          82.428932,
+          72.824194,
+          67.345015,
+          66.390078,
+          67.439516,
+          70.381336,
+          78.238579,
+          69.43643,
+          68.621386,
+          82.084822,
+          75.766287,
+          67.269617
+        ],
+        "kyosu_wide": [
+          26.026635,
+          25.105557,
+          22.790272,
+          23.090178,
+          22.440233,
+          22.164086,
+          27.55348,
+          24.215137,
+          22.406025,
+          22.384722,
+          22.545077,
+          22.858202,
+          24.371008,
+          22.789068,
+          22.087385,
+          21.531261,
+          23.860314,
+          21.737517,
+          24.495714,
+          23.838633,
+          21.847404,
+          22.324856,
+          24.270147,
+          25.013256
+        ],
+        "fastcd_single": [
+          48.397629,
+          41.138149,
+          43.170984,
+          41.59082,
+          39.409794,
+          40.720194,
+          40.613068,
+          41.365873,
+          38.709536,
+          38.856165,
+          42.663086,
+          41.935993,
+          45.444038,
+          38.228455,
+          44.373089,
+          40.305342,
+          41.598162,
+          38.52513,
+          60.061182,
+          57.183764,
+          42.027224,
+          40.967358,
+          43.593657,
+          44.368719
+        ],
+        "fastcd_batch": [
+          19.918942,
+          14.817432,
+          15.525308,
+          19.778511,
+          14.500286,
+          16.636411,
+          16.471728,
+          14.868681,
+          15.50482,
+          17.524292,
+          15.000884,
+          15.705862,
+          15.343383,
+          20.266464,
+          16.438445,
+          14.509017,
+          14.885162,
+          14.812623,
+          20.954657,
+          15.015072,
+          16.818074,
+          15.73526,
+          15.684373,
+          15.994086
+        ],
+        "pyfastcd_single": [
+          153.50683568726708,
+          165.94922280788182,
+          148.09186543729425,
+          172.12763214757842,
+          155.55359578200978,
+          170.9822763373836,
+          242.48152197259287,
+          168.56978568569048,
+          236.88364425566988,
+          229.07807917249556,
+          151.16410079230036,
+          237.1938245815386,
+          350.36645584796133,
+          241.02584106344693,
+          168.22304527153165,
+          176.04120561287573,
+          238.2415615898026,
+          183.61939968514207,
+          160.96556887390534,
+          157.55527460470375,
+          170.92036408428157,
+          161.80739592641658,
+          219.88034060171913,
+          162.99928251584106
+        ],
+        "pyfastcd_batch": [
+          77.46764940641526,
+          85.65232478829898,
+          76.7097874110334,
+          80.32611864550177,
+          79.40726076682836,
+          107.21615240072424,
+          104.67603717145835,
+          67.40955349471278,
+          107.21132293056712,
+          83.12993582393347,
+          81.98897916145143,
+          109.93871324416205,
+          137.64382567060807,
+          93.023717839813,
+          76.44010935337064,
+          75.01678855881266,
+          76.91572578849559,
+          84.90695568852402,
+          76.83016178816615,
+          73.72935284521986,
+          72.71651059070905,
+          72.61859513718605,
+          102.82674445249995,
+          74.7789536958976
+        ],
+        "hypercomplex": [
+          1038769.8748672847,
+          1001558.6249210173,
+          969114.7333796835,
+          1060459.890140919,
+          1056508.515830501,
+          984111.5770541364,
+          1039983.0625829054,
+          967833.7355580879,
+          1123612.8593736794,
+          1109901.188101503,
+          994999.1399480496,
+          1103363.4855266428,
+          1091151.2654274702,
+          1109735.1089119911,
+          1120923.04698308,
+          1005149.9066321412,
+          1046744.4062669529,
+          1117498.281018925,
+          1029467.3429598333,
+          1019247.1563641448,
+          1017763.0319958553,
+          1013994.2969544791,
+          1066586.2027963158,
+          1095390.141927055
+        ]
+      },
+      "pairs": 1024,
+      "lanes": 4,
+      "fastcd_kernels": "avx512",
+      "python_pairs": {
+        "pyfastcd_single": 64,
+        "pyfastcd_batch": 64,
+        "hypercomplex": 64
+      },
+      "eta": {
+        "kyosu_single": {
+          "pairs": 64,
+          "median": 0.9256365061911174,
+          "max": 1.4111399406291378
+        },
+        "kyosu_wide": {
+          "pairs": 64,
+          "median": 0.9256365061911174,
+          "max": 1.4111399406291378
+        },
+        "fastcd_single": {
+          "pairs": 64,
+          "median": 1.2639370535608694,
+          "max": 2.3756449063942466
+        },
+        "fastcd_batch": {
+          "pairs": 64,
+          "median": 1.9932525579930833,
+          "max": 3.3393304217679676
+        },
+        "pyfastcd_single": {
+          "pairs": 64,
+          "median": 1.2639370535608694,
+          "max": 2.3756449063942466
+        },
+        "pyfastcd_batch": {
+          "pairs": 64,
+          "median": 1.9932525579930833,
+          "max": 3.3393304217679676
+        },
+        "hypercomplex": {
+          "pairs": 64,
+          "median": 0.955191124759541,
+          "max": 1.5698849676607767
+        }
+      },
+      "summary": {
+        "kyosu_single": {
+          "count": 24,
+          "mean": 74.18913666666667,
+          "sd": 7.35654745795677,
+          "se": 1.5016489617135644,
+          "ci95": [
+            71.08273911383861,
+            77.29553421949473
+          ],
+          "median": 71.602765,
+          "min": 66.390078,
+          "max": 94.055882
+        },
+        "kyosu_wide": {
+          "count": 24,
+          "mean": 23.40609029166667,
+          "sd": 1.496501761115147,
+          "se": 0.30547214282570956,
+          "ci95": [
+            22.774173018638958,
+            24.03800756469438
+          ],
+          "median": 22.824237,
+          "min": 21.531261,
+          "max": 27.55348
+        },
+        "fastcd_single": {
+          "count": 24,
+          "mean": 43.13530879166667,
+          "sd": 5.3442389116452835,
+          "se": 1.0908881997548214,
+          "ci95": [
+            40.87863461512648,
+            45.391982968206854
+          ],
+          "median": 41.594491000000005,
+          "min": 38.228455,
+          "max": 60.061182
+        },
+        "fastcd_batch": {
+          "count": 24,
+          "mean": 16.362907208333333,
+          "sd": 1.9333205530006385,
+          "se": 0.3946374053405805,
+          "ci95": [
+            15.54653753641914,
+            17.179276880247528
+          ],
+          "median": 15.6951175,
+          "min": 14.500286,
+          "max": 20.954657
+        },
+        "pyfastcd_single": {
+          "count": 24,
+          "mean": 192.63450501405543,
+          "sd": 47.58344921207273,
+          "se": 9.712930897601371,
+          "ci95": [
+            172.5417765932488,
+            212.72723343486206
+          ],
+          "median": 170.9513202108326,
+          "min": 148.09186543729425,
+          "max": 350.36645584796133
+        },
+        "pyfastcd_batch": {
+          "count": 24,
+          "mean": 86.60755319393292,
+          "sd": 16.719212731154073,
+          "se": 3.4127950076976528,
+          "ci95": [
+            79.54764882845578,
+            93.66745755941005
+          ],
+          "median": 79.86668970616506,
+          "min": 67.40955349471278,
+          "max": 137.64382567060807
+        },
+        "hypercomplex": {
+          "count": 24,
+          "mean": 1049327.7864801106,
+          "sd": 50276.183932002656,
+          "se": 10262.583070643412,
+          "ci95": [
+            1028098.0159084566,
+            1070557.5570517646
+          ],
+          "median": 1043363.7344249291,
+          "min": 967833.7355580879,
+          "max": 1123612.8593736794
+        }
+      },
+      "ratios": {
+        "kyosu_single/fastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 1.7231985807897143,
+          "ci95": [
+            1.621874040243835,
+            1.8308532445523693
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "kyosu_wide/fastcd_batch": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 1.436556250781047,
+          "ci95": [
+            1.3678861698282319,
+            1.5086736800016338
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "hypercomplex/pyfastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 5576.773516991706,
+          "ci95": [
+            5134.422188778469,
+            6057.235209015631
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        }
+      }
+    },
+    {
+      "dimension": 32,
+      "build": {
+        "attempts": [
+          {
+            "command": [
+              "c++",
+              "-std=c++20",
+              "-O3",
+              "-march=native",
+              "-DNDEBUG",
+              "-DDIM=32",
+              "-DCOMPARE_WIDE=1",
+              "-ftemplate-depth=8192",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+              "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+              "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+              "-o",
+              "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-32-wide"
+            ],
+            "built": true,
+            "wide": true,
+            "seconds": 6.815910066012293,
+            "peak_rss_kb": 730128,
+            "message": null,
+            "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-32-wide",
+            "sha256": "05e68c829ff3b995365ae05b31b03e21466221f1764feccfe82be50064bf19f5"
+          }
+        ],
+        "runner": {
+          "command": [
+            "c++",
+            "-std=c++20",
+            "-O3",
+            "-march=native",
+            "-DNDEBUG",
+            "-DDIM=32",
+            "-DCOMPARE_WIDE=1",
+            "-ftemplate-depth=8192",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+            "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+            "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+            "-o",
+            "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-32-wide"
+          ],
+          "built": true,
+          "wide": true,
+          "seconds": 6.815910066012293,
+          "peak_rss_kb": 730128,
+          "message": null,
+          "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-32-wide",
+          "sha256": "05e68c829ff3b995365ae05b31b03e21466221f1764feccfe82be50064bf19f5"
+        }
+      },
+      "observations": {
+        "kyosu_single": [
+          454.365021,
+          367.229263,
+          361.428909,
+          349.683075,
+          373.299789,
+          347.050827,
+          370.40239,
+          336.201233,
+          331.154236,
+          359.997971,
+          343.637299,
+          392.397324,
+          379.942917,
+          375.886093,
+          333.425797,
+          406.315582,
+          358.958908,
+          337.888748,
+          356.159775,
+          330.367691,
+          352.450592,
+          330.218903,
+          354.196701,
+          353.708328
+        ],
+        "kyosu_wide": [
+          142.184719,
+          133.340626,
+          103.316326,
+          102.228786,
+          105.593208,
+          109.813789,
+          107.242451,
+          102.04604,
+          105.24305,
+          119.396488,
+          104.369144,
+          111.456196,
+          129.404629,
+          104.170242,
+          104.402046,
+          127.982178,
+          109.564095,
+          105.647724,
+          106.392002,
+          103.962074,
+          104.423988,
+          104.973373,
+          106.92347,
+          110.39809
+        ],
+        "fastcd_single": [
+          214.815308,
+          182.273659,
+          173.37941,
+          165.854568,
+          165.51075,
+          166.228516,
+          158.623917,
+          158.498917,
+          170.024727,
+          179.582047,
+          167.188469,
+          168.937088,
+          190.913551,
+          160.960739,
+          173.852592,
+          189.470131,
+          158.599869,
+          165.114609,
+          169.435226,
+          165.072289,
+          170.835167,
+          165.446953,
+          160.596924,
+          175.015106
+        ],
+        "fastcd_batch": [
+          80.262829,
+          74.469824,
+          55.282982,
+          52.851339,
+          55.373672,
+          50.488491,
+          55.321259,
+          51.540825,
+          55.313885,
+          67.375027,
+          52.450226,
+          52.12565,
+          65.999514,
+          57.703239,
+          51.337299,
+          59.758604,
+          57.59263,
+          57.121775,
+          53.133486,
+          49.120419,
+          52.76561,
+          50.103247,
+          68.373833,
+          58.948599
+        ],
+        "pyfastcd_single": [
+          296.84697722132114,
+          290.2045972419387,
+          280.8712391555446,
+          274.90898890647486,
+          274.32631632962057,
+          265.3092190385564,
+          275.52071379943754,
+          273.4790651715002,
+          267.19203916059087,
+          266.8457037557914,
+          289.1716919251053,
+          282.51195516304506,
+          289.1729513621044,
+          275.71968796991086,
+          359.7327129511996,
+          355.75918566621567,
+          330.2232816082551,
+          361.5788415345378,
+          321.65774577208595,
+          294.8011248449234,
+          347.3193217473636,
+          274.41697714181146,
+          284.9660720727343,
+          356.29252614910456
+        ],
+        "pyfastcd_batch": [
+          107.67313751713914,
+          114.23277657129915,
+          114.75399741556203,
+          108.45951470273008,
+          157.879482376444,
+          112.48011366760124,
+          107.66104141524124,
+          104.61843524822712,
+          103.04988862230857,
+          109.84905252087174,
+          102.74870687609905,
+          107.91597748749382,
+          110.85962681178785,
+          160.8595585622652,
+          162.47826373216867,
+          103.95302973975618,
+          129.74904661788855,
+          127.43724076003105,
+          154.0425262902545,
+          111.32712174344306,
+          121.28675441758219,
+          128.09779725841963,
+          161.90190077480793,
+          142.98570993886983
+        ],
+        "hypercomplex": [
+          4397072.038560544,
+          4519058.90763298,
+          4421188.056750118,
+          4420193.000081575,
+          4536345.998651154,
+          4495312.490518081,
+          4531882.641801856,
+          4602932.2064604685,
+          4644441.809329502,
+          4455306.037891445,
+          4518307.038178703,
+          4508528.188486004,
+          4695202.678635295,
+          4775030.810807673,
+          5208623.037620817,
+          4696007.24469308,
+          4572689.849531876,
+          4658795.717471051,
+          4475271.755407723,
+          4445542.019071444,
+          4863535.491134619,
+          4841342.322387785,
+          4645426.226076934,
+          4898982.715599661
+        ]
+      },
+      "pairs": 512,
+      "lanes": 4,
+      "fastcd_kernels": "avx512",
+      "python_pairs": {
+        "pyfastcd_single": 64,
+        "pyfastcd_batch": 64,
+        "hypercomplex": 53
+      },
+      "eta": {
+        "kyosu_single": {
+          "pairs": 64,
+          "median": 1.051196727346722,
+          "max": 1.4601426451695587
+        },
+        "kyosu_wide": {
+          "pairs": 64,
+          "median": 1.051196727346722,
+          "max": 1.4601426451695587
+        },
+        "fastcd_single": {
+          "pairs": 64,
+          "median": 1.7730622240651488,
+          "max": 2.6752524502348867
+        },
+        "fastcd_batch": {
+          "pairs": 64,
+          "median": 1.7730622240651488,
+          "max": 2.6752524502348867
+        },
+        "pyfastcd_single": {
+          "pairs": 64,
+          "median": 1.7730622240651488,
+          "max": 2.6752524502348867
+        },
+        "pyfastcd_batch": {
+          "pairs": 64,
+          "median": 1.7730622240651488,
+          "max": 2.6752524502348867
+        },
+        "hypercomplex": {
+          "pairs": 53,
+          "median": 1.1261357401244232,
+          "max": 1.5833715012467577
+        }
+      },
+      "summary": {
+        "kyosu_single": {
+          "count": 24,
+          "mean": 360.68197383333336,
+          "sd": 28.07156199203033,
+          "se": 5.730083596948368,
+          "ci95": [
+            348.8283927921633,
+            372.5355548745034
+          ],
+          "median": 355.178238,
+          "min": 330.218903,
+          "max": 454.365021
+        },
+        "kyosu_wide": {
+          "count": 24,
+          "mean": 111.01978058333333,
+          "sd": 11.024931151868245,
+          "se": 2.250454647616,
+          "ci95": [
+            106.36436044963743,
+            115.67520071702923
+          ],
+          "median": 106.019863,
+          "min": 102.04604,
+          "max": 142.184719
+        },
+        "fastcd_single": {
+          "count": 24,
+          "mean": 171.50960550000002,
+          "sd": 12.779612885643486,
+          "se": 2.6086275566769546,
+          "ci95": [
+            166.1132482521289,
+            176.90596274787114
+          ],
+          "median": 168.06277849999998,
+          "min": 158.498917,
+          "max": 214.815308
+        },
+        "fastcd_batch": {
+          "count": 24,
+          "mean": 57.700594333333335,
+          "sd": 8.034071193422065,
+          "se": 1.6399479150897631,
+          "ci95": [
+            54.30810359809048,
+            61.09308506857619
+          ],
+          "median": 55.317572,
+          "min": 49.120419,
+          "max": 80.262829
+        },
+        "pyfastcd_single": {
+          "count": 24,
+          "mean": 299.53453898704885,
+          "sd": 33.44937985007728,
+          "se": 6.8278260704352185,
+          "ci95": [
+            285.41010462381894,
+            313.65897335027876
+          ],
+          "median": 287.0688819989198,
+          "min": 265.3092190385564,
+          "max": 361.5788415345378
+        },
+        "pyfastcd_batch": {
+          "count": 24,
+          "mean": 123.59586254451216,
+          "sd": 21.162502211859064,
+          "se": 4.319777674964592,
+          "ci95": [
+            114.65972158187424,
+            132.53200350715008
+          ],
+          "median": 113.3564451194502,
+          "min": 102.74870687609905,
+          "max": 162.47826373216867
+        },
+        "hypercomplex": {
+          "count": 24,
+          "mean": 4617792.428449183,
+          "sd": 191578.921351396,
+          "se": 39105.883565309145,
+          "ci95": [
+            4536895.744799607,
+            4698689.112098758
+          ],
+          "median": 4554517.924091515,
+          "min": 4397072.038560544,
+          "max": 5208623.037620817
+        }
+      },
+      "ratios": {
+        "kyosu_single/fastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 2.1024805456160425,
+          "ci95": [
+            2.052405879126893,
+            2.1537769354736054
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "kyosu_wide/fastcd_batch": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 1.9319471894518734,
+          "ci95": [
+            1.8714172191578564,
+            1.9944349686547147
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "hypercomplex/pyfastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 15491.689843642635,
+          "ci95": [
+            14902.65841952582,
+            16104.002886973272
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        }
+      }
+    },
+    {
+      "dimension": 64,
+      "build": {
+        "attempts": [
+          {
+            "command": [
+              "c++",
+              "-std=c++20",
+              "-O3",
+              "-march=native",
+              "-DNDEBUG",
+              "-DDIM=64",
+              "-DCOMPARE_WIDE=1",
+              "-ftemplate-depth=8192",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+              "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+              "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+              "-o",
+              "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-64-wide"
+            ],
+            "built": true,
+            "wide": true,
+            "seconds": 10.35257827991154,
+            "peak_rss_kb": 959376,
+            "message": null,
+            "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-64-wide",
+            "sha256": "c236a5137f94b732e333437d6c1a420257f8e3394ae2b32214d6d0ac487960e0"
+          }
+        ],
+        "runner": {
+          "command": [
+            "c++",
+            "-std=c++20",
+            "-O3",
+            "-march=native",
+            "-DNDEBUG",
+            "-DDIM=64",
+            "-DCOMPARE_WIDE=1",
+            "-ftemplate-depth=8192",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+            "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+            "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+            "-o",
+            "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-64-wide"
+          ],
+          "built": true,
+          "wide": true,
+          "seconds": 10.35257827991154,
+          "peak_rss_kb": 959376,
+          "message": null,
+          "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-64-wide",
+          "sha256": "c236a5137f94b732e333437d6c1a420257f8e3394ae2b32214d6d0ac487960e0"
+        }
+      },
+      "observations": {
+        "kyosu_single": [
+          1496.723877,
+          1695.585754,
+          1459.344238,
+          1844.086121,
+          1484.608398,
+          1474.920837,
+          1568.180237,
+          1507.480347,
+          1612.209717,
+          1476.913696,
+          1510.395142,
+          1443.865906,
+          1623.783936,
+          1607.334045,
+          1477.338623,
+          1635.936218,
+          1448.088928,
+          1581.443726,
+          1563.70813,
+          1439.118652,
+          1465.615295,
+          1572.126343,
+          1556.292358,
+          1686.266907
+        ],
+        "kyosu_wide": [
+          494.568787,
+          518.614532,
+          480.598175,
+          587.115326,
+          540.842102,
+          514.252563,
+          485.276489,
+          488.138947,
+          506.296158,
+          495.850937,
+          481.436874,
+          481.662491,
+          483.756897,
+          486.526276,
+          466.393753,
+          538.951157,
+          480.976654,
+          563.759308,
+          475.447708,
+          532.223694,
+          518.019821,
+          541.787094,
+          470.251877,
+          537.173477
+        ],
+        "fastcd_single": [
+          336.502304,
+          314.602768,
+          327.406799,
+          322.74913,
+          348.766708,
+          318.459717,
+          327.738007,
+          340.208145,
+          323.590591,
+          313.515663,
+          322.536911,
+          354.698318,
+          334.688812,
+          338.845001,
+          316.557831,
+          347.88356,
+          318.04657,
+          350.315536,
+          317.793793,
+          350.023315,
+          352.936005,
+          358.025467,
+          318.821503,
+          319.49144
+        ],
+        "fastcd_batch": [
+          125.714985,
+          141.313766,
+          160.719406,
+          174.648861,
+          168.888092,
+          158.148548,
+          155.881943,
+          141.499157,
+          168.45137,
+          131.004623,
+          143.660378,
+          135.28727,
+          130.47274,
+          155.345459,
+          147.724506,
+          140.79776,
+          177.922913,
+          158.371193,
+          159.467056,
+          161.47403,
+          164.04393,
+          141.197025,
+          167.327057,
+          168.17942
+        ],
+        "pyfastcd_single": [
+          566.6085041156066,
+          562.9043879906703,
+          613.7703856268217,
+          613.8891599505314,
+          588.283537439338,
+          649.9900209178122,
+          502.87023967143796,
+          554.9554433770254,
+          507.3642874720008,
+          531.1948836350666,
+          552.7136526239929,
+          578.0352640982755,
+          480.1277313504215,
+          533.0009766879584,
+          528.6366739909454,
+          506.34387349646204,
+          502.9013063762022,
+          539.38952682131,
+          546.8454133961131,
+          496.61204393203207,
+          516.3516227923992,
+          479.1067969023288,
+          579.1806945154576,
+          489.7890626409662
+        ],
+        "pyfastcd_batch": [
+          276.3137967320972,
+          196.1749500623,
+          277.9827950050162,
+          228.0828086398401,
+          272.2781520247963,
+          242.11898796977493,
+          224.43454739118351,
+          220.115372151497,
+          224.65213778133375,
+          204.41680881333468,
+          228.33887491913174,
+          220.5588760517685,
+          225.5441895471222,
+          233.0537718364667,
+          206.9444047236857,
+          210.12958484334376,
+          187.4173811700075,
+          212.17457568667442,
+          205.05201803189266,
+          194.373726003505,
+          226.69920429763124,
+          195.11589766096904,
+          225.38598631882678,
+          188.579575066683
+        ],
+        "hypercomplex": [
+          19805261.166766286,
+          20210599.584970623,
+          20413183.2482138,
+          19873261.42261736,
+          20375935.671230156,
+          21484556.831031416,
+          22009766.757643472,
+          22911171.16692476,
+          20108706.744698185,
+          19940778.826518606,
+          19645766.33569474,
+          19539663.91738504,
+          19502874.832445133,
+          19786234.8286435,
+          20166015.16515948,
+          19547176.333920408,
+          19396353.328678135,
+          19180541.91628471,
+          19240909.49857297,
+          20002071.75539496,
+          22424441.839878757,
+          19911173.740789916,
+          19652990.91534689,
+          19490071.59176593
+        ]
+      },
+      "pairs": 256,
+      "lanes": 4,
+      "fastcd_kernels": "avx512",
+      "python_pairs": {
+        "pyfastcd_single": 64,
+        "pyfastcd_batch": 64,
+        "hypercomplex": 12
+      },
+      "eta": {
+        "kyosu_single": {
+          "pairs": 64,
+          "median": 1.142346785398975,
+          "max": 1.4239822107227937
+        },
+        "kyosu_wide": {
+          "pairs": 64,
+          "median": 1.142346785398975,
+          "max": 1.4239822107227937
+        },
+        "fastcd_single": {
+          "pairs": 64,
+          "median": 2.0511596759779787,
+          "max": 2.675863414391102
+        },
+        "fastcd_batch": {
+          "pairs": 64,
+          "median": 2.0511596759779787,
+          "max": 2.675863414391102
+        },
+        "pyfastcd_single": {
+          "pairs": 64,
+          "median": 2.0511596759779787,
+          "max": 2.675863414391102
+        },
+        "pyfastcd_batch": {
+          "pairs": 64,
+          "median": 2.0511596759779787,
+          "max": 2.675863414391102
+        },
+        "hypercomplex": {
+          "pairs": 12,
+          "median": 1.1933875280985167,
+          "max": 1.347611574206647
+        }
+      },
+      "summary": {
+        "kyosu_single": {
+          "count": 24,
+          "mean": 1551.3069762916666,
+          "sd": 98.74549082119759,
+          "se": 20.1563389093845,
+          "ci95": [
+            1509.6104124085637,
+            1593.0035401747696
+          ],
+          "median": 1533.34375,
+          "min": 1439.118652,
+          "max": 1844.086121
+        },
+        "kyosu_wide": {
+          "count": 24,
+          "mean": 507.08004570833333,
+          "sd": 32.03450180307626,
+          "se": 6.539015298483711,
+          "ci95": [
+            493.5530619464722,
+            520.6070294701944
+          ],
+          "median": 495.209862,
+          "min": 466.393753,
+          "max": 587.115326
+        },
+        "fastcd_single": {
+          "count": 24,
+          "mean": 332.25849558333334,
+          "sd": 14.806847072133909,
+          "se": 3.0224350021792623,
+          "ci95": [
+            326.0061124140754,
+            338.5108787525913
+          ],
+          "median": 327.572403,
+          "min": 313.515663,
+          "max": 358.025467
+        },
+        "fastcd_batch": {
+          "count": 24,
+          "mean": 153.23089533333334,
+          "sd": 14.892868425939046,
+          "se": 3.039994037496429,
+          "ci95": [
+            146.94218853203492,
+            159.51960213463175
+          ],
+          "median": 157.0152455,
+          "min": 125.714985,
+          "max": 177.922913
+        },
+        "pyfastcd_single": {
+          "count": 24,
+          "mean": 542.5360620758823,
+          "sd": 45.34282829515055,
+          "se": 9.255566068145844,
+          "ci95": [
+            523.3894648902673,
+            561.6826592614974
+          ],
+          "median": 536.1952517546342,
+          "min": 479.1067969023288,
+          "max": 649.9900209178122
+        },
+        "pyfastcd_batch": {
+          "count": 24,
+          "mean": 221.91410094703676,
+          "sd": 25.37280115069935,
+          "se": 5.179201347026273,
+          "ci95": [
+            211.20010666461334,
+            232.62809522946017
+          ],
+          "median": 222.496711721476,
+          "min": 187.4173811700075,
+          "max": 277.9827950050162
+        },
+        "hypercomplex": {
+          "count": 24,
+          "mean": 20192479.475857303,
+          "sd": 999907.457533745,
+          "se": 204105.25508010958,
+          "ci95": [
+            19770255.586609118,
+            20614703.365105487
+          ],
+          "median": 19892217.58170364,
+          "min": 19180541.91628471,
+          "max": 22911171.16692476
+        }
+      },
+      "ratios": {
+        "kyosu_single/fastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 4.664683880106369,
+          "ci95": [
+            4.504305866296283,
+            4.830772231552744
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "kyosu_wide/fastcd_batch": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 3.3184406305174656,
+          "ci95": [
+            3.178586754907593,
+            3.4644479032283937
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "hypercomplex/pyfastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 37298.74610862318,
+          "ci95": [
+            35930.15625548691,
+            38719.46593783828
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        }
+      }
+    },
+    {
+      "dimension": 128,
+      "build": {
+        "attempts": [
+          {
+            "command": [
+              "c++",
+              "-std=c++20",
+              "-O3",
+              "-march=native",
+              "-DNDEBUG",
+              "-DDIM=128",
+              "-DCOMPARE_WIDE=1",
+              "-ftemplate-depth=8192",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+              "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+              "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+              "-o",
+              "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-128-wide"
+            ],
+            "built": true,
+            "wide": true,
+            "seconds": 19.283605281962082,
+            "peak_rss_kb": 1192512,
+            "message": null,
+            "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-128-wide",
+            "sha256": "eec90af803a0ea5b5bb26f9615c8658e53051a9a17764f4698bea7d11e6740d3"
+          }
+        ],
+        "runner": {
+          "command": [
+            "c++",
+            "-std=c++20",
+            "-O3",
+            "-march=native",
+            "-DNDEBUG",
+            "-DDIM=128",
+            "-DCOMPARE_WIDE=1",
+            "-ftemplate-depth=8192",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+            "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+            "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+            "-o",
+            "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-128-wide"
+          ],
+          "built": true,
+          "wide": true,
+          "seconds": 19.283605281962082,
+          "peak_rss_kb": 1192512,
+          "message": null,
+          "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-128-wide",
+          "sha256": "eec90af803a0ea5b5bb26f9615c8658e53051a9a17764f4698bea7d11e6740d3"
+        }
+      },
+      "observations": {
+        "kyosu_single": [
+          6157.167969,
+          5944.311768,
+          5792.988525,
+          5989.361816,
+          5581.117432,
+          5972.559082,
+          6414.310059,
+          5944.394775,
+          5888.066162,
+          5940.999756,
+          5964.705322,
+          6273.850098,
+          5792.631836,
+          6324.473633,
+          5946.08252,
+          5505.196045,
+          5640.65918,
+          5728.579834,
+          5529.282471,
+          5618.023438,
+          6403.775391,
+          6872.855469,
+          10801.429199,
+          7568.494873
+        ],
+        "kyosu_wide": [
+          2144.497375,
+          2144.378662,
+          2007.787476,
+          2332.654724,
+          2158.162964,
+          2027.290039,
+          2088.166565,
+          2112.697266,
+          2099.146179,
+          1996.922119,
+          2018.358276,
+          2059.705017,
+          2174.174622,
+          2291.02533,
+          2007.19574,
+          1984.763245,
+          2093.546814,
+          2029.985657,
+          2200.746582,
+          2148.018127,
+          2472.483582,
+          2387.175659,
+          2567.183105,
+          2675.487793
+        ],
+        "fastcd_single": [
+          446.932007,
+          503.256744,
+          647.439026,
+          467.103561,
+          495.326462,
+          503.476959,
+          477.574677,
+          480.28157,
+          438.580521,
+          448.766586,
+          621.324829,
+          440.477936,
+          462.173676,
+          496.570358,
+          484.662766,
+          487.471649,
+          482.364929,
+          443.284561,
+          436.879822,
+          674.776306,
+          682.226196,
+          591.442947,
+          681.793121,
+          698.639465
+        ],
+        "fastcd_batch": [
+          334.694107,
+          371.878677,
+          507.052536,
+          337.875732,
+          337.600998,
+          377.970245,
+          413.513046,
+          350.441589,
+          341.5495,
+          339.614975,
+          502.059982,
+          373.545029,
+          369.438278,
+          394.160294,
+          380.235336,
+          335.340546,
+          355.752502,
+          342.574631,
+          352.854553,
+          359.50972,
+          507.486847,
+          454.820389,
+          507.05806,
+          536.929184
+        ],
+        "pyfastcd_single": [
+          1045.6125210112077,
+          1120.311647895278,
+          1012.0597515594909,
+          1143.6628106764601,
+          831.9735691486585,
+          844.8820807416269,
+          840.507201615992,
+          778.4570321689444,
+          741.8143894710738,
+          779.5997305493074,
+          815.4589821174341,
+          768.2887286364348,
+          801.357817437065,
+          782.4754320040483,
+          784.0889892918312,
+          787.8778660597163,
+          772.3173212070833,
+          869.3961781602866,
+          955.5647295655945,
+          792.0091853463873,
+          911.0254524102857,
+          752.7077947599992,
+          850.8836053522373,
+          883.7061180599903
+        ],
+        "pyfastcd_batch": [
+          586.4129946075991,
+          611.4091490871942,
+          415.0276780023887,
+          532.1148215386984,
+          616.8261119654517,
+          424.17173773401373,
+          601.3865512244365,
+          414.75473189223067,
+          446.11306826425334,
+          481.3038785300705,
+          390.6645034135181,
+          429.03781150016584,
+          391.169495017607,
+          410.1999042660509,
+          446.59910614086584,
+          447.4352710559515,
+          474.0760957133716,
+          521.8279870433662,
+          423.1285704037191,
+          393.2633827474774,
+          430.14111206218786,
+          476.5514685090011,
+          413.707306634592,
+          427.4156939487739
+        ],
+        "hypercomplex": [
+          87863032.53145888,
+          84625937.5102818,
+          87202185.0082092,
+          100595498.05009738,
+          83989859.96609554,
+          82805083.48252624,
+          81798328.95984873,
+          77431284.99714658,
+          78204663.9942564,
+          80138723.01671654,
+          78502717.02045575,
+          77590367.9896146,
+          80519178.99865657,
+          80488917.53423959,
+          80525954.48680222,
+          79115075.00102744,
+          82777811.44715846,
+          77574675.96093193,
+          79517558.44987929,
+          78912641.50384814,
+          82314678.52601781,
+          83782617.99225584,
+          80921298.99887368,
+          81927546.53282464
+        ]
+      },
+      "pairs": 128,
+      "lanes": 4,
+      "fastcd_kernels": "avx512",
+      "python_pairs": {
+        "pyfastcd_single": 64,
+        "pyfastcd_batch": 64,
+        "hypercomplex": 2
+      },
+      "eta": {
+        "kyosu_single": {
+          "pairs": 64,
+          "median": 1.2180640116174453,
+          "max": 1.4339635549435101
+        },
+        "kyosu_wide": {
+          "pairs": 64,
+          "median": 1.2180640116174453,
+          "max": 1.4339635549435101
+        },
+        "fastcd_single": {
+          "pairs": 64,
+          "median": 2.282436800724602,
+          "max": 2.8707830647601806
+        },
+        "fastcd_batch": {
+          "pairs": 64,
+          "median": 2.282436800724602,
+          "max": 2.8707830647601806
+        },
+        "pyfastcd_single": {
+          "pairs": 64,
+          "median": 2.282436800724602,
+          "max": 2.8707830647601806
+        },
+        "pyfastcd_batch": {
+          "pairs": 64,
+          "median": 2.282436800724602,
+          "max": 2.8707830647601806
+        },
+        "hypercomplex": {
+          "pairs": 2,
+          "median": 1.3694040623193435,
+          "max": 1.4749680109857801
+        }
+      },
+      "summary": {
+        "kyosu_single": {
+          "count": 24,
+          "mean": 6233.138193874999,
+          "sd": 1075.7122281181057,
+          "se": 219.57883908014486,
+          "ci95": [
+            5778.904757324669,
+            6687.371630425329
+          ],
+          "median": 5945.2386475,
+          "min": 5505.196045,
+          "max": 10801.429199
+        },
+        "kyosu_wide": {
+          "count": 24,
+          "mean": 2175.89803825,
+          "sd": 187.44951822119506,
+          "se": 38.26297268103882,
+          "ci95": [
+            2096.7450486160765,
+            2255.0510278839233
+          ],
+          "median": 2128.537964,
+          "min": 1984.763245,
+          "max": 2675.487793
+        },
+        "fastcd_single": {
+          "count": 24,
+          "mean": 524.7011114166667,
+          "sd": 91.02248648218553,
+          "se": 18.579887250061162,
+          "ci95": [
+            486.2656862560821,
+            563.1365365772513
+          ],
+          "median": 486.0672075,
+          "min": 436.879822,
+          "max": 698.639465
+        },
+        "fastcd_batch": {
+          "count": 24,
+          "mean": 395.1648648333333,
+          "sd": 67.38525205379062,
+          "se": 13.754956976718269,
+          "ci95": [
+            366.7105684024454,
+            423.6191612642212
+          ],
+          "median": 370.6584775,
+          "min": 334.694107,
+          "max": 536.929184
+        },
+        "pyfastcd_single": {
+          "count": 24,
+          "mean": 861.0849556352681,
+          "sd": 114.46436451864092,
+          "se": 23.36494056688381,
+          "ci95": [
+            812.7508935145729,
+            909.4190177559633
+          ],
+          "median": 823.7162756330463,
+          "min": 741.8143894710738,
+          "max": 1143.6628106764601
+        },
+        "pyfastcd_batch": {
+          "count": 24,
+          "mean": 466.86410130429107,
+          "sd": 72.55729992320302,
+          "se": 14.810696827160706,
+          "ci95": [
+            436.2258405971617,
+            497.5023620114204
+          ],
+          "median": 438.1270901632206,
+          "min": 390.6645034135181,
+          "max": 616.8261119654517
+        },
+        "hypercomplex": {
+          "count": 24,
+          "mean": 82046901.5816343,
+          "sd": 4865314.955651177,
+          "se": 993128.2566064293,
+          "ci95": [
+            79992459.25548226,
+            84101343.90778634
+          ],
+          "median": 80723626.74283795,
+          "min": 77431284.99714658,
+          "max": 100595498.05009738
+        }
+      },
+      "ratios": {
+        "kyosu_single/fastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 11.910810171771391,
+          "ci95": [
+            11.172014602859218,
+            12.698461646448722
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "kyosu_wide/fastcd_batch": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 5.558467670937267,
+          "ci95": [
+            5.251062941179966,
+            5.883868312938562
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "hypercomplex/pyfastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 95874.51923936249,
+          "ci95": [
+            92222.87688645178,
+            99670.75144160082
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        }
+      }
+    },
+    {
+      "dimension": 256,
+      "build": {
+        "attempts": [
+          {
+            "command": [
+              "c++",
+              "-std=c++20",
+              "-O3",
+              "-march=native",
+              "-DNDEBUG",
+              "-DDIM=256",
+              "-DCOMPARE_WIDE=1",
+              "-ftemplate-depth=8192",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+              "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+              "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+              "-o",
+              "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-256-wide"
+            ],
+            "built": true,
+            "wide": true,
+            "seconds": 50.654662547050975,
+            "peak_rss_kb": 2335004,
+            "message": null,
+            "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-256-wide",
+            "sha256": "42d226d07d01f3f7b0e0bdf2dd7cf43040cc7070c2508a9524eb808a12ca6064"
+          }
+        ],
+        "runner": {
+          "command": [
+            "c++",
+            "-std=c++20",
+            "-O3",
+            "-march=native",
+            "-DNDEBUG",
+            "-DDIM=256",
+            "-DCOMPARE_WIDE=1",
+            "-ftemplate-depth=8192",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+            "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+            "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+            "-o",
+            "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-256-wide"
+          ],
+          "built": true,
+          "wide": true,
+          "seconds": 50.654662547050975,
+          "peak_rss_kb": 2335004,
+          "message": null,
+          "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-256-wide",
+          "sha256": "42d226d07d01f3f7b0e0bdf2dd7cf43040cc7070c2508a9524eb808a12ca6064"
+        }
+      },
+      "observations": {
+        "kyosu_single": [
+          24492.842773,
+          25506.015625,
+          23960.858398,
+          28894.814453,
+          31921.838867,
+          31894.003906,
+          31925.896484,
+          27196.602539,
+          30014.908203,
+          26270.445312,
+          23864.225586,
+          24289.740234,
+          24038.03125,
+          23868.007812,
+          25443.616211,
+          24878.249023,
+          25323.699219,
+          24653.790039,
+          23524.203125,
+          23386.50293,
+          24068.188477,
+          24542.682617,
+          23481.46875,
+          23701.545898
+        ],
+        "kyosu_wide": [
+          9263.122803,
+          8404.477051,
+          8882.587158,
+          10038.488525,
+          11388.577637,
+          11326.10498,
+          11377.324707,
+          10992.900391,
+          11370.492188,
+          11455.42334,
+          8505.101074,
+          8478.808838,
+          8267.142578,
+          9640.555176,
+          9092.063965,
+          8850.95874,
+          8645.817139,
+          10177.441895,
+          8417.356445,
+          8191.289307,
+          9989.614258,
+          10154.749023,
+          8127.43335,
+          8504.410156
+        ],
+        "fastcd_single": [
+          1413.125305,
+          1436.407166,
+          1310.466003,
+          977.347046,
+          1497.527954,
+          1494.706177,
+          1494.437073,
+          1477.94989,
+          1514.301636,
+          1506.418091,
+          996.938293,
+          1146.808868,
+          1145.505188,
+          1105.623444,
+          1004.127991,
+          1154.704071,
+          1141.896332,
+          1279.107361,
+          1140.51532,
+          1062.921967,
+          1458.903687,
+          963.279022,
+          1293.205994,
+          1071.357605
+        ],
+        "fastcd_batch": [
+          1045.311707,
+          1415.985107,
+          1413.10199,
+          1058.515564,
+          1474.126831,
+          1496.775513,
+          1481.810303,
+          1477.31073,
+          1498.928162,
+          1264.510498,
+          908.186768,
+          1022.636475,
+          1116.566528,
+          1102.774292,
+          1108.29245,
+          1136.542847,
+          1435.242126,
+          1003.637146,
+          1047.720428,
+          1332.08252,
+          1366.772644,
+          1045.20224,
+          939.18985,
+          1230.623199
+        ],
+        "pyfastcd_single": [
+          1349.4542301373258,
+          1418.7731949277804,
+          1365.5750734642425,
+          1615.4220006114883,
+          1460.4266382889364,
+          1513.2220454461276,
+          1462.6251854110706,
+          2065.2374317364774,
+          2093.4524584959036,
+          2085.486144665083,
+          2052.3266570648957,
+          1346.5228860809475,
+          1383.4513552524186,
+          1416.3807975364762,
+          1781.3845190062239,
+          1425.0479765109958,
+          1304.6654601112095,
+          1597.7462126670616,
+          1420.654172079594,
+          1545.9974420650724,
+          2037.6601597149602,
+          1493.8200081360264,
+          1495.5577967157296,
+          1336.0468145151572
+        ],
+        "pyfastcd_batch": [
+          1280.5035964902345,
+          1229.177826189698,
+          1049.7220763738824,
+          1125.6320782138118,
+          1225.2725518635543,
+          1096.460934491006,
+          1247.407290350111,
+          990.1437074688602,
+          1534.4624060276146,
+          1547.8583392791734,
+          1095.0453486202605,
+          1137.8952038398893,
+          1024.2880250643793,
+          1321.9854722024138,
+          970.6297916522999,
+          1252.7809758466901,
+          1013.6367798452284,
+          1410.1181662340423,
+          1351.5711074774117,
+          1040.9092077168225,
+          1056.9024979645292,
+          1003.0096149193923,
+          1014.5462638888603,
+          1025.103241403258
+        ],
+        "hypercomplex": [
+          333720742.02634394,
+          339550315.9845248,
+          323084207.01883733,
+          321401697.00141996,
+          332775198.97092134,
+          325822397.0187828,
+          336589883.081615,
+          329487868.00261587,
+          380114318.9193681,
+          366843817.9884106,
+          339268976.0075882,
+          330643896.9448209,
+          320418902.9056579,
+          326262093.03271025,
+          330414987.0527908,
+          341266080.038622,
+          329318798.9620492,
+          315597433.01477283,
+          324875459.07497406,
+          326653955.9699595,
+          322492975.9744555,
+          321890868.94504726,
+          332039981.0327217,
+          317739063.0589798
+        ]
+      },
+      "pairs": 64,
+      "lanes": 4,
+      "fastcd_kernels": "avx512",
+      "python_pairs": {
+        "pyfastcd_single": 64,
+        "pyfastcd_batch": 64,
+        "hypercomplex": 1
+      },
+      "eta": {
+        "kyosu_single": {
+          "pairs": 16,
+          "median": 1.3151202909952415,
+          "max": 1.456427654709185
+        },
+        "kyosu_wide": {
+          "pairs": 16,
+          "median": 1.3151202909952415,
+          "max": 1.456427654709185
+        },
+        "fastcd_single": {
+          "pairs": 16,
+          "median": 2.3793818929175687,
+          "max": 2.6288581231348043
+        },
+        "fastcd_batch": {
+          "pairs": 16,
+          "median": 2.3793818929175687,
+          "max": 2.6288581231348043
+        },
+        "pyfastcd_single": {
+          "pairs": 16,
+          "median": 2.3793818929175687,
+          "max": 2.6288581231348043
+        },
+        "pyfastcd_batch": {
+          "pairs": 16,
+          "median": 2.3793818929175687,
+          "max": 2.6288581231348043
+        },
+        "hypercomplex": {
+          "pairs": 1,
+          "median": 1.28061558328068,
+          "max": 1.28061558328068
+        }
+      },
+      "summary": {
+        "kyosu_single": {
+          "count": 24,
+          "mean": 25880.924072125,
+          "sd": 2854.605512580184,
+          "se": 582.6939102297898,
+          "ci95": [
+            24675.529880182756,
+            27086.318264067242
+          ],
+          "median": 24598.236328,
+          "min": 23386.50293,
+          "max": 31925.896484
+        },
+        "kyosu_wide": {
+          "count": 24,
+          "mean": 9564.260030166666,
+          "sd": 1208.3445301868617,
+          "se": 246.652294370073,
+          "ci95": [
+            9054.020884290461,
+            10074.499176042871
+          ],
+          "median": 9177.593384,
+          "min": 8127.43335,
+          "max": 11455.42334
+        },
+        "fastcd_single": {
+          "count": 24,
+          "mean": 1253.6492285000002,
+          "sd": 198.10362930581456,
+          "se": 40.43773399939282,
+          "ci95": [
+            1169.9974023140167,
+            1337.3010546859837
+          ],
+          "median": 1216.9057160000002,
+          "min": 963.279022,
+          "max": 1514.301636
+        },
+        "fastcd_batch": {
+          "count": 24,
+          "mean": 1225.9102465833332,
+          "sd": 201.48216387119723,
+          "se": 41.12737447968809,
+          "ci95": [
+            1140.8317903693332,
+            1310.9887027973332
+          ],
+          "median": 1183.5830230000001,
+          "min": 908.186768,
+          "max": 1498.928162
+        },
+        "pyfastcd_single": {
+          "count": 24,
+          "mean": 1586.1223608600503,
+          "sd": 272.37959672890474,
+          "se": 55.59925236090589,
+          "ci95": [
+            1471.1065443300001,
+            1701.1381773901005
+          ],
+          "median": 1478.2225967735485,
+          "min": 1304.6654601112095,
+          "max": 2093.4524584959036
+        },
+        "pyfastcd_batch": {
+          "count": 24,
+          "mean": 1168.5442709759761,
+          "sd": 170.6341872861971,
+          "se": 34.8305576271403,
+          "ci95": [
+            1096.49177286542,
+            1240.5967690865323
+          ],
+          "median": 1111.0465063524089,
+          "min": 970.6297916522999,
+          "max": 1547.8583392791734
+        },
+        "hypercomplex": {
+          "count": 24,
+          "mean": 332011413.2511662,
+          "sd": 14608845.685164247,
+          "se": 2982018.138309343,
+          "ci95": [
+            325842638.73494214,
+            338180187.7673903
+          ],
+          "median": 329403333.4823325,
+          "min": 315597433.01477283,
+          "max": 380114318.9193681
+        }
+      },
+      "ratios": {
+        "kyosu_single/fastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 20.78421355888713,
+          "ci95": [
+            19.603941142401624,
+            22.03554530813627
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "kyosu_wide/fastcd_batch": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 7.845944615956977,
+          "ci95": [
+            7.359746183501076,
+            8.364262215273891
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "hypercomplex/pyfastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 211863.0880446929,
+          "ci95": [
+            199332.11001150616,
+            225181.82380772635
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        }
+      }
+    },
+    {
+      "dimension": 512,
+      "build": {
+        "attempts": [
+          {
+            "command": [
+              "c++",
+              "-std=c++20",
+              "-O3",
+              "-march=native",
+              "-DNDEBUG",
+              "-DDIM=512",
+              "-DCOMPARE_WIDE=0",
+              "-ftemplate-depth=8192",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+              "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+              "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+              "-o",
+              "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-512"
+            ],
+            "built": true,
+            "wide": false,
+            "seconds": 67.35662213689648,
+            "peak_rss_kb": 10041580,
+            "message": null,
+            "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-512",
+            "sha256": "8e4f4689efbe95927b1f814592ceb23d37f28a8cb60978ad605ba9de9bb27308"
+          }
+        ],
+        "runner": {
+          "command": [
+            "c++",
+            "-std=c++20",
+            "-O3",
+            "-march=native",
+            "-DNDEBUG",
+            "-DDIM=512",
+            "-DCOMPARE_WIDE=0",
+            "-ftemplate-depth=8192",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+            "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+            "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+            "-o",
+            "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-512"
+          ],
+          "built": true,
+          "wide": false,
+          "seconds": 67.35662213689648,
+          "peak_rss_kb": 10041580,
+          "message": null,
+          "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-512",
+          "sha256": "8e4f4689efbe95927b1f814592ceb23d37f28a8cb60978ad605ba9de9bb27308"
+        }
+      },
+      "observations": {
+        "kyosu_single": [
+          91887.917969,
+          101746.359375,
+          104455.441406,
+          107537.660156,
+          101014.996094,
+          104401.710938,
+          103520.726562,
+          129809.859375,
+          127924.796875,
+          104920.867188,
+          110764.15625,
+          112830.773438,
+          115206.019531,
+          108640.035156,
+          120723.125,
+          99907.644531,
+          101243.96875,
+          103936.347656,
+          96559.148438,
+          111290.449219,
+          99834.828125,
+          109888.914062,
+          104716.917969,
+          95024.003906
+        ],
+        "fastcd_single": [
+          2500.561279,
+          2506.109863,
+          2978.624023,
+          2846.657959,
+          3411.879517,
+          3146.744019,
+          2484.083252,
+          3474.321777,
+          3405.70874,
+          3429.522339,
+          3408.571899,
+          2691.706787,
+          3473.426636,
+          2912.269775,
+          3171.05188,
+          2913.180664,
+          2460.466675,
+          2515.697388,
+          2766.898071,
+          2562.243286,
+          2333.739502,
+          2496.196472,
+          2270.486755,
+          2471.613892
+        ],
+        "fastcd_batch": [
+          2338.249939,
+          2587.173645,
+          3323.602539,
+          2872.838623,
+          3388.031372,
+          2483.175781,
+          2523.92749,
+          3495.82605,
+          3375.1698,
+          3217.168091,
+          4708.692505,
+          3411.67395,
+          3396.105225,
+          2786.444092,
+          3418.380493,
+          3058.794922,
+          2522.890381,
+          2959.68042,
+          2671.885254,
+          2580.127075,
+          2262.230286,
+          3082.106445,
+          2734.067627,
+          2537.869873
+        ],
+        "pyfastcd_single": [
+          3958.119137337235,
+          2549.8486309061263,
+          2607.2027594636893,
+          2899.479738971422,
+          2989.310786460919,
+          2968.6325717648288,
+          2795.0407712751257,
+          3876.4661809409517,
+          3574.306632003754,
+          3096.200316576869,
+          2939.1774916120994,
+          2488.284167156962,
+          2493.6503848493885,
+          2583.433953873282,
+          3627.2257091241045,
+          2934.953243993732,
+          2732.3605991114164,
+          2558.1457521184348,
+          2832.3384952955166,
+          2554.456671077787,
+          3953.1824853611397,
+          3971.6020552305054,
+          2602.451544930773,
+          2940.9309121319893
+        ],
+        "pyfastcd_batch": [
+          3437.364739511395,
+          3569.136467262979,
+          2572.7927237539916,
+          2749.087528286509,
+          3073.123053809468,
+          2534.416381649862,
+          2465.3978272226595,
+          3447.3145831270813,
+          2507.369273985205,
+          2617.0435774020007,
+          3502.9713103540416,
+          2220.85198942068,
+          2373.160889135306,
+          2911.94336909939,
+          3140.698723314017,
+          2471.2030040063837,
+          2749.82409820268,
+          2488.022957436442,
+          2633.837880239298,
+          2286.854005717487,
+          3507.093509824699,
+          3534.1033992608573,
+          2518.1981158084454,
+          2515.156310778366
+        ],
+        "hypercomplex": [
+          1440695805.0094545,
+          1364889883.0870166,
+          1302127834.9915519,
+          1357885665.9587474,
+          1395108416.0944448,
+          1342078707.9958246,
+          1339276934.042573,
+          1509547758.0325677,
+          1415116884.0471654,
+          1328584317.0015142,
+          1322820638.8885155,
+          1309064420.9878519,
+          1329150388.0172968,
+          1325669556.041248,
+          1365555178.9561286,
+          1417674817.959778,
+          1316007163.02637,
+          1317197725.9917185,
+          1313009186.9970784,
+          1297918432.042934,
+          1445617837.0164707,
+          1347569811.041467,
+          1307888890.0345192,
+          1274032335.0299149
+        ]
+      },
+      "pairs": 32,
+      "lanes": 1,
+      "fastcd_kernels": "avx512",
+      "python_pairs": {
+        "pyfastcd_single": 32,
+        "pyfastcd_batch": 32,
+        "hypercomplex": 1
+      },
+      "eta": {
+        "kyosu_single": {
+          "pairs": 16,
+          "median": 1.3905641290459823,
+          "max": 1.465137839636013
+        },
+        "fastcd_single": {
+          "pairs": 16,
+          "median": 2.593996555271758,
+          "max": 2.875150713260481
+        },
+        "fastcd_batch": {
+          "pairs": 16,
+          "median": 2.593996555271758,
+          "max": 2.875150713260481
+        },
+        "pyfastcd_single": {
+          "pairs": 16,
+          "median": 2.593996555271758,
+          "max": 2.875150713260481
+        },
+        "pyfastcd_batch": {
+          "pairs": 16,
+          "median": 2.593996555271758,
+          "max": 2.875150713260481
+        },
+        "hypercomplex": {
+          "pairs": 1,
+          "median": 1.369586338560251,
+          "max": 1.369586338560251
+        }
+      },
+      "summary": {
+        "kyosu_single": {
+          "count": 24,
+          "mean": 106991.111165375,
+          "sd": 9359.846319880875,
+          "se": 1910.5706295479235,
+          "ci95": [
+            103038.79469231576,
+            110943.42763843424
+          ],
+          "median": 104586.1796875,
+          "min": 91887.917969,
+          "max": 129809.859375
+        },
+        "fastcd_single": {
+          "count": 24,
+          "mean": 2859.6567687499996,
+          "sd": 411.11530569214534,
+          "se": 83.9185603661734,
+          "ci95": [
+            2686.058000193025,
+            3033.2555373069745
+          ],
+          "median": 2806.778015,
+          "min": 2270.486755,
+          "max": 3474.321777
+        },
+        "fastcd_batch": {
+          "count": 24,
+          "mean": 2989.004661583333,
+          "sd": 536.6180771468968,
+          "se": 109.536706313613,
+          "ci95": [
+            2762.410720447337,
+            3215.598602719329
+          ],
+          "median": 2916.2595215,
+          "min": 2262.230286,
+          "max": 4708.692505
+        },
+        "pyfastcd_single": {
+          "count": 24,
+          "mean": 3021.950041315335,
+          "sd": 511.7973744401734,
+          "se": 104.4702015895472,
+          "ci95": [
+            2805.8369637350065,
+            3238.0631188956636
+          ],
+          "median": 2917.216491482577,
+          "min": 2488.284167156962,
+          "max": 3971.6020552305054
+        },
+        "pyfastcd_batch": {
+          "count": 24,
+          "mean": 2826.123571608719,
+          "sd": 450.5819004519624,
+          "se": 91.97464528673608,
+          "ci95": [
+            2635.8595216706326,
+            3016.3876215468053
+          ],
+          "median": 2625.4407288206494,
+          "min": 2220.85198942068,
+          "max": 3569.136467262979
+        },
+        "hypercomplex": {
+          "count": 24,
+          "mean": 1353520357.8455064,
+          "sd": 56775355.942197375,
+          "se": 11589221.001939703,
+          "ci95": [
+            1329546227.6210046,
+            1377494488.0700083
+          ],
+          "median": 1334213661.029935,
+          "min": 1274032335.0299149,
+          "max": 1509547758.0325677
+        }
+      },
+      "ratios": {
+        "kyosu_single/fastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 37.6489443114743,
+          "ci95": [
+            35.8146210208806,
+            39.577216437445955
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "hypercomplex/pyfastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 453293.8947831394,
+          "ci95": [
+            428352.8712571777,
+            479687.1197445599
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        }
+      }
+    },
+    {
+      "dimension": 1024,
+      "build": {
+        "attempts": [
+          {
+            "command": [
+              "c++",
+              "-std=c++20",
+              "-O3",
+              "-march=native",
+              "-DNDEBUG",
+              "-DDIM=1024",
+              "-DCOMPARE_WIDE=0",
+              "-ftemplate-depth=8192",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+              "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+              "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+              "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+              "-o",
+              "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-1024"
+            ],
+            "built": true,
+            "wide": false,
+            "seconds": 406.5477305880049,
+            "peak_rss_kb": 49575516,
+            "message": null,
+            "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-1024",
+            "sha256": "69b1d486224304979a01e846c0bf4f6561eb043cc2d73665e06e3f7045054e25"
+          }
+        ],
+        "runner": {
+          "command": [
+            "c++",
+            "-std=c++20",
+            "-O3",
+            "-march=native",
+            "-DNDEBUG",
+            "-DDIM=1024",
+            "-DCOMPARE_WIDE=0",
+            "-ftemplate-depth=8192",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/kyosu/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/deps/eve/include",
+            "-I/hdd/math/fastCD/build/campaign-8a80c74/src/include",
+            "/hdd/math/fastCD/build/campaign-8a80c74/src/benchmarks/compare.cpp",
+            "/hdd/math/fastCD/build/campaign-8a80c74/b-flint/libfastcd.a",
+            "-o",
+            "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-1024"
+          ],
+          "built": true,
+          "wide": false,
+          "seconds": 406.5477305880049,
+          "peak_rss_kb": 49575516,
+          "message": null,
+          "binary": "/hdd/math/fastCD/build/campaign-8a80c74/compare/compare-1024",
+          "sha256": "69b1d486224304979a01e846c0bf4f6561eb043cc2d73665e06e3f7045054e25"
+        }
+      },
+      "observations": {
+        "kyosu_single": [
+          405840.953125,
+          396573.4375,
+          375686.53125,
+          401561.3125,
+          405031.171875,
+          403325.703125,
+          370852.859375,
+          378682.96875,
+          395123.734375,
+          387700.609375,
+          370449.734375,
+          488066.578125,
+          415572.53125,
+          388660.09375,
+          404128.859375,
+          394353.6875,
+          419867.21875,
+          429349.0625,
+          426583.40625,
+          452124.46875,
+          419996.0,
+          376030.640625,
+          436549.25,
+          478169.625
+        ],
+        "fastcd_single": [
+          6064.501953,
+          6006.053223,
+          6423.108398,
+          5713.722412,
+          5628.983154,
+          5873.947754,
+          5879.831543,
+          5965.800537,
+          6418.750977,
+          7049.371338,
+          5956.189453,
+          6690.343506,
+          6192.770508,
+          6039.437256,
+          6756.48999,
+          6576.344482,
+          7185.077393,
+          7912.824951,
+          6489.277344,
+          7683.13916,
+          8806.969727,
+          8664.078369,
+          5678.69165,
+          7258.919434
+        ],
+        "fastcd_batch": [
+          6053.518311,
+          6003.806396,
+          6561.856934,
+          6133.071289,
+          6129.077393,
+          7265.214111,
+          5780.087402,
+          5757.252197,
+          6280.650391,
+          6125.490967,
+          5717.17334,
+          7782.523926,
+          6086.501709,
+          5857.96582,
+          5917.364014,
+          7167.522461,
+          8119.052734,
+          7241.123047,
+          6637.697998,
+          6423.432617,
+          8814.91333,
+          6265.195801,
+          5774.200684,
+          8193.377197
+        ],
+        "pyfastcd_single": [
+          6211.253179344567,
+          7620.99219286938,
+          7004.743906691147,
+          5825.76439001059,
+          8075.437989418788,
+          8584.971681102616,
+          8097.525636685532,
+          9057.437011961156,
+          6518.731197502348,
+          6359.659920462946,
+          6099.9228423952445,
+          6552.665524850454,
+          6306.676738176975,
+          7109.225350632187,
+          5680.698990317978,
+          5876.770273971488,
+          8539.291741271882,
+          7095.54564082282,
+          6405.58934605906,
+          6454.254389609559,
+          8720.460442646072,
+          6662.655039235688,
+          6913.811517961221,
+          5672.263199585359
+        ],
+        "pyfastcd_batch": [
+          6305.276116336245,
+          7102.484374854612,
+          5932.051266199778,
+          5654.739993588009,
+          7598.749760973078,
+          6816.234844109204,
+          5842.04661890908,
+          6480.8845081643085,
+          7142.760011902283,
+          5947.0732480804145,
+          7385.102293255841,
+          7262.8617999725975,
+          5965.716553646416,
+          6148.071776124198,
+          5508.183818392354,
+          6337.366954767276,
+          6249.148441384023,
+          5911.333261110485,
+          6719.696528989516,
+          6428.758553056468,
+          7506.578839411304,
+          5743.871838603809,
+          5686.705065954811,
+          5468.452854984207
+        ],
+        "hypercomplex": [
+          5446402902.016417,
+          5431837912.998162,
+          5673430635.943077,
+          5294648741.022684,
+          5465416169.026867,
+          5307891038.013622,
+          5526578418.910503,
+          5409444403.019733,
+          5434359708.917327,
+          5394550016.0334635,
+          5509006683.947518,
+          5580241924.035363,
+          5373127103.899606,
+          5473865339.998156,
+          5245900918.031112,
+          5495377312.996425,
+          5317739453.050308,
+          5742314688.977785,
+          5569840759.038925,
+          5384443816.030398,
+          5566217779.996805,
+          5443039491.889067,
+          5444800514.029339,
+          5325009428.081102
+        ]
+      },
+      "pairs": 32,
+      "lanes": 1,
+      "fastcd_kernels": "avx512",
+      "python_pairs": {
+        "pyfastcd_single": 32,
+        "pyfastcd_batch": 32,
+        "hypercomplex": 1
+      },
+      "eta": {
+        "kyosu_single": {
+          "pairs": 16,
+          "median": 1.4688041683329023,
+          "max": 1.5687782226481801
+        },
+        "fastcd_single": {
+          "pairs": 16,
+          "median": 2.7560449026522065,
+          "max": 2.8644981483757257
+        },
+        "fastcd_batch": {
+          "pairs": 16,
+          "median": 2.7560449026522065,
+          "max": 2.8644981483757257
+        },
+        "pyfastcd_single": {
+          "pairs": 16,
+          "median": 2.7560449026522065,
+          "max": 2.8644981483757257
+        },
+        "pyfastcd_batch": {
+          "pairs": 16,
+          "median": 2.7560449026522065,
+          "max": 2.8644981483757257
+        },
+        "hypercomplex": {
+          "pairs": 1,
+          "median": 1.5494636729167568,
+          "max": 1.5494636729167568
+        }
+      },
+      "summary": {
+        "kyosu_single": {
+          "count": 24,
+          "mean": 409178.3515625,
+          "sd": 31125.560909465363,
+          "se": 6353.4785155090385,
+          "ci95": [
+            396035.1798787523,
+            422321.5232462477
+          ],
+          "median": 403727.28125,
+          "min": 370449.734375,
+          "max": 488066.578125
+        },
+        "fastcd_single": {
+          "count": 24,
+          "mean": 6621.442688,
+          "sd": 900.8233024726503,
+          "se": 183.87978662223546,
+          "ci95": [
+            6241.058368001507,
+            7001.827007998493
+          ],
+          "median": 6420.9296875,
+          "min": 5628.983154,
+          "max": 8806.969727
+        },
+        "fastcd_batch": {
+          "count": 24,
+          "mean": 6587.002919541667,
+          "sd": 884.9813480456862,
+          "se": 180.6460612160282,
+          "ci95": [
+            6213.308070214734,
+            6960.697768868601
+          ],
+          "median": 6199.133545000001,
+          "min": 5717.17334,
+          "max": 8814.91333
+        },
+        "pyfastcd_single": {
+          "count": 24,
+          "mean": 6976.931172649377,
+          "sd": 1032.1080865302922,
+          "se": 210.6781809499603,
+          "ci95": [
+            6541.1101502778,
+            7412.752195020954
+          ],
+          "median": 6607.660282043071,
+          "min": 5672.263199585359,
+          "max": 9057.437011961156
+        },
+        "pyfastcd_batch": {
+          "count": 24,
+          "mean": 6381.006221782096,
+          "sd": 663.1804057990167,
+          "se": 135.37113346828977,
+          "ci95": [
+            6100.969696301737,
+            6661.042747262455
+          ],
+          "median": 6277.212278860134,
+          "min": 5468.452854984207,
+          "max": 7598.749760973078
+        },
+        "hypercomplex": {
+          "count": 24,
+          "mean": 5452311881.662657,
+          "sd": 119232119.75476667,
+          "se": 24338154.529133044,
+          "ci95": [
+            5401964573.072388,
+            5502659190.252926
+          ],
+          "median": 5443920002.959203,
+          "min": 5245900918.031112,
+          "max": 5742314688.977785
+        }
+      },
+      "ratios": {
+        "kyosu_single/fastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 62.14049384442913,
+          "ci95": [
+            58.83009552908295,
+            65.63716989581654
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        },
+        "hypercomplex/pyfastcd_single": {
+          "definition": "geometric mean over the blocks of competitor_ns / baseline_ns",
+          "paired_blocks": 24,
+          "geometric_mean": 789192.4031416798,
+          "ci95": [
+            743360.6025817414,
+            837849.9573604355
+          ],
+          "competitor_faster_blocks": 0,
+          "competitor_slower_blocks": 24
+        }
+      }
+    }
+  ],
+  "cpu_state_after": {
+    "scaling_governor": null,
+    "intel_pstate_no_turbo": null,
+    "cpufreq_boost": null,
+    "smt_control": "on"
+  }
+}

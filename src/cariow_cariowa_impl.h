@@ -1,9 +1,9 @@
 /* The table-driven Cariow-Cariowa kernel, which evaluates the products above
  * the straight-line dimensions in the notation of cariow_cariowa.c. It is
- * included twice, after the generated straight-line kernels, with
- * FASTCD_REAL, FASTCD_ZERO, and FASTCD_NAME selecting scalar coefficients or
- * the two lanes of FastCDPair, and both instantiations perform the same
- * arithmetic in each lane.
+ * included after the generated straight-line kernels, with FASTCD_REAL,
+ * FASTCD_ZERO, and FASTCD_NAME selecting scalar coefficients or a lane type
+ * of simd_impl.h, and every instantiation performs the same arithmetic in
+ * each lane.
  *
  * A product forms c in 2N scratch coefficients by the stages of the
  * straight-line kernels, then reads M_k from row k of a generated mask
@@ -30,6 +30,34 @@
 #error "FASTCD_CC_WORD_BLOCK must be 1, 2, or 4"
 #endif
 
+/* The expansion of a mask word does not depend on the coefficient type, so
+ * it is compiled once however many times a translation unit includes this
+ * file. */
+#ifndef FASTCD_CC_EXPAND_WORD
+#define FASTCD_CC_EXPAND_WORD
+
+#include <stdint.h>
+#include <string.h>
+
+#include "generated/cariow_cariowa_masks.h"
+
+// Expand one row word into the positions of its set bits without branches
+static inline size_t cc_expand_word(uint64_t bits, uint8_t* positions) {
+    size_t count = 0;
+
+    /* For each byte, copy all eight table entries and advance by the byte's
+     * population count, so that the next byte overwrites the unused ones. */
+    for (size_t b = 0; b < 8; b++) {
+        uint8_t byte = (uint8_t)(bits >> (8 * b));
+
+        memcpy(positions + count, fastcd_cc_byte_positions[b][byte], 8);
+        count += fastcd_cc_byte_popcount[byte];
+    }
+    return count;
+}
+
+#endif
+
 // Apply the unnormalized Walsh-Hadamard transform in place
 static void FASTCD_NAME(cc_wht)(FASTCD_REAL* restrict a, size_t dimension) {
     // Apply H in log2(N) stages, one binary index bit per stage; H^2 = N I
@@ -48,7 +76,6 @@ static void FASTCD_NAME(cc_wht)(FASTCD_REAL* restrict a, size_t dimension) {
     }
 }
 
-/* The ^ operator is bitwise XOR, selecting the unique j with i xor j = k. */
 // Accumulate x_i y_(i xor k) for i = base + positions[t] in M_k
 #define FASTCD_CC_TERM(partial, t) \
     do { \

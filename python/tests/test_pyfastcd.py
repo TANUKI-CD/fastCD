@@ -9,6 +9,7 @@ import importlib.metadata
 import inspect
 import math
 import pickle
+import platform
 import re
 import struct
 import sys
@@ -1573,9 +1574,9 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
     def test_default_algorithm_names_the_automatic_selection(self) -> None:
         """Expose both automatic selections and reproduce operators bitwise."""
 
-        # Without the paired SIMD kernels, as in MSVC builds, batches at
-        # dimension 16 take the single-product choice direct, not cariow_cariowa
-        paired = fcd.Algebra(dimension=16).default_batch_algorithm == "cariow_cariowa"
+        # Builds without SIMD kernels, such as MSVC builds, have direct for
+        # batches at dimension 16, which no build with kernels has
+        paired = fcd.Algebra(dimension=16).default_batch_algorithm != "direct"
         for dimension in ALGORITHM_DIMENSIONS:
             algebra = fcd.Algebra(dimension=dimension)
             name = algebra.default_algorithm
@@ -1586,8 +1587,15 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                 self.assertIn(name, CONCRETE_ALGORITHM_NAMES)
                 self.assertIn(batch_name, CONCRETE_ALGORITHM_NAMES)
                 if dimension == 4:
-                    self.assertEqual(name, "direct")
-                    self.assertEqual(batch_name, "quasilinear" if paired else "direct")
+                    # At dimension 4 Apple silicon has quasilinear for single
+                    # products, and AArch64 builds with kernels have direct for
+                    # batches, where every other build has quasilinear
+                    arm = platform.machine().lower() in ("aarch64", "arm64")
+                    apple = arm and sys.platform == "darwin"
+                    self.assertEqual(name, "quasilinear" if apple else "direct")
+                    self.assertEqual(
+                        batch_name, "direct" if paired and arm else "quasilinear"
+                    )
                 elif dimension >= 64:
                     self.assertEqual(name, "quasilinear")
                     self.assertEqual(batch_name, "quasilinear")
@@ -1770,7 +1778,7 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                 )
 
     def test_simd_batches_and_odd_tail_match_scalar_products(self) -> None:
-        """Keep scalar rounding with paired, strided, and broadcast inputs."""
+        """Match single products bitwise on strided and broadcast batches."""
 
         rng = np.random.default_rng(20260906)
         for dimension in (16, 32, 64, 128):
@@ -2883,7 +2891,7 @@ class FusedSumTests(unittest.TestCase):
         want = np.asarray(algebra.multiply(repeated, y)).sum(axis=0)
         got = algebra.multiply_sum(single, y)
         np.testing.assert_array_equal(np.asarray(got), want)
-        # Strided and Fortran-ordered sources are copied as needed
+        # A Fortran-ordered source, whose rows are not contiguous, is copied
         np.testing.assert_array_equal(
             np.asarray(algebra.multiply_sum(np.asfortranarray(x), y[::-1][::-1])),
             np.asarray(algebra.multiply(x, y)).sum(axis=0),

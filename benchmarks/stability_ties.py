@@ -78,7 +78,8 @@ def main() -> None:
         result = resolve(document, corpus, sequential, balanced)
     output = {"schema": "fastcd-stability-ties-1", "completed": True,
               "command": [sys.executable, *sys.argv],
-              "method": "exact squared Euclidean errors on a common dyadic scale",
+              "method": "the exact squared Euclidean errors of the two products, compared as "
+                        "integers on a common power-of-two scale",
               "accuracy_sha256": hashlib.sha256(args.accuracy.read_bytes()).hexdigest(), **result}
     args.output.write_text(json.dumps(output, indent=2, allow_nan=False) + "\n")
 

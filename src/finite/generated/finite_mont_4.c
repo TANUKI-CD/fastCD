@@ -630,7 +630,7 @@ static Context fastcd_ff_points4_context(const FastCDPlanFF* p) {
     return c;
 }
 
-// Run the CD schedule on Montgomery-encoded point arrays
+// Multiply Montgomery-encoded point arrays
 void fastcd_ff_points4_cd_encoded(uint32_t* restrict out, const uint32_t* x,
         const uint32_t* y, const FastCDPlanFF* p, uint32_t* restrict work,
         size_t points, int direct) {

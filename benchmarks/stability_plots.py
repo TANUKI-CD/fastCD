@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import report as layout
 from stability_timing import corpus, invoke, library_file, quantile, real_task
 
 ALGORITHMS = ("quasilinear", "direct")
@@ -145,7 +146,7 @@ def measure(args: argparse.Namespace, accuracy: dict[str, Any] | None) -> dict[s
     library = library_file(args.build_dir)
     expected = accuracy["modified_library"]["sha256"] if accuracy else args.expected_library_sha256
     if not expected:
-        raise ValueError("measure-only requires the expected final native library SHA256")
+        raise ValueError("--measure-only needs --expected-library-sha256")
     if sha256(library) != expected:
         raise ValueError("the timed library is not the library of the accuracy study")
     if hasattr(os, "sched_setaffinity"):
@@ -161,7 +162,10 @@ def measure(args: argparse.Namespace, accuracy: dict[str, Any] | None) -> dict[s
         "expected_library_sha256": expected,
         "algorithms": {"real": args.real_algorithms, "complex": args.complex_algorithms},
         "complex_inner_blocks": 4,
-        "protocol": "native real and complex benchmark runners; the real task order rotates in each paired block; the complex runner rotates its four tasks and makes four inner observations per outer block",
+        "protocol": "the benchmark runners of the measured build time the products; over real "
+                    "coefficients the order of the tasks rotates by one position per block, and "
+                    "over complex coefficients one runner process per block rotates its four "
+                    "tasks and takes four observations of each",
         "corpora": [], "raw": [], "summary": [],
     }
     destination = args.raw / "plot-timings.json"
@@ -239,11 +243,11 @@ def make_figure(rows: list[dict[str, Any]], domain: str, metric: str,
         axes.set_yscale("log")
     axes.set_xlabel("Dimension N")
     if metric == "relative_error":
-        axes.set_title(f"{domain.capitalize()} coefficients: relative forward error")
-        axes.set_ylabel("Median relative forward error")
+        axes.set_title(f"Relative error, {domain} coefficients")
+        axes.set_ylabel("Median relative error")
     else:
-        axes.set_title(f"{domain.capitalize()} coefficients: {mode}-product speed")
-        axes.set_ylabel("Median throughput (products/s)")
+        axes.set_title(f"Speed of {'batched' if mode == 'batch' else mode} products, {domain} coefficients")
+        axes.set_ylabel("Median speed (products per second)")
     axes.grid(True, which="major", color="#dddddd", linewidth=0.6)
     axes.legend(frameon=False)
     return figure
@@ -271,9 +275,16 @@ def render(args: argparse.Namespace, accuracy: dict[str, Any], timings: dict[str
             "algorithm_mapping": {"quasilinear": "modified_quasilinear (balanced accumulation)", "direct": "direct",
                                   "cariow_cariowa": "cariow_cariowa"},
             "selected_algorithms": selected,
-            "accuracy_filter": "pool Gaussian and uniform paired samples at each domain/N with all selected algorithms available; exclude zero reference products; retain zero error values; median of individual relative errors",
-            "speed_statistic": "median of 1e9/(outer-block ns/product), giving products/second; complex ns/product per outer block is median of four native inner observations",
-            "confidence_intervals": "speed medians: 4000 bootstrap resamples of the outer blocks, seed 20261105; the intervals are in the JSON and CSV files, not drawn on the charts",
+            "accuracy_filter": "the Gaussian and uniform cases of each domain and dimension that have "
+                               "every selected algorithm; cases whose exact product is zero are "
+                               "left out, errors of zero are kept, and a point is the median of "
+                               "the relative errors",
+            "speed_statistic": "median over the blocks of 1e9 / (ns per product), in products per "
+                               "second; over complex coefficients the ns per product of a block "
+                               "is the median of its four observations",
+            "confidence_intervals": "for the speed medians, percentile 95% intervals from 4,000 "
+                                    "bootstrap resamples of the blocks with seed 20261105; they "
+                                    "are in the JSON and CSV files and are not drawn on the charts",
             "environment": {"python": sys.version, "matplotlib": matplotlib.__version__},
             "tool_sha256": sha256(Path(__file__)), "rows": rows, "figures": []}
     for domain in ["real", "complex"]:
@@ -311,12 +322,12 @@ def render(args: argparse.Namespace, accuracy: dict[str, Any], timings: dict[str
               "speed-real-batch": "Speed of batched products, real coefficients",
               "speed-complex-single": "Speed of single products, complex coefficients",
               "speed-complex-batch": "Speed of batched products, complex coefficients"}
-    figure_index = "\n".join([
-        "| Chart | PNG | SVG | PDF |", "|:---|:---|:---|:---|",
+    figure_index = [
+        "| Chart | Files |", "|:---|:---|",
         *(f"| {titles.get(figure['name'], figure['name'])} | "
-          f"[PNG]({figure['name']}.png) | [SVG]({figure['name']}.svg) | "
-          f"[PDF]({figure['name']}.pdf) |" for figure in data["figures"]),
-    ])
+          f"[PNG]({figure['name']}.png), [SVG]({figure['name']}.svg), "
+          f"[PDF]({figure['name']}.pdf) |" for figure in data["figures"]), "",
+    ]
     (args.output / "plot-data.csv").write_text(output.getvalue())
     def repository_relative(token: str) -> str:
         path = Path(token)
@@ -326,70 +337,84 @@ def render(args: argparse.Namespace, accuracy: dict[str, Any], timings: dict[str
     command = shlex.join(["python3", *(repository_relative(token) for token in sys.argv)])
 
     def names(algorithms: list[str]) -> str:
-        words = [LABELS[a] if a == "cariow_cariowa" else LABELS[a].lower() for a in algorithms]
-        return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
-    real, complex_ = names(selected["real"]), names(selected["complex"])
-    (args.output / "PLOTS.md").write_text(
-        "# Accuracy and speed charts\n\n"
-        f"The six charts compare {real} multiplication for real coefficients, and "
-        f"{complex_} multiplication for complex coefficients, at the same dimensions. "
-        "Quasilinear multiplication uses balanced accumulation.\n\n"
-        f"{figure_index}\n\n"
-        "## Accuracy\n\n"
-        "Each point is the median relative error `E_rel` (defined in docs/stability.md) "
-        "of the Gaussian and uniform cases of the accuracy study at one dimension. "
-        "Products whose exact value is zero are left out; outputs "
-        "with zero error are kept. Complex errors use the Euclidean norm of the "
-        "coefficients. The sample keys and counts behind every point are in "
-        "plot-data.json.\n\n"
-        "## Speed\n\n"
-        f"Each point is the median throughput, in products per second, over "
-        f"{timings['blocks']} timing blocks run with the native benchmark runners on "
-        f"logical CPU {', '.join(map(str, timings['affinity']))}. In every block, each "
-        f"algorithm is timed on the same {timings['trials']} stored operand pairs per "
-        f"dimension, and every timing lasts at least {timings['minimum_ms']:g} ms. For real "
-        "coefficients the order of the algorithms changes from block to block. For complex "
-        "coefficients, one runner process per block times single and batched products of "
-        "both algorithms in rotating order, and a block's value is the median of four "
-        "timings. The runners check every timed product. Bootstrap 95% intervals are in "
-        "plot-data.json and plot-data.csv.\n\n"
-        "## Axes\n\n"
-        "N is on a base-two logarithmic axis. The vertical axis is logarithmic when "
-        "every plotted median is positive and linear otherwise. Medians do not "
-        "describe worst-case errors, and timings on this host do not predict timings "
-        "on other machines.\n\n"
-        "## Reproduction\n\n"
-        "From the repository root of the machine that ran the study:\n\n"
-        "```sh\n" + command + "\n```\n\n"
-        "Without --measure, the same command redraws the charts from the recorded "
-        "timings.\n"
-    )
+        words = [layout.algorithm(a) for a in algorithms]
+        if len(words) < 3:
+            return " and ".join(words)
+        return ", ".join(words[:-1]) + ", and " + words[-1]
+    plural = {name: "algorithm" if len(selected[name]) == 1 else "algorithms"
+              for name in ("real", "complex")}
+    cpus = ", ".join(map(str, timings["affinity"]))
+    (args.output / "PLOTS.md").write_text("\n".join([
+        "# Charts of accuracy and speed", "", *layout.paragraph(
+            "The six charts show the relative error and the speed of fastCD's multiplication",
+            "algorithms at each dimension, for the measured build of the study: the",
+            f"{names(selected['real'])} {plural['real']} over real coefficients, and the",
+            f"{names(selected['complex'])} {plural['complex']} over complex coefficients."),
+        *figure_index,
+        "## Accuracy charts", "", *layout.paragraph(
+            "A point is the median relative error `E_rel`, which docs/stability.md defines, of",
+            "one algorithm over the Gaussian and uniform cases of the study at one dimension,",
+            "with complex errors measured in the Euclidean norm of the coefficients. A case whose",
+            "exact product is zero has no relative error and is left out, while a case whose",
+            "computed product is exact counts with an error of zero. `plot-data.json` lists the",
+            "cases and the count behind every point."),
+        "## Speed charts", "", *layout.paragraph(
+            "A point is the median speed of one algorithm at one dimension, in products per",
+            f"second, over {timings['blocks']} blocks timed on logical CPU {cpus} with the",
+            "benchmark runners of the measured build. Every block times each algorithm on the",
+            f"same {layout.count(timings['trials'], 'stored operand pairs')} for at least",
+            f"{timings['minimum_ms']:g} ms, and the runners check every product that they time.",
+            "Over real coefficients the order of the algorithms changes from block to block. Over",
+            "complex coefficients one runner process per block times single and batched products",
+            "of both algorithms in rotating order, and the value of a block is the median of its",
+            "four timings. `plot-data.json` and `plot-data.csv` give a bootstrap 95% interval for",
+            "every point."),
+        "## Axes", "", *layout.paragraph(
+            "The dimension `N` is on a logarithmic axis of base two. The vertical axis is",
+            "logarithmic where every plotted median is positive and linear otherwise. A median",
+            "says nothing about the largest error at a dimension, for which the accuracy tables",
+            "give the 99th percentile and the maximum."),
+        "## Drawing the charts again", "",
+        "On the machine that ran the study, from the repository root:", "",
+        "```sh", command, "```", "", *layout.paragraph(
+            "Without `--measure`, the same command draws the charts from the recorded timings",
+            "instead of timing the products again."),
+    ][:-1]) + "\n")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--accuracy", type=Path, required=True)
-    parser.add_argument("--build-dir", type=Path, required=True)
+    parser.add_argument("--accuracy", type=Path, required=True, help="stability.py JSON results")
+    parser.add_argument("--build-dir", type=Path, required=True,
+                        help="build directory of the measured library and its runners")
     parser.add_argument("--output", type=Path, required=True, help="directory for the charts and plot data")
     parser.add_argument("--raw", type=Path, help="directory for the timing results and corpora (default: --output)")
     parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[1],
                         help="source tree of the build, checked against its build record")
-    parser.add_argument("--measure", action="store_true")
+    parser.add_argument("--measure", action="store_true",
+                        help="time the products before drawing the charts")
     parser.add_argument("--measure-only", action="store_true",
-                        help="acquire timings while the independent accuracy study runs")
+                        help="time the products and write the timings without drawing the charts")
     parser.add_argument("--expected-library-sha256",
-                        help="required by --measure-only; later rendering rechecks accuracy library identity")
-    parser.add_argument("--blocks", type=int, default=12)
-    parser.add_argument("--minimum-ms", type=float, default=20)
-    parser.add_argument("--trials", type=int, default=32)
-    parser.add_argument("--real-max", type=int, default=1024)
-    parser.add_argument("--complex-max", type=int, default=512)
-    parser.add_argument("--cpu", type=int, default=0)
-    parser.add_argument("--real-algorithms", nargs="+", choices=list(LABELS), default=list(ALGORITHMS))
-    parser.add_argument("--complex-algorithms", nargs="+", choices=list(ALGORITHMS), default=list(ALGORITHMS))
+                        help="SHA-256 of the library that the accuracy study measured, which --measure-only "
+                             "needs because the accuracy results may not be written yet")
+    parser.add_argument("--blocks", type=int, default=12, help="timing blocks per dimension")
+    parser.add_argument("--minimum-ms", type=float, default=20,
+                        help="minimum duration of one observation, in ms")
+    parser.add_argument("--trials", type=int, default=32, help="operand pairs per dimension")
+    parser.add_argument("--real-max", type=int, default=1024,
+                        help="largest dimension timed over real coefficients")
+    parser.add_argument("--complex-max", type=int, default=512,
+                        help="largest dimension timed over complex coefficients")
+    parser.add_argument("--cpu", type=int, default=0, help="logical CPU for the timings")
+    parser.add_argument("--real-algorithms", nargs="+", choices=list(LABELS), default=list(ALGORITHMS),
+                        help="algorithms charted over real coefficients")
+    parser.add_argument("--complex-algorithms", nargs="+", choices=list(ALGORITHMS), default=list(ALGORITHMS),
+                        help="algorithms charted over complex coefficients")
     args = parser.parse_args()
     if args.blocks < 4 or args.trials < 1 or not math.isfinite(args.minimum_ms) or args.minimum_ms <= 0:
-        parser.error("require at least four blocks, positive trials and finite positive duration")
+        parser.error("use at least four blocks, a positive number of trials, and a finite positive "
+                     "minimum time")
     for maximum in [args.real_max, args.complex_max]:
         if maximum < 2 or maximum & (maximum - 1):
             parser.error("maximum dimensions must be powers of two at least two")

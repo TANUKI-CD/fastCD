@@ -1,12 +1,12 @@
-/* Value-level multiplication schedules shared by every finite-field backend:
- * the quasilinear product cd(), and loop(), which multiplies operands of 2n
- * values by combining cd() with an XOR convolution. Before including this
- * file, a backend defines FASTCD_FF_NAME, Context, and Word, a value that
- * holds one residue modulo p or a vector of them in the backend's encoding,
- * and it defines the value operations VZERO, VADD, VSUB, VMUL,
- * VDIFF (a*b - c*d), VHALF, and VNORMALIZE as macros that use a local pointer
- * ctx. Nothing here depends on the encoding, the modulus, or the instruction
- * set.
+/* Value-level multiplication schedules shared by the packed finite-field
+ * backends and by finite_prime.c: the quasilinear product cd(), and loop(),
+ * which multiplies operands of 2n values by combining cd() with an XOR
+ * convolution. Before including this file, a unit defines FASTCD_FF_NAME,
+ * Context, and Word, a value that holds one residue modulo p or a vector of
+ * them in the unit's encoding, and it defines the value operations VZERO,
+ * VADD, VSUB, VMUL, VDIFF (a*b - c*d), VHALF, and VNORMALIZE as macros that
+ * use a local pointer ctx. Nothing here depends on the encoding, the modulus,
+ * or the instruction set.
  *
  * The quasilinear schedule is that of docs/mathematics.md. Its kernel C_k
  * takes coefficients a + iota b in F_p[iota]/(iota^2 + 1), each operand held

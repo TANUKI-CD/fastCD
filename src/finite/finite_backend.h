@@ -67,6 +67,8 @@ typedef enum {
 // Choose a backend for a plan and report its scratch in uint32 words
 FASTCD_FF_PRIVATE FastCDFFBackend fastcd_ff_finite_select(
         const FastCDPlanFF*, int, size_t*);
+// Return the static lowercase name of a backend, which is its enumerator
+FASTCD_FF_PRIVATE const char* fastcd_ff_finite_backend_name(FastCDFFBackend);
 // Run the selected backend after validation; zero means the caller falls back
 FASTCD_FF_PRIVATE int fastcd_ff_finite_execute(uint32_t*, const uint32_t*,
         const uint32_t*, const FastCDPlanFF*, uint32_t*, FastCDFFSchedule);

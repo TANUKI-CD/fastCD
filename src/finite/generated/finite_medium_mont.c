@@ -1480,7 +1480,7 @@ static void fastcd_ff_medium_mont_points_hadamard16(
             }
 }
 
-// Run the CD schedule for the given lanes per coordinate
+// Multiply elements with the given lanes per coordinate
 static void core(FastCDFFPacked16* out, const FastCDFFPacked16* x,
         const FastCDFFPacked16* y, size_t n, FastCDFFPacked16* w, size_t points,
         const Context* c) {

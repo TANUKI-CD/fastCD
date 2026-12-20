@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "finite_backend.h"
 #include "flint_schedule.h"
 #include "stack_offset.h"
 #include <errno.h>
@@ -418,7 +419,8 @@ static int self_test(void) {
             }
         }
     }
-    puts("FLINT agreement: all degrees 1..12, three primes, scalar/CD levels 0..5 passed");
+    puts("FLINT self-test passed: field and Cayley-Dickson products agree for "
+         "degrees 1 to 12 over three primes, at levels 0 to 5");
     return 1;
 }
 
@@ -494,9 +496,22 @@ int main(int argc, char** argv) {
     ok = ok && calibrate(&t, warmup, minimum, &passes);
     if (!ok) {
         fprintf(stderr,
-                "invalid corpus/field, allocation failure, or independent verification failed\n");
+                "invalid corpus or field, allocation failure, or failed verification\n");
         task_clear(&t);
         return EXIT_FAILURE;
+    }
+    /* Only a static library lets the runner ask which packed backend the
+     * plan selects, and the selection also reports a scratch length, which
+     * the plan already covers. */
+    const char* backend = "field_mul";
+    if (!t.scalar) {
+#if defined(FASTCD_BENCHMARK_KERNEL_NAMES)
+        size_t backend_words = 0;
+        backend = fastcd_ff_finite_backend_name(
+                fastcd_ff_finite_select(&t.flint.plan, 0, &backend_words));
+#else
+        backend = "not reported";
+#endif
     }
     printf("{\"schema\":\"fastcd-flint-1\",\"kind\":\"%s\",\"char\":%zu,"
            "\"deg\":%zu,\"dimension\":%zu,\"trials\":%zu,\"verified\":%zu,"
@@ -504,8 +519,9 @@ int main(int argc, char** argv) {
             kind, p, d, n, trials, trials, passes, warmup, minimum);
     for (size_t j = 0; j <= d; j++)
         printf("%s%" PRIu32, j ? "," : "", t.flint.plan.field.modulus[j]);
-    printf("],\"native_workspace_bytes\":%zu,\"flint_workspace_elements\":%zu,"
-           "\"observations\":[",
+    printf("],\"fastcd_backend\":\"%s\",\"native_workspace_bytes\":%zu,"
+           "\"flint_workspace_elements\":%zu,\"observations\":[",
+            backend,
             t.native_work_words * sizeof(uint32_t), t.work_count);
     /* Each block times both backends, and the backend timed first
      * alternates between blocks, with the parity of --seed choosing it in

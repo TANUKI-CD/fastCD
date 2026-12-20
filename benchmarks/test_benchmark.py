@@ -1,4 +1,4 @@
-"""Regression tests for benchmark command-line validation."""
+"""Tests of benchmark.py: arguments, statistics, and report helpers."""
 
 from __future__ import annotations
 
@@ -13,8 +13,10 @@ from unittest import mock
 
 try:
     from . import benchmark as driver
+    from . import report
 except ImportError:  # Support unittest discovery from this directory
     import benchmark as driver
+    import report
 
 
 class BenchmarkArgumentsTests(unittest.TestCase):
@@ -146,20 +148,85 @@ class BenchmarkStatisticsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             outside = driver.git_state(Path(directory))
         self.assertEqual(outside, {"commit": None, "dirty": None, "describe": None})
-        self.assertEqual(driver.git_summary(outside),
-                         "Commit: unknown (not a git checkout)")
+        self.assertEqual(report.source(outside), "not a git checkout")
         inside = driver.git_state(Path(driver.__file__).resolve().parents[1])
         if inside["commit"] is not None:
             self.assertRegex(inside["commit"], r"^[0-9a-f]{40}$")
             self.assertIn(inside["dirty"], (True, False))
-            self.assertTrue(driver.git_summary(inside).startswith(
-                f"Commit: {inside['commit']} ("))
+            self.assertTrue(report.source(inside).startswith(
+                f"commit `{inside['commit'][:12]}`"))
 
     def test_cpu_state_reports_every_key(self) -> None:
         state = driver.cpu_state(None)
         self.assertEqual(set(state), {"scaling_governor", "intel_pstate_no_turbo",
                                       "cpufreq_boost", "smt_control"})
         self.assertIsNone(state["scaling_governor"])
+
+
+def test_specialized_kernels_are_timed_only_at_their_dimension():
+    metadata = {"kernels": {"octonion_rank44": 8}}
+    assert driver.kernels_at(8, metadata) == ["octonion_rank44"]
+    assert driver.kernels_at(16, metadata) == []
+    assert driver.kernels_at(8, {}) == []
+
+
+def test_kernel_section_compares_a_kernel_with_the_selected_algorithm():
+    observations = [4.0, 4.2, 3.8, 4.0]
+    ratio = driver.paired_ratio(observations, [5.0, 5.0, 5.0, 5.0])
+    kernel = {"algorithm": "octonion_rank44", "status": "ok",
+              "summary": driver.summarize(observations), "ratio_vs_selected": ratio}
+    document = {"results": [
+        {"dimension": 4, "default_algorithm": "direct", "default_batch_algorithm": "quasilinear"},
+        {"dimension": 8, "default_algorithm": "direct", "default_batch_algorithm": "direct",
+         "kernels": {"batch": {"octonion_rank44": kernel}}}]}
+    lines = driver.kernel_section(document)
+    assert lines[0] == "## Specialized kernels"
+    assert "| Kernel | N | Mode | Time | Kernel / selected | Selected |" in lines
+    row = next(line for line in lines if line.startswith("| `octonion_rank44`"))
+    assert row.startswith("| `octonion_rank44` | 8 | batch | 4.00 [")
+    assert ", 4 of 4 | direct |" in row
+    text = " ".join(lines)
+    assert "three algorithms" in text and "four" not in text
+    assert all(len(line) <= 80 for line in lines if not line.startswith("|"))
+    assert driver.kernel_section({"results": document["results"][:1]}) == []
+
+
+def test_kernels_name_the_selection_a_runner_reports():
+    assert report.kernels({"simd": "avx512", "simd_lanes": 8}) == "avx512, 8 lanes"
+    assert report.kernels({"simd": "scalar", "simd_lanes": 1}).startswith("none")
+    # A runner that lacks the query reports nothing, and the fact has no row
+    assert report.kernels({"compiler": {"name": "gcc"}}) is None
+    assert report.facts([("Kernels", None), ("Blocks", "24")]) == [
+        "| | |", "|:---|:---|", "| Blocks | 24 |", ""]
+
+
+def test_backend_section_lists_only_named_backends():
+    runs = [
+        {"char": 0, "deg": 2, "dimension": 64, "backend": "complex_quasilinear"},
+        {"char": 3, "deg": 1, "dimension": 64, "backend": "mont16"},
+        # Both modes of a cell report the same backend, which gets one row
+        {"char": 3, "deg": 1, "dimension": 64, "backend": "mont16"},
+        {"char": 13, "deg": 2, "dimension": 8, "backend": "generic"},
+    ]
+    section = report.backends(runs, "backend", "each finite-field row")
+    assert section.count("| F(3) | 64 | `mont16` |") == 1
+    assert "| F(13^2) | 8 | `generic` |" in section
+    assert not any(line.startswith("| C ") for line in section)
+    # Results recorded before the runners named the backend have no section
+    old = {"char": 3, "deg": 1, "dimension": 64, "backend": "finite_shared_dispatch"}
+    assert report.backends([old], "backend", "each row") == []
+    assert report.backends([{"char": 3, "deg": 1, "dimension": 64}], "fastcd_backend", "") == []
+
+
+def test_paragraphs_wrap_at_eighty_columns_and_keep_code_spans_whole():
+    lines = report.paragraph("word " * 40, "`a_long_identifier_that_must_not_break`")
+    assert lines[-1] == "" and all(len(line) <= report.WIDTH for line in lines)
+    assert any("`a_long_identifier_that_must_not_break`" in line for line in lines)
+    spans = report.paragraph("word " * 15, "`u = 2^-53`", "word " * 15)
+    assert sum("`u = 2^-53`" in line for line in spans) == 1
+    assert report.interval(1.2345, [1.0, 1.5]) == "1.234 [1.000, 1.500]"
+    assert report.interval(1.2345, [None, None], 2) == "1.23"
+    assert report.field(0, 2) == "C" and report.field(5, 1) == "F(5)"
 
 
 if __name__ == "__main__":

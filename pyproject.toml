@@ -102,8 +102,10 @@ sdist.exclude = [
     "**/__pycache__/**",
     "**/*.py[co]",
     "build/**",
-    # Raw stability results stay local, as in .gitignore.
-    "benchmark-results/stability-*/raw/**",
+    # Raw results stay local, as in .gitignore.
+    "benchmark-results/**/raw/**",
+    "benchmark-results/**/simd-*/accuracy.json",
+    "benchmark-results/**/simd-*/accuracy-corpus.npz",
 ]
 
 # The version is defined once, in src/fastcd.c; CMakeLists.txt reads the same

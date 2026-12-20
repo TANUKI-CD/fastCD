@@ -1,14 +1,16 @@
 """Time sequential against balanced accumulation in paired blocks.
 
-The sequential and balanced builds are each given twice, with the explicit
-SIMD kernels and as a scalar build (FASTCD_DISABLE_SIMD=1), and each kind is
-timed separately. A paired block times quasilinear and direct products of the
-same corpus with both builds, sequential first in even blocks and balanced
-first in odd blocks. Over R the four algorithm and mode tasks rotate every two
-blocks, so both build orders occur at every rotation, while over C the
-domains runner rotates its tasks itself. Direct arithmetic is the same in both
-builds, so its balanced/sequential ratio is the control for noise between
-builds.
+Both builds are ones without the SIMD kernels of multiplication
+(FASTCD_DISABLE_SIMD=1).
+The two commits of a study can differ in those kernels as well as in the order
+of their sums, and in a build without them the order of the sums is the only
+difference in the quasilinear product. A paired block times quasilinear and
+direct products of the same corpus with both builds, sequential first in even
+blocks and balanced first in odd blocks. Over R the four algorithm and mode
+tasks rotate every two blocks, so both build orders occur at every rotation,
+while over C the domains runner rotates its tasks itself. Direct arithmetic is
+the same in both builds, so its balanced/sequential ratio is the control for
+noise between builds.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from stability_timing import (
     paired,
     pin,
     real_task,
+    scalar_build,
     write_json,
 )
 
@@ -62,33 +65,30 @@ def summarize(values: dict[tuple[str, str, str], list[float]], mode: str) -> dic
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for version in VERSIONS:
-        parser.add_argument("--" + version, type=Path, required=True, help=f"{version} build directory")
-        parser.add_argument("--" + version + "-scalar", type=Path, required=True,
-                            help=f"{version} build directory without explicit SIMD kernels")
+        parser.add_argument("--" + version, type=Path, required=True,
+                            help=f"{version} build directory, without the SIMD kernels of multiplication")
     parser.add_argument("--output", type=Path, required=True, help="JSON results file")
     parser.add_argument("--corpora", type=Path, required=True, help="directory for the operand corpora")
-    parser.add_argument("--blocks", type=int, default=12)
-    parser.add_argument("--minimum-ms", type=float, default=20)
-    parser.add_argument("--real-dimensions", type=int, nargs="+", default=[16, 64, 256, 1024])
-    parser.add_argument("--complex-dimensions", type=int, nargs="+", default=[16, 64, 256])
-    parser.add_argument("--cpu", type=int)
+    parser.add_argument("--blocks", type=int, default=12, help="paired timing blocks per dimension, an even number")
+    parser.add_argument("--minimum-ms", type=float, default=20, help="minimum duration of one observation, in ms")
+    parser.add_argument("--real-dimensions", type=int, nargs="+", default=[16, 64, 256, 1024], help="dimensions timed over real coefficients")
+    parser.add_argument("--complex-dimensions", type=int, nargs="+", default=[16, 64, 256], help="dimensions timed over complex coefficients")
+    parser.add_argument("--cpu", type=int, help="logical CPU for the timings (default: not pinned)")
     args = parser.parse_args()
     if args.blocks < 2 or args.blocks % 2:
         parser.error("use a positive even number of paired blocks, so both build orders occur equally often")
     if args.minimum_ms <= 0:
         parser.error("the minimum observation time must be positive")
     affinity = pin(args.cpu)
-    builds = {
-        backend: {version: getattr(args, version + ("_scalar" if backend == "scalar" else "")).resolve()
-                  for version in VERSIONS}
-        for backend in ("simd", "scalar")
-    }
+    # "scalar" is the backend of every row, since only scalar builds are timed
+    builds = {"scalar": {version: scalar_build(getattr(args, version)) for version in VERSIONS}}
     result: dict[str, Any] = {
-        "schema": "fastcd-stability-speed-2", "completed": False,
+        "schema": "fastcd-stability-speed-3", "completed": False,
         "command": [sys.executable, *sys.argv], "python": sys.version, "platform": platform.platform(),
         "cpu": subprocess.check_output(["lscpu", "--json"], text=True) if sys.platform == "linux" else platform.processor(),
         "affinity": affinity, "blocks": args.blocks, "minimum_ms": args.minimum_ms, "warmup_passes": 2,
-        "version_order": "sequential then balanced in even blocks, balanced then sequential in odd blocks",
+        "version_order": "the sequential build is timed first in even blocks and the balanced build "
+                         "first in odd blocks",
         "bootstrap": BOOTSTRAP, "corpus_distribution": CORPUS_DISTRIBUTION,
         "dimensions": {"real": args.real_dimensions, "complex": args.complex_dimensions},
         "builds": {backend: {version: build_record(directory) for version, directory in versions.items()}

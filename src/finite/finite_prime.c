@@ -35,7 +35,7 @@ static inline Word prime_half(Word a, const Context* ctx) {
 #define VZERO 0
 #include "finite_value.h"
 
-// Execute the portable value schedule with no polynomial or SIMD conversion
+// Run the loop or quasilinear register-value schedule on canonical residues
 void fastcd_ff_finite_prime_scalar(uint32_t* out, const uint32_t* x, const uint32_t* y,
         const FastCDPlanFF* p, uint32_t* work, int loop) {
     if (loop)

@@ -78,7 +78,8 @@ static void print_usage(const char* program) {
            " [--min-time-ms X] [--verify-trials V]\n\n"
            "FILE holds 3*T*N native doubles: the x block, the y block, and an"
            " unused\nthird block.  NAME is direct, cariow_cariowa (alias cc),"
-           " quasilinear, or auto.\nMode batch (default) times one validated"
+           " quasilinear, or auto,\nor at dimension 8 the kernel"
+           " octonion_rank44.  Mode batch (default) times one validated"
            " batch call per corpus pass; mode single\ntimes T validated"
            " single-product calls per pass.  Unsupported dimensions print\na"
            " JSON document with status \"unavailable\".\n", program, program);
@@ -127,6 +128,8 @@ static bool parse_algorithm(const char* text, FastCDAlgorithm* algorithm) {
         *algorithm = FASTCD_ALGORITHM_CARIOW_CARIOWA;
     } else if (strcmp(text, "quasilinear") == 0) {
         *algorithm = FASTCD_ALGORITHM_QUASILINEAR;
+    } else if (strcmp(text, "octonion_rank44") == 0) {
+        *algorithm = FASTCD_ALGORITHM_OCTONION_RANK44;
     } else {
         return false;
     }
@@ -185,7 +188,11 @@ static void print_json_string(const char* text) {
 // Print compiler metadata as JSON
 static void print_compiler_json(void) {
     printf("{\"name\":");
-#if defined(__clang__)
+#if defined(__apple_build_version__)
+    print_json_string("apple clang");
+    printf(",\"version\":");
+    print_json_string(__clang_version__);
+#elif defined(__clang__)
     print_json_string("clang");
     printf(",\"version\":");
     print_json_string(__clang_version__);
@@ -367,14 +374,17 @@ static void print_metadata_fields(bool single) {
     print_json_string(FASTCD_BENCHMARK_BUILD_ID);
     printf(",\"compiler\":");
     print_compiler_json();
+    printf(",\"simd\":");
+    print_json_string(fastcd_simd_name());
+    printf(",\"simd_lanes\":%d", fastcd_simd_lanes());
     printf(",\"clock\":");
     print_json_string(clock_name());
     printf(",\"timing_boundary\":");
     print_json_string(single
-            ? "one validated fastcd_mul_with_algorithm_f64 call per product "
-              "per corpus pass; preallocated buffers"
-            : "one validated fastcd_mul_batch_with_algorithm_f64 call per "
-              "corpus pass; preallocated buffers");
+            ? "one validated fastcd_mul_with_algorithm_f64 call for each "
+              "product of a corpus pass, with preallocated buffers"
+            : "one validated fastcd_mul_batch_with_algorithm_f64 call for "
+              "each corpus pass, with preallocated buffers");
     printf(",\"timing_excludes\":[\"corpus_io\",\"allocation\",\"warmup\","
            "\"calibration\",\"verification\",\"checksum\"]");
 }
@@ -385,7 +395,8 @@ static void print_metadata(void) {
     print_metadata_fields(false);
     printf(",\"algorithms\":[\"direct\",\"cariow_cariowa\",\"quasilinear\","
            "\"auto\"],\"modes\":[\"batch\",\"single\"],"
-           "\"cariow_cariowa_max_dimension\":%zu}\n",
+           "\"cariow_cariowa_max_dimension\":%zu,"
+           "\"kernels\":{\"octonion_rank44\":8}}\n",
             FASTCD_CARIOW_CARIOWA_MAX_DIMENSION);
 }
 
@@ -415,7 +426,7 @@ static void print_config(const BenchmarkConfig* config,
 
 /* ---------- Main ---------- */
 
-// Parse the options, time the requested algorithm and print the JSON report
+// Parse the options, time the requested algorithm, and print the JSON report
 int main(int argc, char** argv) {
     BenchmarkConfig config = {NULL, 0, 0, FASTCD_ALGORITHM_AUTO, "auto",
         5, 1, 20.0, 0, false, false};
@@ -599,8 +610,8 @@ int main(int argc, char** argv) {
                     / (double)observations[repeat].operations,
                 observations[repeat].checksum);
     }
-    printf("],\"verification\":{\"oracle\":\"independent defining "
-           "recursion\",\"verified_trials\":%zu,\"mismatched_trials\":%zu,"
+    printf("],\"verification\":{\"oracle\":\"the defining recursion "
+           "in tests/reference_cd.h\",\"verified_trials\":%zu,\"mismatched_trials\":%zu,"
            "\"finite\":%s,\"tolerance\":\"128*DBL_EPSILON*dimension*norm(x)"
            "*norm(y)\",\"max_absolute_error\":",
             verification.verified, verification.mismatched,

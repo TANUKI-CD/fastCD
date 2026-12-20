@@ -150,6 +150,10 @@ different algorithm.
 `--protocol domains` measures direct and quasilinear over C and finite
 fields, `--protocol flint` compares scalar arithmetic and complete CD
 products against FLINT (Fast Library for Number Theory), an independent
-exact-arithmetic C library, and `--protocol all` runs all three. The
+exact-arithmetic C library, and `--protocol all` runs all three.
+`--protocol sums` measures the fused sums, `benchmarks/simd.py` measures the
+SIMD kernels against the scalar code, `benchmarks/machines.py` combines the
+results of several machines, and `benchmarks/compare.py` compares fastCD with
+the Kyosu and hypercomplex libraries. The
 [benchmark guide](docs/benchmark.md) describes the timing, field matching,
 verification and reporting rules.
