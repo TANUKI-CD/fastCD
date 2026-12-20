@@ -32,10 +32,10 @@ fastCD was timed on one core of an Intel Xeon Gold 6148 in a Dell PowerEdge T440
       </td>
     </tr>
   </table>
-  <table width="50%">
+  <table width="100%">
     <tr>
       <td align="center" valign="top" width="100%">
-        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/speed-hypercomplex.png" alt="Time per product of hypercomplex and pyfastcd on a logarithmic scale" width="100%"><br>
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/speed-hypercomplex.png" alt="Time per product of hypercomplex and pyfastcd on a logarithmic scale" width="50%"><br>
         <div style="min-height: 3em;">
           <em>pyfastcd against hypercomplex from Python, on a logarithmic scale.</em>
         </div>
@@ -53,10 +53,10 @@ Over the complex numbers and finite fields, quasilinear multiplication is the fa
 Every floating-point sum in the quasilinear product whose length grows with the dimension is added in blocks of eight, with the block totals combined by a balanced tree, which keeps its rounding error close to that of direct multiplication. Measured against exact products on 13,584 operand pairs, with the error `eta = ||fl(xy) - xy||_2 / (u ||x||_2 ||y||_2)` and `u = 2^-53`, the median error of the quasilinear product on Gaussian and uniform inputs is within a factor of two of that of direct multiplication at every tested dimension:
 
 <div align="center">
-  <table width="50%">
+  <table width="100%">
     <tr>
       <td align="center" valign="top" width="100%">
-        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/error-algorithms.png" alt="Median error of the quasilinear and direct products by dimension" width="100%"><br>
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/error-algorithms.png" alt="Median error of the quasilinear and direct products by dimension" width="50%"><br>
         <div style="min-height: 3em;">
           <em>Median error of the quasilinear and direct products over the real numbers.</em>
         </div>
