@@ -2,13 +2,15 @@
 """Draw the charts of the README from the archived results.
 
 The script reads the reports of one benchmark archive and of one stability
-study and writes four PNG files to --output:
+study and writes five PNG files to --output:
 
   speed-algorithms.png    the three algorithms over R, single products
   speed-kyosu.png         fastCD against Kyosu, one product per call
   speed-hypercomplex.png  pyfastcd against hypercomplex, from Python
   error-algorithms.png    the median error of the quasilinear and direct
                           products over R on dense inputs
+  error-libraries.png     the median error of fastCD, Kyosu, and hypercomplex
+                          on the operands of their comparison
 
 The charts are sized to be read at a third of the width of a page, with large
 text and heavy lines. The first two have a linear time axis, on which the growth of a quadratic
@@ -197,6 +199,26 @@ def error_algorithms(study: Path, output: Path) -> None:
     finish(figure, axes, output / "error-algorithms.png")
 
 
+def error_libraries(archive: Path, output: Path) -> None:
+    rows = table(archive / "compare.md", "Rounding error")
+    dimensions = [int(row[0]) for row in rows]
+
+    def medians(column: int) -> list[float | None]:
+        return [float(row[column].split("/")[0]) if row[column] else None for row in rows]
+
+    # The columns are Kyosu, Kyosu on eve::wide, fastCD, its batch, and hypercomplex
+    kyosu, fastcd, hypercomplex = medians(1), medians(3), medians(5)
+    figure, axes = chart(dimensions, r"Median error $\eta$")
+    curve(axes, hypercomplex, "hypercomplex", SLATE, "s")
+    curve(axes, kyosu, "Kyosu", WHITE, "o")
+    curve(axes, fastcd, "fastCD", ORANGE, "D", front=True)
+    axes.set_ylim(0, 3.5)
+    worst = max(f / other for f, k, h in zip(fastcd, kyosu, hypercomplex, strict=True)
+                for other in (k, h) if other is not None)
+    note(axes, f"within {worst:.1f}×\nof both", (len(dimensions) - 2.9, 0.62))
+    finish(figure, axes, output / "error-libraries.png")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -212,6 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     speed_kyosu(args.archive, args.output)
     speed_hypercomplex(args.archive, args.output)
     error_algorithms(args.study, args.output)
+    error_libraries(args.archive, args.output)
     return 0
 
 

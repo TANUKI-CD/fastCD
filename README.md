@@ -55,10 +55,16 @@ Every floating-point sum in the quasilinear product whose length grows with the 
 <div align="center">
   <table width="100%">
     <tr>
-      <td align="center" valign="top" width="100%">
-        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/error-algorithms.png" alt="Median error of the quasilinear and direct products by dimension" width="50%"><br>
+      <td align="center" valign="top" width="50%">
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/error-algorithms.png" alt="Median error of the quasilinear and direct products by dimension" width="100%"><br>
         <div style="min-height: 3em;">
           <em>Median error of the quasilinear and direct products over the real numbers.</em>
+        </div>
+      </td>
+      <td align="center" valign="top" width="50%">
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/error-libraries.png" alt="Median error of fastCD, Kyosu, and hypercomplex by dimension" width="100%"><br>
+        <div style="min-height: 3em;">
+          <em>Median error of fastCD, Kyosu, and hypercomplex on the same operands.</em>
         </div>
       </td>
     </tr>

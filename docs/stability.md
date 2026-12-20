@@ -15,11 +15,17 @@ The conclusion is that, measured against exact products, the error of the
 quasilinear product is not much larger than that of direct. On inputs with
 random coordinates, its median error is at most 1.6 times that of direct
 multiplication over R and 1.8 times over C at every dimension tested, and it
-grows slowly with the dimension. The reason is the order in which fastCD adds
-long sums, and the sections below explain why that order matters and how fastCD
-chooses it, describe how accuracy was measured, report the results for products
-and for fused sums of products, give the cost of the summation order, and end
-with what the results mean for code that uses fastCD.
+grows slowly with the dimension. A comparison with two other libraries for
+Cayley-Dickson multiplication, Kyosu and hypercomplex, agrees: both evaluate
+the direct formula, their errors match those of fastCD's direct product, and
+the error of fastCD's default algorithms is within a factor of two of theirs.
+
+The reason for this accuracy is the order in which fastCD adds long sums, and
+the sections below explain why that order matters and how fastCD chooses it,
+describe how accuracy was measured, report the results for products, including
+the agreement with the previous release and the comparison with the other
+libraries, and for fused sums of products, give the cost of the summation
+order, and end with what the results mean for code that uses fastCD.
 
 ## Why the order of a sum matters
 

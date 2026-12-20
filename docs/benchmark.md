@@ -20,8 +20,9 @@ This project's benchmark does exactly this in order to justify the choices of
 prove that one algorithm is faster than another in general, for example that
 quasilinear multiplication is faster than Cariow-Cariowa at some dimension for
 all implementations on every machine; instead, it measures fastCD's
-implementations as the library ships them, on one host, and asks which of them
-the library should call at each dimension.
+implementations as the library ships them, on one machine of each kind that the
+library distinguishes, and asks which of them the library should call at each
+dimension.
 
 The benchmark also justifies a second choice, which concerns the arithmetic
 underneath the products rather than the algorithms. Cayley-Dickson products over
@@ -35,6 +36,14 @@ it does not try to show that fastCD's finite-field arithmetic is better than
 FLINT's in general; it only explains why fastCD implements this arithmetic
 itself instead of depending on an existing, mature library, with FLINT as the
 example.
+
+A third part of the benchmark looks outward instead of justifying a choice
+inside the library. A program that needs Cayley-Dickson products can also use
+other software for them, so the benchmark measures fastCD against two such
+libraries, Kyosu, a C++ library, and hypercomplex, a Python package, on the same
+operands. It reports where each is the faster, and the [stability
+study](stability.md#accuracy-of-other-libraries) reports the rounding errors of
+the three from the same run.
 
 The measurements show that over the real numbers the quasilinear product is the
 fastest from dimension 32 on, both in single products and in batches, and at
