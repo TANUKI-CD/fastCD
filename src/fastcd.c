@@ -248,9 +248,10 @@ static bool valid_algorithm(FastCDAlgorithm algorithm) {
 
 /*
  * Algorithms selected by FASTCD_ALGORITHM_AUTO for dimension 2^level, the last
- * entry of each table applying to every larger dimension. Builds with SIMD
- * kernels have a second table for batches of two or more products, because
- * the kernels change the ranking of the algorithms below dimension 32. The
+ * entry of each table applying to every larger dimension. A second table
+ * serves batches of two or more products, which share the cost of one call,
+ * and builds with SIMD kernels have their own forms of it, because the
+ * kernels change the ranking of the algorithms below dimension 32. The
  * ranking below dimension 32 also depends on the target, so the tables have
  * three forms: one for Apple silicon, one for other AArch64 targets, which
  * share the single-product table of x86, and one for x86. No table depends
@@ -312,6 +313,16 @@ static const FastCDAlgorithm auto_batch_by_level[] = {
     FASTCD_ALGORITHM_CARIOW_CARIOWA,/* 16 */
     FASTCD_ALGORITHM_QUASILINEAR    /* 32 and above */
 };
+#else
+// Builds without SIMD kernels compute a batch one product at a time
+static const FastCDAlgorithm auto_batch_by_level[] = {
+    FASTCD_ALGORITHM_QUASILINEAR,   /* 1 */
+    FASTCD_ALGORITHM_QUASILINEAR,   /* 2 */
+    FASTCD_ALGORITHM_QUASILINEAR,   /* 4 */
+    FASTCD_ALGORITHM_DIRECT,        /* 8 */
+    FASTCD_ALGORITHM_DIRECT,        /* 16 */
+    FASTCD_ALGORITHM_QUASILINEAR    /* 32 and above */
+};
 #endif
 
 // Look up a per-level table for a valid dimension
@@ -335,14 +346,9 @@ static FastCDAlgorithm default_algorithm_unchecked(size_t dimension) {
 
 // Return the algorithm that AUTO selects for a batch at a valid dimension
 static FastCDAlgorithm default_batch_algorithm_unchecked(size_t dimension) {
-#if FASTCD_HAVE_SIMD
     return table_algorithm(auto_batch_by_level,
             sizeof(auto_batch_by_level) / sizeof(auto_batch_by_level[0]),
             dimension);
-#else
-    // Builds without SIMD kernels use the single table for batches
-    return default_algorithm_unchecked(dimension);
-#endif
 }
 
 // Return whether a resolved algorithm supports a valid dimension

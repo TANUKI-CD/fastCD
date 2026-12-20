@@ -68,11 +68,11 @@ one exception: over a finite field, scalars and scalar arrays of the coefficient
 field can scale and divide the elements and arrays of the algebra. Nothing
 converts between parents implicitly.
 
-**Record.** A *record* is the coefficient storage of one Cayley-Dickson element,
-and its shape is the parent's `coefficient_shape`: `N` coefficients, followed
-over F_(p^d) by an axis of `d` polynomial coordinates. An array of elements has
-shape `batch_shape + coefficient_shape`, where the *batch shape* consists of the
-leading axes.
+**Coefficients.** One Cayley-Dickson element is stored as an array of its
+coefficients, whose shape is the parent's `coefficient_shape`: `N` coefficients,
+followed over F_(p^d) by an axis of `d` polynomial coordinates. An array of
+elements has shape `batch_shape + coefficient_shape`, where the *batch shape*
+consists of the leading axes.
 
 **Scalars.** A *coefficient-field scalar* is a value of the coefficient field.
 For a real parent it may be a `bool`, `int`, `float`, `Decimal`, `Fraction`,
@@ -99,7 +99,7 @@ is an element array, and `r` is a coefficient-field scalar.
 
 - `cd_element(coefficients, *, char=0, deg=1, field=None) -> Element`
 
-  Construct one element from a single record, inferring `N` from its length.
+  Construct one element from its coefficients, inferring `N` from their number.
 
   - **Parameters:** `coefficients` is an ordered sequence or array, not an
     iterator, with the shape given in the selector table and a length that is a
@@ -159,22 +159,25 @@ coefficients and is a different algebra, isomorphic to the product C x C.
 
 - `coefficient_shape: tuple[int, ...]`
 
-  The shape of one record.
+  The shape of the coefficients of one element.
 
 - `default_algorithm: str`
 
   The algorithm that `"auto"` uses for a single product, that is, for two
-  `Element` operands or a batch of one record. For real coefficients this is the
-  choice of the C library's `fastcd_default_algorithm`, and over C and finite
-  fields it is `"direct"` for `N <= 4` and `"quasilinear"` otherwise; [How the
-  results set the defaults](benchmark.md#how-the-results-set-the-defaults)
-  explains these choices.
+  `Element` operands or a batch of one element. For real coefficients this is
+  the choice of the C library's `fastcd_default_algorithm`, which below
+  dimension 32 depends on the target (see [Algorithm
+  selection](c-api.md#algorithm-selection)), and over C and finite fields it is
+  `"direct"` for `N <= 4` and `"quasilinear"` otherwise; [How the results set
+  the defaults](benchmark.md#how-the-results-set-the-defaults) explains these
+  choices.
 
 - `default_batch_algorithm: str`
 
-  The algorithm that `"auto"` uses for batches of two or more records: the C
-  library's `fastcd_default_batch_algorithm` for real coefficients, and the same
-  choice as `default_algorithm` over C and finite fields.
+  The algorithm that `"auto"` uses for batches of two or more elements: the C
+  library's `fastcd_default_batch_algorithm` for real coefficients, which also
+  depends on the target, and the same choice as `default_algorithm` over C and
+  finite fields.
 
 - `default_sum_algorithm: str`
 
@@ -247,45 +250,45 @@ storage](#return-values-and-output-storage).
   - **Parameters:** `x` and `y` are elements, arrays, or coefficient-field
     scalars, where a scalar operand scales every coordinate of the other.
     `algorithm` is `"auto"`, `"direct"`, `"quasilinear"`, or, for real
-    coefficients only, `"cariow_cariowa"`.
+    coefficients only, `"cariow_cariowa"`. At dimension 8, over R and over C, it
+    may also be `"octonion_rank44"`, a [specialized
+    kernel](c-api.md#specialized-kernels) for octonions.
   - **Returns:** the products, as described in [Return values and output
     storage](#return-values-and-output-storage).
   - **Notes:** `"auto"` uses `default_algorithm` for single products and
-    `default_batch_algorithm` for batches of two or more records. Names are
+    `default_batch_algorithm` for batches of two or more elements, and it never
+    selects a specialized kernel. Names are
     case-sensitive: an unknown name, or one unavailable for this dimension or
     field, raises `ValueError`, and a name that is not a string raises
     `TypeError`.
 
 - `multiply_sum(x, y, *, algorithm="auto", planes=False) -> Element`
 
-  Return the sum of the products of corresponding records,
+  Return the sum of the products of corresponding elements,
   `x[0] * y[0] + x[1] * y[1] + ...`, computed as a [fused
-  sum](mathematics.md#fused-sums-of-products), which stores no product. This
-  method is experimental: it may not be fully optimized or ready for production
-  use, and the code implementing it may change over time, but its API is
-  expected to remain the same. It is available for real coefficients only.
+  sum](mathematics.md#fused-sums-of-products), which stores no product. It is
+  available for real coefficients only.
 
   - **Parameters:** `x` and `y` have the same batch shape, and every batch axis
-    is summed; either may instead hold a single record, which then multiplies
-    every record of the other. With `planes=True`, both are arrays of shape
-    `(N, count)` whose row `i` holds coordinate `i` of every record, which is
+    is summed; either may instead hold a single element, which then multiplies
+    every element of the other. With `planes=True`, both are arrays of shape
+    `(N, count)` whose row `i` holds coordinate `i` of every element, which is
     the layout the kernels work in. `algorithm` is `"auto"`, `"direct"`, or
-    `"quasilinear"`.
+    `"quasilinear"`, and any other name raises `ValueError`.
   - **Returns:** one `Element`, the sum.
   - **Notes:** Batch shapes are compared as given, so `(2, 3, N)` and
-    `(3, 2, N)` raise `ValueError`. Operands without records give the zero
-    element, also against a single record. A two-dimensional array of aligned
-    `float64` records with contiguous coordinates, such as `a[::2]`, is read in
+    `(3, 2, N)` raise `ValueError`. Operands without elements give the zero
+    element, also against a single element. A two-dimensional array of aligned
+    `float64` elements with contiguous coordinates, such as `a[::2]`, is read in
     place, and other layouts are copied as needed. The result rounds differently
-    from `x * y` summed over its records, and parents other than real ones raise
-    `TypeError`.
+    from `x * y` summed over its elements, and parents other than real ones
+    raise `TypeError`.
 
 - `covariance(x, y, *, ddof=1) -> Element`
 
   Return the covariance of two samples, `sum((x[p] - mean(x)) * conjugate(y[p] -
-  mean(y))) / (count - ddof)` over all records `p`. Like `multiply_sum`, this
-  method is experimental, with the same expectations, and available for real
-  coefficients only.
+  mean(y))) / (count - ddof)` over all elements `p`. Like `multiply_sum`, it is
+  available for real coefficients only.
 
   - **Parameters:** `x` and `y` are samples with the same batch shape, and
     `ddof` is the delta degrees of freedom, with `ddof=1` giving the unbiased
@@ -294,9 +297,9 @@ storage](#return-values-and-output-storage).
     coordinates of their real covariances.
   - **Notes:** A count that does not exceed `ddof`, or a negative `ddof`, raises
     `ValueError`. Unlike `multiply_sum`, `covariance` does not repeat a single
-    record, so a single record against a sample raises `ValueError`. The mean is
-    held in two parts to reduce rounding error in the centering, and samples of
-    extreme magnitude are scaled internally (see
+    element, so a single element against a sample raises `ValueError`. The mean
+    is held in two parts to reduce rounding error in the centering, and samples
+    of extreme magnitude are scaled internally (see
     [Covariance](mathematics.md#covariance)).
   - **Example:** At dimension 2 this is the covariance of complex samples stored
     as `[real, imag]`. For complex arrays `z` and `w`,
@@ -499,8 +502,9 @@ writable exactly when their NumPy storage is.
 
 - `batch_shape`
 
-  The leading axes before the record, available on `ElementArray` only. The
-  polynomial axis of an extension field is part of the record, not a batch axis.
+  The leading axes before the coefficients, available on `ElementArray` only.
+  The polynomial axis of an extension field is part of the coefficients, not a
+  batch axis.
 
 - `real`
 
@@ -705,8 +709,8 @@ of operand keep it consistent with hashing:
   `complex` over C, and field-scalar `Element` values over a finite field. A
   slice returns a tuple of coefficients, and a field scalar itself cannot be
   indexed, so its polynomial coordinates are read through `.coefficients`.
-- Iterating over or indexing an array selects records along the batch axes.
-  `X[i]` returns an `Element` copy when it selects one record and an
+- Iterating over or indexing an array selects elements along the batch axes.
+  `X[i]` returns an `Element` copy when it selects one element and an
   `ElementArray` slice otherwise, and, as in NumPy, an array with an empty batch
   shape has no length and cannot be iterated.
 - `X[key] = value` assigns a scalar, an object with the same parent, or a
@@ -874,6 +878,10 @@ improves performance or correctness:
   explicitly, so results are not guaranteed to be bitwise identical across
   versions;
 - `"auto"` may choose a different algorithm.
+
+Within one release, a product with a named algorithm returns the same bits on
+every target, while `"auto"` chooses its algorithm by target as well as by
+dimension, so its results can differ in the last bits between two machines.
 
 `CHANGELOG.md` records every numerical change of this kind.
 

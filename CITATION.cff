@@ -11,8 +11,8 @@ abstract: >-
 authors:
   - family-names: Lemley
     given-names: Harrison
-version: 1.5.1
-date-released: 2026-11-22
+version: 1.6.0
+date-released: 2026-12-20
 license: MIT
 repository-code: "https://git.tanuki-cd.com/algebraity/fastCD"
 keywords:

@@ -1574,9 +1574,9 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
     def test_default_algorithm_names_the_automatic_selection(self) -> None:
         """Expose both automatic selections and reproduce operators bitwise."""
 
-        # Builds without SIMD kernels, such as MSVC builds, give batches the
-        # single-product choice: direct, not cariow_cariowa, at dimension 16
-        paired = fcd.Algebra(dimension=16).default_batch_algorithm == "cariow_cariowa"
+        # Builds without SIMD kernels, such as MSVC builds, have direct for
+        # batches at dimension 16, which no build with kernels has
+        paired = fcd.Algebra(dimension=16).default_batch_algorithm != "direct"
         for dimension in ALGORITHM_DIMENSIONS:
             algebra = fcd.Algebra(dimension=dimension)
             name = algebra.default_algorithm
@@ -1588,12 +1588,13 @@ class MultiplicationAlgorithmTests(FastCDTestCase):
                 self.assertIn(batch_name, CONCRETE_ALGORITHM_NAMES)
                 if dimension == 4:
                     # At dimension 4 Apple silicon has quasilinear for single
-                    # products, and every AArch64 target has direct for batches
+                    # products, and AArch64 builds with kernels have direct for
+                    # batches, where every other build has quasilinear
                     arm = platform.machine().lower() in ("aarch64", "arm64")
                     apple = arm and sys.platform == "darwin"
                     self.assertEqual(name, "quasilinear" if apple else "direct")
                     self.assertEqual(
-                        batch_name, "quasilinear" if paired and not arm else "direct"
+                        batch_name, "direct" if paired and arm else "quasilinear"
                     )
                 elif dimension >= 64:
                     self.assertEqual(name, "quasilinear")

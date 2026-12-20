@@ -660,9 +660,9 @@ static void test_algorithm_selection(void) {
             /* These tables restate the rules of "Algorithm selection" in
              * docs/c-api.md for N = 1 through 16, which have one form for
              * Apple silicon, one for other AArch64 targets, and one for
-             * x86. Builds without SIMD kernels use the single-product rule
-             * for batches, and such a build is recognized by its two rules
-             * agreeing at every dimension. */
+             * x86. Builds without SIMD kernels have one batch rule on every
+             * target, and such a build is recognized by its batch choice at
+             * N = 16, which is direct in no build with kernels. */
 #if defined(__aarch64__) && defined(__APPLE__)
             static const FastCDAlgorithm documented_single[] = {
                 FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_CARIOW_CARIOWA,
@@ -694,22 +694,20 @@ static void test_algorithm_selection(void) {
             };
 #endif
 #endif
-            bool paired = false;
-
-            for (size_t probed = 2; probed <= 16; probed *= 2) {
-                FastCDAlgorithm one = FASTCD_ALGORITHM_AUTO;
-                FastCDAlgorithm many = FASTCD_ALGORITHM_AUTO;
-
-                paired |= fastcd_default_algorithm(probed, &one)
-                    == FASTCD_SUCCESS
-                    && fastcd_default_batch_algorithm(probed, &many)
-                    == FASTCD_SUCCESS && one != many;
-            }
+            static const FastCDAlgorithm documented_scalar_batch[] = {
+                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_QUASILINEAR,
+                FASTCD_ALGORITHM_QUASILINEAR, FASTCD_ALGORITHM_DIRECT,
+                FASTCD_ALGORITHM_DIRECT
+            };
+            FastCDAlgorithm probe = FASTCD_ALGORITHM_AUTO;
+            bool paired = fastcd_default_batch_algorithm(16, &probe)
+                == FASTCD_SUCCESS && probe != FASTCD_ALGORITHM_DIRECT;
             FastCDAlgorithm want_single = level < 5 ? documented_single[level]
                 : FASTCD_ALGORITHM_QUASILINEAR;
-            FastCDAlgorithm want_batch = !paired ? want_single
-                : level < 5 ? documented_batch[level]
-                : FASTCD_ALGORITHM_QUASILINEAR;
+            FastCDAlgorithm want_batch = level >= 5
+                ? FASTCD_ALGORITHM_QUASILINEAR
+                : paired ? documented_batch[level]
+                : documented_scalar_batch[level];
 
             CHECK(algorithm == want_single,
                     "single-product default follows the documented table N=%zu",

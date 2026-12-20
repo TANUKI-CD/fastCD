@@ -61,7 +61,8 @@ typedef enum {
     FASTCD_ALGORITHM_AUTO = 0,
     FASTCD_ALGORITHM_DIRECT,
     FASTCD_ALGORITHM_CARIOW_CARIOWA,
-    FASTCD_ALGORITHM_QUASILINEAR
+    FASTCD_ALGORITHM_QUASILINEAR,
+    FASTCD_ALGORITHM_OCTONION_RANK44
 } FastCDAlgorithm;
 
 #define FASTCD_CARIOW_CARIOWA_MAX_DIMENSION ((size_t)1024)
@@ -89,14 +90,17 @@ Each type has one role, described in the section named here:
 - `FastCDStatus` is the result of every arithmetic function and of every query
   with an output parameter, as described under [Calling
   contract](#calling-contract).
-- `FastCDAlgorithm` selects a multiplication algorithm (see [Algorithm
-  selection](#algorithm-selection)), and `FASTCD_CARIOW_CARIOWA_MAX_DIMENSION`
-  is the largest dimension at which Cariow-Cariowa is available.
+- `FastCDAlgorithm` selects how a product is computed. Its first four values
+  are the automatic choice and the three algorithms of the library (see
+  [Algorithm selection](#algorithm-selection)), and its last value is a kernel
+  for one algebra (see [Specialized kernels](#specialized-kernels)).
+  `FASTCD_CARIOW_CARIOWA_MAX_DIMENSION` is the largest dimension at which
+  Cariow-Cariowa is available.
 - `FastCDWorkspaceF64` describes caller storage for temporary values (see
   [Workspaces](#calling-contract) under the calling contract).
 - `FastCDBasisProduct` holds the index and the sign of a product of basis
   elements (see [Indexed basis operations](#indexed-basis-operations)).
-- `FastCDSumMapF64` is an affine map applied to records as a fused sum reads
+- `FastCDSumMapF64` is an affine map applied to elements as a fused sum reads
   them (see [Fused sums](#fused-sums)).
 
 ---
@@ -109,11 +113,11 @@ otherwise.
 **Parameters**
 
 - `dimension`, written as `N` below, is a nonzero power of two. An element is
-  stored as a *record* of `N` contiguous `double` coefficients in the standard
-  coordinates, with the scalar part in coordinate zero, and [Conventions and
+  stored as `N` contiguous `double` coefficients in the standard coordinates,
+  with the scalar part in coordinate zero, and [Conventions and
   results](mathematics.md) gives the multiplication convention and the basis
   signs.
-- Lengths and strides count `double` elements.
+- Lengths and strides count doubles.
 - Inputs, outputs, and workspaces belong to the caller: no function allocates on
   the heap or retains a pointer, and the three string queries return immutable
   static storage.
@@ -134,7 +138,7 @@ otherwise.
 **Aliasing**
 
 An exact alias has the same starting pointer as the array it aliases and covers
-a complete record, and partial overlap is rejected with
+a complete element, and partial overlap is rejected with
 `FASTCD_OVERLAPPING_BUFFERS`. Read-only inputs may be the same complete array,
 and the two inputs of a batch may share storage under the rule given with the
 batch functions. Outputs must be disjoint from every input, except in these
@@ -153,7 +157,7 @@ The one-value outputs of `fastcd_inner_f64`, `fastcd_norm_squared_f64`, and
 
 Because the library never allocates, a function that needs temporary storage
 takes a workspace: the caller obtains the required length from the matching
-query, allocates that many `double` elements, and describes the storage with a
+query, allocates that many doubles, and describes the storage with a
 `FastCDWorkspaceF64`.
 
 - When the required length is zero, `workspace` may be `NULL`.
@@ -172,30 +176,34 @@ workspace for all of its products.
 
 **SIMD kernels**
 
-On GCC and Clang targets with SSE2 or AArch64 SIMD, a batch of two or more
-products evaluates two products at a time, one in each SIMD lane, at these
-dimensions:
+A SIMD instruction operates on several doubles at once, and each of them is a
+*lane*. In builds with GCC or Clang for targets with SSE2 or AArch64 SIMD, the
+library has kernels of real and complex multiplication that carry one
+computation in each lane: a batch of products puts one product in each lane, and
+a single quasilinear product from dimension 32 over R, or 16 over C, puts the
+recursive calls of its top levels there (see [How quasilinear multiplication
+works](mathematics.md#how-quasilinear-multiplication-works)). Products that no
+kernel serves run in scalar code, which every build has.
 
-- quasilinear multiplication and Cariow-Cariowa at dimensions 16 through 512;
-- direct multiplication at dimensions 64 through 512.
+A build has kernels of 2 lanes, and an x86 build also has kernels of 4 lanes,
+for AVX2, and of 8 lanes, for AVX-512, unless it was configured with
+`FASTCD_ENABLE_MUL_SIMD=OFF`. The library selects the widest kernels that the
+processor supports when a product runs, so one build serves every processor of
+its architecture, and `fastcd_simd_lanes` and `fastcd_simd_name` report the
+selection (see [Library information](#library-information)).
 
-These paired kernels copy each pair of operands into an interleaved layout in a
-fixed 40 KiB buffer on the stack, so caller storage needs no extra alignment,
-but a batch call uses that much stack. When a batch has an odd number of
-products, the last one is computed as a single product, and at other dimensions,
-and with other compilers or targets, batches compute one product at a time with
-the single-product kernels and the caller's workspace.
+Every lane performs the operations of the scalar code in the same order, so the
+kernels of every lane count return the bits of the scalar code for the same
+algorithm on finite results, although NaN payloads may differ. The selection
+therefore changes the speed of a call and never its value, and a program
+computes the same products on every processor that runs one build.
 
-On the same targets, a single quasilinear product above dimension 16 places the
-two recursive calls of its top level in the two SIMD lanes (see [How quasilinear
-multiplication works](mathematics.md#how-quasilinear-multiplication-works)) and
-continues through the paired kernel, using the caller's workspace, whose query
-reports the larger requirement of this form. Single direct and Cariow-Cariowa
-products use scalar kernels, which the compiler may vectorize.
-
-The scalar and SIMD kernels perform the same operations in the same order, so
-they produce identical finite results for the same algorithm, although NaN
-payloads may differ.
+The kernels place two requirements on a caller, neither of which concerns
+alignment, since they copy the operands of a batch into storage of their own.
+A batch keeps that storage in fixed buffers on the stack, the largest of which
+is 40 KiB, so a thread that makes batch calls needs tens of kilobytes of stack.
+The single-product kernels and the widest direct batches instead use the
+caller's workspace, whose queries report the larger lengths that they need.
 
 ---
 
@@ -226,7 +234,7 @@ A release may change:
 
 - `const char* fastcd_version_string(void)`
 
-  Return the version string of the linked library, such as `"1.5.1"`.
+  Return the version string of the linked library, such as `"1.6.0"`.
 
 - `const char* fastcd_status_string(FastCDStatus status)`
 
@@ -235,8 +243,24 @@ A release may change:
 
 - `const char* fastcd_algorithm_string(FastCDAlgorithm algorithm)`
 
-  Return `"auto"`, `"direct"`, `"cariow_cariowa"`, or `"quasilinear"`, or
-  `"unknown"` for an unknown value.
+  Return `"auto"`, `"direct"`, `"cariow_cariowa"`, `"quasilinear"`, or
+  `"octonion_rank44"`, or `"unknown"` for an unknown value.
+
+- `int fastcd_simd_lanes(void)`
+
+  Return the lane count of the widest kernels of multiplication that the
+  processor runs: 8, 4, or 2, or 1 when the build has only the scalar code (see
+  [SIMD kernels](#calling-contract) under the calling contract).
+
+- `const char* fastcd_simd_name(void)`
+
+  Return the instruction set of those kernels: `"avx512"`, `"avx2"`, `"sse2"`,
+  or `"neon"`, or `"scalar"` when the build has only the scalar code.
+
+- `const char* fastcd_sum_simd_name(void)`
+
+  Return the kernel that the [fused sums](#fused-sums) run, which the library
+  selects separately: `"avx512"`, `"avx2"`, or `"portable"`.
 
 ---
 
@@ -260,45 +284,100 @@ A release may change:
 
 ### Algorithm selection
 
-`FASTCD_ALGORITHM_AUTO` chooses an algorithm by dimension, and in this release
-it uses these rules, whose basis in measurements is described under [How the
-results set the defaults](benchmark.md#how-the-results-set-the-defaults):
+fastCD multiplies real coefficients with three algorithms, each of which is
+defined at every dimension: direct multiplication, the Cariow-Cariowa algorithm,
+which is available through dimension 1024, and quasilinear multiplication.
+`FASTCD_ALGORITHM_AUTO` chooses among them by dimension, taking the algorithm
+that measurements found to be the fastest, as described under [How the results
+set the defaults](benchmark.md#how-the-results-set-the-defaults).
 
-- Single products use direct multiplication at `N = 4, 8, 16` and quasilinear
-  multiplication at every other dimension. This rule also applies to batches of
-  one product and to the products inside `fastcd_associator_f64` and the two
-  operator commutators.
-- Batches of two or more products use direct multiplication at `N = 8`,
-  Cariow-Cariowa at `N = 16`, and quasilinear multiplication at every other
-  dimension. Builds without the two-lane SIMD kernels use the single-product
-  rule for batches.
-- [Fused sums](#fused-sums) use direct multiplication through `N = 8` and
-  quasilinear multiplication above.
+Which algorithm is the fastest below dimension 32 depends on whether the call
+is one product or a batch and on the processor, so `AUTO` has one rule for
+single products and one for batches of two or more, and three forms of them: for
+x86, for Apple silicon, and for other AArch64 targets. In this release the rules
+are:
 
-`fastcd_imag_cross_f64` and `fastcd_commutator_f64` always use the quasilinear
-recursion, and the following functions report the choices of `AUTO`:
+| N | Single, x86 and AArch64 | Single, Apple silicon | Batch, x86 | Batch, AArch64 | Batch, Apple silicon |
+|---:|:---|:---|:---|:---|:---|
+| 1 | quasilinear | quasilinear | quasilinear | quasilinear | quasilinear |
+| 2 | direct | Cariow-Cariowa | quasilinear | direct | direct |
+| 4 | direct | quasilinear | quasilinear | direct | direct |
+| 8 | direct | quasilinear | direct | direct | direct |
+| 16 | direct | quasilinear | Cariow-Cariowa | Cariow-Cariowa | quasilinear |
+| 32 and above | quasilinear | quasilinear | quasilinear | quasilinear | quasilinear |
+
+The rule for single products also applies to a batch of one product and to the
+products inside `fastcd_associator_f64` and the two operator commutators. A
+build without SIMD kernels computes a batch one product at a time and has one
+batch rule on every target: quasilinear multiplication at `N = 2` and `4`,
+direct multiplication at `N = 8` and `16`, and quasilinear multiplication above.
+`fastcd_imag_cross_f64` and
+`fastcd_commutator_f64` always use the quasilinear recursion, and [fused
+sums](#fused-sums) use direct multiplication through `N = 8` and quasilinear
+multiplication above on every target.
+
+Because two algorithms round differently, a product under `AUTO` can differ in
+its last bits between two targets and between two releases, wherever their
+rules name different algorithms. A product with a named algorithm returns the
+same bits on every target, so a program that needs identical results everywhere
+names its algorithm.
+
+The following functions report the choices of `AUTO` in the running build:
 
 - `FastCDStatus fastcd_default_algorithm(size_t dimension, FastCDAlgorithm*
   algorithm)`
 
-  Write the concrete algorithm that `AUTO` selects for a single product.
+  Write the algorithm that `AUTO` selects for a single product.
 
 - `FastCDStatus fastcd_default_batch_algorithm(size_t dimension,
   FastCDAlgorithm* algorithm)`
 
-  Write the concrete algorithm that `AUTO` selects for a batch of at least two
-  products.
+  Write the algorithm that `AUTO` selects for a batch of at least two products.
 
 - `FastCDStatus fastcd_default_sum_algorithm(size_t dimension, FastCDAlgorithm*
   algorithm)`
 
-  Write the concrete algorithm that `AUTO` selects for a fused sum.
+  Write the algorithm that `AUTO` selects for a fused sum.
 
 - `bool fastcd_algorithm_supports_dimension(FastCDAlgorithm algorithm, size_t
   dimension)`
 
-  Return `false` for an invalid dimension, an unknown algorithm, or
-  Cariow-Cariowa above dimension 1024, and `true` otherwise.
+  Return `false` for an invalid dimension, an unknown algorithm, Cariow-Cariowa
+  above dimension 1024, or a specialized kernel outside its dimension, and
+  `true` otherwise.
+
+---
+
+### Specialized kernels
+
+Besides its three algorithms, the library has kernels that are fixed circuits
+for one algebra, which a caller selects through the same `FastCDAlgorithm`
+argument. A kernel differs from an algorithm in that it exists at one dimension
+only, and `AUTO` never selects one, so a program uses a kernel by naming it.
+
+`FASTCD_ALGORITHM_OCTONION_RANK44` multiplies octonions, the elements of
+dimension 8, over R and over C. It uses 44 multiplications and 60 additions of
+coefficients where direct multiplication uses 64 and 56 (see [The octonion
+kernel of rank 44](mathematics.md#the-octonion-kernel-of-rank-44)), and it needs
+no workspace. Whether it is faster than direct multiplication depends on the
+processor and on whether the call is a batch, which the
+[benchmark](benchmark.md#specialized-kernels) reports.
+
+The kernel multiplies sums of coefficients where direct multiplication
+multiplies the coefficients themselves, so the two round differently and their
+results can differ in the last bits. On operands whose coordinates are integers
+small enough that no operation rounds, both return the exact product.
+
+The kernel is accepted by the following functions at dimension 8:
+
+- `fastcd_mul_with_algorithm_f64` and `fastcd_mul_batch_with_algorithm_f64`;
+- `fastcd_mul_algorithm_workspace_size`, which writes zero;
+- `fastcd_apply_c128`, `fastcd_mul_with_algorithm_c128`, and
+  `fastcd_mul_batch_c128`.
+
+At any other dimension these functions return `FASTCD_UNSUPPORTED_ALGORITHM`, as
+do the fused sums at every dimension, and the finite-field functions return
+`FASTCD_FF_UNSUPPORTED_ALGORITHM`.
 
 ---
 
@@ -313,15 +392,20 @@ queries rather than from the formulas below, which describe the default build of
 this release.
 
 The lengths do not depend on the number of products in a batch, and those of the
-products are `O(N)` doubles:
+products are `O(N)` doubles. A product needs no workspace through `N = 16`, and
+above that its length depends on whether the build has SIMD kernels and on their
+largest lane count, because the kernels keep more intermediate values than the
+scalar code:
 
-- Direct multiplication needs nothing for `N <= 16` and `2N - 32` doubles above
-  that.
-- Quasilinear multiplication needs nothing for `N <= 16`, and above that it
-  needs `5N - 63` doubles on targets with the two-lane SIMD kernels and
-  `2N - 32` otherwise.
-- Cariow-Cariowa needs nothing through `N = 64`, where it uses straight-line
-  kernels, and `2N` doubles above that, where its table-driven kernel runs.
+| Algorithm | Scalar code only | SIMD kernels, AArch64 | SIMD kernels, x86 |
+|:---|:---|:---|:---|
+| Direct | `2N - 32` | `2N - 32` through `N = 512`, `10N + 7` above | `2N - 32` through `N = 128`, `40N + 7` above |
+| Quasilinear | `2N - 32` | `5N + 7` | `11N + 7` |
+| Cariow-Cariowa | 0 through `N = 64`, `2N` above | the same | the same |
+
+- The length for `AUTO` covers both of its rules, for single products and for
+  batches.
+- A specialized kernel needs no workspace.
 - The associator and the operator commutators need `2N` doubles more than their
   products, for two intermediate elements.
 - A fused sum needs one length for both layouts and both algorithms, which grows
@@ -330,8 +414,7 @@ products are `O(N)` doubles:
 
 - `FastCDStatus fastcd_mul_workspace_size(size_t dimension, size_t* length)`
 
-  Size the workspace for `fastcd_mul_f64` and `fastcd_mul_batch_f64`. The length
-  covers both automatic selections, for single products and for batches.
+  Size the workspace for `fastcd_mul_f64` and `fastcd_mul_batch_f64`.
 
 - `FastCDStatus fastcd_mul_algorithm_workspace_size(size_t dimension,
   FastCDAlgorithm algorithm, size_t* length)`
@@ -504,21 +587,21 @@ the norms, and the reciprocal; they take `O(N)` time and use no workspace.
 
 **Batch parameters**
 
-The two batch functions read `count` records from each input and write `count`
-records, placed according to their strides:
+The two batch functions read `count` elements from each input and write `count`
+elements, placed according to their strides:
 
 - `count == 0` validates only the dimension and the algorithm, so every pointer
   may be null and nothing is written.
 - `count == 1` ignores all strides.
 - For `count > 1`, `out_stride` must be at least `N`, and each input stride must
-  be zero, to repeat one record throughout the batch, or at least `N`.
+  be zero, to repeat one element throughout the batch, or at least `N`.
 
 Each array spans `(count - 1) * stride + N` doubles, or `N` doubles for a
 repeated input, and the overflow checks and the output overlap check cover the
 whole span, padding included. The two inputs may share storage, for example when
-one repeats a record of the other or when both are windows of one array, as long
-as every pair of records with the same index is identical or disjoint, and a
-partially overlapping pair of records is rejected. Output padding is left
+one repeats an element of the other or when both are windows of one array, as
+long as every pair of elements with the same index is identical or disjoint, and
+a partially overlapping pair of elements is rejected. Output padding is left
 unchanged, and the one workspace is reused for each product in turn.
 
 ---
@@ -531,19 +614,16 @@ accumulated over the elements, and the algorithm's output additions are applied
 once, to the accumulated values (see [Fused sums of
 products](mathematics.md#fused-sums-of-products)). Its result therefore rounds
 differently from a batch of products followed by a sum. Fused sums and the
-covariance are available for real coefficients only, and they are experimental
-features: they may not be fully optimized or ready for production use, and the
-code implementing them may change over time, but their API is expected to remain
-the same.
+covariance are available for real coefficients only.
 
 - `FastCDStatus fastcd_mul_sum_f64(double* out, const double* x, size_t
   x_stride, const double* y, size_t y_stride, size_t count, size_t dimension,
   const FastCDSumMapF64* map, const FastCDWorkspaceF64* workspace)`
 
-  Set `out` to the sum of the products of `count` pairs of records, using the
+  Set `out` to the sum of the products of `count` pairs of elements, using the
   automatic algorithm. The strides follow the rules of the batch functions, so
-  each is zero, to repeat one record, or at least `N`, and both are ignored when
-  `count == 1`. `map` may be `NULL`.
+  each is zero, to repeat one element, or at least `N`, and both are ignored
+  when `count == 1`. `map` may be `NULL`.
 
 - `FastCDStatus fastcd_mul_sum_with_algorithm_f64(double* out, const double* x,
   size_t x_stride, const double* y, size_t y_stride, size_t count, size_t
@@ -572,7 +652,7 @@ the same.
   x_stride, const double* y, size_t y_stride, size_t count, size_t dimension,
   size_t ddof, const FastCDWorkspaceF64* workspace)`
 
-  Set `out` to the covariance of two samples of `count` records,
+  Set `out` to the covariance of two samples of `count` elements,
 
   ```text
   (1 / (count - ddof)) sum_p (x_p - mean(x)) conjugate(y_p - mean(y)),
@@ -581,16 +661,16 @@ the same.
   an element of the algebra whose scalar coordinate is the sum over the
   coordinates of their real covariances, with `ddof = 1` giving the unbiased
   estimate. `count <= ddof` returns `FASTCD_INVALID_COUNT`, including a count of
-  zero. The means are subtracted and the conjugate is taken as the records are
+  zero. The means are subtracted and the conjugate is taken as the elements are
   read, and the sum is a fused sum with the automatic algorithm.
 
-  Each mean is held in two parts, the first record and the mean of the
+  Each mean is held in two parts, the first element and the mean of the
   differences from it, and subtracting both reduces the rounding error of the
   centering. A finite sample whose largest magnitude among its varying
   coordinates lies outside `[2^-257, 2^256)` is scaled by a power of two, and
   the result is scaled back, so small coordinates can underflow during scaling.
 
-  At dimension 2, with records `[real, imag]`, the result is the ordinary
+  At dimension 2, with elements `[real, imag]`, the result is the ordinary
   covariance of two complex samples, `E[(z - mean(z)) conjugate(w - mean(w))]`
   with the chosen divisor, while the complex-coefficient functions of
   [Arithmetic across coefficient fields](#arithmetic-across-coefficient-fields)
@@ -598,14 +678,14 @@ the same.
 
 **Maps**
 
-A `FastCDSumMapF64` applies an affine map to every record as it is read:
+A `FastCDSumMapF64` applies an affine map to every element as it is read:
 coordinate `i` of an element of `x` enters the sum as
 `(value - x_shift[i]) * x_scale[i]`, and likewise for `y`. Each member is an
 array of `N` doubles or `NULL`, where a null shift subtracts nothing and a null
 scale multiplies by nothing. Centering a sample, scaling its coordinates, and
 conjugating an operand, with the scales `1, -1, ..., -1`, are all maps, so a sum
-of products of transformed records needs no copy of the data. The arrays must be
-disjoint from the output and the workspace.
+of products of transformed elements needs no copy of the data. The arrays must
+be disjoint from the output and the workspace.
 
 **Parameters and layouts**
 
@@ -617,8 +697,8 @@ disjoint from the output and the workspace.
 - If a coordinate that is read is NaN or infinite, which output coordinates are
   non-finite is unspecified.
 - Both layouts cut the elements into the same blocks and return the same bits
-  for the same elements, the record functions rewriting each block of records
-  into planes inside the workspace.
+  for the same elements, the functions of the element layout rewriting each
+  block of elements into planes inside the workspace.
 
 Whether a fused sum is faster than a batch of products followed by a sum, or
 than a matrix product of the samples, depends on the dimension, the number of
@@ -734,11 +814,11 @@ declares the operation selector `FastCDOperation` and
 `fastcd_quadratic_norm_f64`, and like `fastcd.h` their functions allocate no
 heap storage and retain no caller pointers.
 
-A record is stored the same way over every field, as the `N` coefficients in the
-standard coordinates, scalar first and contiguous, and only what one coefficient
-occupies depends on the field:
+An element is stored the same way over every field, as the `N` coefficients in
+the standard coordinates, scalar first and contiguous, and only what one
+coefficient occupies depends on the field:
 
-| Field | One coefficient | One record |
+| Field | One coefficient | One element |
 | --- | --- | --- |
 | R | one `double` | `N` doubles |
 | C | one `FastCDComplexF64`, two doubles, real part first | `N` complex values, `2N` doubles |
@@ -751,11 +831,13 @@ A canonical residue is an integer in `0, ..., p - 1`.
 **Algorithms**
 
 The functions accept `FASTCD_ALGORITHM_AUTO`, `FASTCD_ALGORITHM_DIRECT`, and
-`FASTCD_ALGORITHM_QUASILINEAR`. Over C and over finite fields, `AUTO` does not
+`FASTCD_ALGORITHM_QUASILINEAR`, and over C at dimension 8 also
+`FASTCD_ALGORITHM_OCTONION_RANK44` (see [Specialized
+kernels](#specialized-kernels)). Over C and over finite fields, `AUTO` does not
 use the real rules but selects direct multiplication for `N <= 4` and
-quasilinear multiplication otherwise, and Cariow-Cariowa returns
-`FASTCD_UNSUPPORTED_ALGORITHM` over C and `FASTCD_FF_UNSUPPORTED_ALGORITHM` over
-finite fields.
+quasilinear multiplication otherwise, on every target, and Cariow-Cariowa
+returns `FASTCD_UNSUPPORTED_ALGORITHM` over C and
+`FASTCD_FF_UNSUPPORTED_ALGORITHM` over finite fields.
 
 **Aliasing**
 
@@ -765,7 +847,7 @@ finite fields.
 - Every other output must be disjoint from the inputs, including the
   one-coefficient outputs of the inner product and the quadratic norm and the
   outputs of basis multiplication.
-- `x` and `y` must be the same complete record or disjoint. For scale and
+- `x` and `y` must be the same complete element or disjoint. For scale and
   divide, `y` is one coefficient and may point into `x`, but the output must not
   overlap it.
 - The active prefix of the workspace must be disjoint from every operand, from
@@ -777,8 +859,8 @@ partial overlap between `x` and `y` is rejected in the same way. The checks of
 the composite operations differ between the two fields. Over C, the third
 operand `z` is not checked against `x` or `y`. Over finite fields, each product
 inside a composite operation checks its own two factors, so `z` must be the same
-record as `y` or disjoint from it in the associator, and the same as or disjoint
-from both `x` and `y` in the operator commutators.
+element as `y` or disjoint from it in the associator, and the same as or
+disjoint from both `x` and `y` in the operator commutators.
 
 **Preconditions the library does not check**
 
@@ -792,24 +874,24 @@ read-only during a call, so concurrent calls may share them, while each call
 needs its own output and workspace. Inputs, contexts, and plans must not change
 while a call that reads them is running, including from another thread.
 
-### Record operations
+### Element operations
 
 The functions `fastcd_apply_c128` and `fastcd_apply_ff` apply one operation to
-records, selected by a `FastCDOperation`:
+elements, selected by a `FastCDOperation`:
 
 | Operation | Operands besides `x` | Output | Workspace |
 |---|---|---|---|
-| `FASTCD_OP_MULTIPLY` | `y` | record | product |
-| `FASTCD_OP_ADD`, `FASTCD_OP_SUBTRACT` | `y` | record | none |
-| `FASTCD_OP_NEGATE`, `FASTCD_OP_CONJUGATE`, `FASTCD_OP_IMAG_PART` | none | record | none |
-| `FASTCD_OP_SCALE`, `FASTCD_OP_DIVIDE` | one coefficient `y` | record | none |
+| `FASTCD_OP_MULTIPLY` | `y` | element | product |
+| `FASTCD_OP_ADD`, `FASTCD_OP_SUBTRACT` | `y` | element | none |
+| `FASTCD_OP_NEGATE`, `FASTCD_OP_CONJUGATE`, `FASTCD_OP_IMAG_PART` | none | element | none |
+| `FASTCD_OP_SCALE`, `FASTCD_OP_DIVIDE` | one coefficient `y` | element | none |
 | `FASTCD_OP_INNER` | `y` | one coefficient | none |
 | `FASTCD_OP_QUADRATIC_NORM` | none | one coefficient | none |
-| `FASTCD_OP_RECIPROCAL`, `FASTCD_OP_SQUARE` | none | record | none |
-| `FASTCD_OP_IMAG_CROSS`, `FASTCD_OP_COMMUTATOR` | `y` | record | product |
-| `FASTCD_OP_ANTICOMMUTATOR` | `y` | record | none |
-| `FASTCD_OP_ASSOCIATOR`, `FASTCD_OP_LEFT_OPERATOR_COMMUTATOR`, `FASTCD_OP_RIGHT_OPERATOR_COMMUTATOR` | `y`, `z` | record | product and two records |
-| `FASTCD_OP_BASIS_LEFT`, `FASTCD_OP_BASIS_RIGHT` | `basis_index` | record | none |
+| `FASTCD_OP_RECIPROCAL`, `FASTCD_OP_SQUARE` | none | element | none |
+| `FASTCD_OP_IMAG_CROSS`, `FASTCD_OP_COMMUTATOR` | `y` | element | product |
+| `FASTCD_OP_ANTICOMMUTATOR` | `y` | element | none |
+| `FASTCD_OP_ASSOCIATOR`, `FASTCD_OP_LEFT_OPERATOR_COMMUTATOR`, `FASTCD_OP_RIGHT_OPERATOR_COMMUTATOR` | `y`, `z` | element | product and two elements |
+| `FASTCD_OP_BASIS_LEFT`, `FASTCD_OP_BASIS_RIGHT` | `basis_index` | element | none |
 
 Each operation computes the same formula as the corresponding real function
 above, `FASTCD_OP_IMAG_CROSS` being the alternating product, and in the three
@@ -822,10 +904,10 @@ composite operations `z` is the third operand:
 
 Operand pointers that an operation does not use may be null, and `basis_index`
 is read only by the two basis operations. The `algorithm` argument selects how
-records are multiplied in multiplication, the alternating product, the
+elements are multiplied in multiplication, the alternating product, the
 commutator, and the composite operations, but every operation checks it, so
 Cariow-Cariowa or an unknown value is rejected even by operations that do not
-multiply records. An operation outside `FastCDOperation` returns
+multiply elements. An operation outside `FastCDOperation` returns
 `FASTCD_UNSUPPORTED_ALGORITHM` or `FASTCD_FF_UNSUPPORTED_ALGORITHM`, and
 `FASTCD_OP_DIVIDE` by a zero coefficient returns `FASTCD_ZERO_NORM` or
 `FASTCD_FF_ZERO_NORM`.
@@ -878,8 +960,8 @@ FastCDStatus fastcd_mul_batch_c128(FastCDComplexF64* out, size_t out_stride,
 
 **Parameters**
 
-- `dimension` is `N`, the number of complex coefficients in a record, and batch
-  strides also count `FastCDComplexF64` values.
+- `dimension` is `N`, the number of complex coefficients in an element, and
+  batch strides also count `FastCDComplexF64` values.
 - Workspace lengths count **doubles**, as in the real interface, and the
   workspace is described by a `FastCDWorkspaceF64`.
 - Complex values are passed as the two-double struct, never as C99
@@ -889,12 +971,12 @@ FastCDStatus fastcd_mul_batch_c128(FastCDComplexF64* out, size_t out_stride,
 
 - `fastcd_workspace_size_c128` writes the number of doubles that `operation`
   needs, a length that covers both direct and quasilinear evaluation and is zero
-  for operations that do not multiply records. A batch needs the
+  for operations that do not multiply elements. A batch needs the
   `FASTCD_OP_MULTIPLY` length.
-- `fastcd_apply_c128` applies one record operation.
-- `fastcd_mul_with_algorithm_c128` multiplies two records with the given
+- `fastcd_apply_c128` applies one element operation.
+- `fastcd_mul_with_algorithm_c128` multiplies two elements with the given
   algorithm, and `fastcd_mul_c128` multiplies them with `AUTO`.
-- `fastcd_mul_batch_c128` multiplies `count` pairs of records.
+- `fastcd_mul_batch_c128` multiplies `count` pairs of elements.
 
 **Numerical behavior**
 
@@ -911,11 +993,11 @@ counterparts do not.
   may be null and nothing is written.
 - `count == 1` ignores all strides.
 - For `count > 1`, `out_stride` must be at least `N`, each input stride must be
-  zero, to repeat one record, or at least `N`, and the workspace is required.
+  zero, to repeat one element, or at least `N`, and the workspace is required.
 
 All sizes and overlaps are checked before the first product is written: the
 output span and the active workspace must be disjoint from both input spans, and
-records with the same index in the two inputs must be identical or disjoint.
+elements with the same index in the two inputs must be identical or disjoint.
 
 ### Finite fields
 
@@ -976,7 +1058,7 @@ FastCDFFStatus fastcd_apply_workspace_size_ff(const FastCDPlanFF* plan,
 
 A `FastCDPlanFF` fixes the Cayley-Dickson level over one field.
 `fastcd_ff_plan_init` copies the field into the plan and records `level`,
-`dimension = 2^level`, the record length `words = dimension * degree`, the
+`dimension = 2^level`, the element length `words = dimension * degree`, the
 product workspace length `workspace_words`, and the inverses of 2 and of
 `dimension` modulo `p`. A plan contains no pointers and is treated as immutable.
 Level zero is allowed, and its algebra is the coefficient field itself. Plans
@@ -991,7 +1073,7 @@ Finite-field workspaces are arrays of `uint32_t`, so their lengths count words:
   `plan->workspace_words`.
 - `fastcd_apply_workspace_size_ff` writes the workspace that `fastcd_apply_ff`
   needs for one operation: the product workspace for multiplication, the
-  alternating product, and the commutator, that plus two records for the
+  alternating product, and the commutator, that plus two elements for the
   composite operations, and zero for the others.
 
 A larger buffer may be supplied, in which case only the required prefix is used
@@ -1061,18 +1143,18 @@ const char* fastcd_ff_status_string(FastCDFFStatus status);
 
 **Parameters**
 
-- A record has `plan->words` words, and lengths and strides count `uint32_t`
+- An element has `plan->words` words, and lengths and strides count `uint32_t`
   words.
 - `workspace_words` is the length of the supplied workspace; [Plans](#plans)
   gives the required length.
 
 **Functions**
 
-- `fastcd_mul_with_algorithm_ff` multiplies two records with the given
+- `fastcd_mul_with_algorithm_ff` multiplies two elements with the given
   algorithm, `fastcd_mul_ff` with `AUTO`, and `fastcd_ff_cd_mul` always with
   quasilinear multiplication.
-- `fastcd_apply_ff` applies one [record operation](#record-operations).
-- `fastcd_mul_batch_ff` multiplies `count` pairs of records under the rules for
+- `fastcd_apply_ff` applies one [element operation](#element-operations).
+- `fastcd_mul_batch_ff` multiplies `count` pairs of elements under the rules for
   complex batches, with `plan->words` in place of `N`; with `count == 0` it
   checks only that the plan is non-null and the algorithm is supported.
 - `fastcd_ff_status_string` returns a fixed English message for a status.

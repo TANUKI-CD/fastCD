@@ -142,8 +142,8 @@ X = O.asarray(rng.normal(size=(1000, 8)))   # 1000 octonions, storage shared
 Y = O.array(rng.normal(size=(1, 8)))        # one octonion, copied
 Z = X * Y                                   # 1000 products, of shape (1000, 8)
 Z.norm().shape                              # (1000,)
-Z[0]                                        # an Element copy of record 0
-Z[1] = one                                  # assign one record
+Z[0]                                        # an Element copy of element 0
+Z[1] = one                                  # assign one element
 
 out = np.empty((1000, 8))
 O.multiply(X, Y, out=out)                   # writes the products into out
@@ -169,17 +169,25 @@ O.default_algorithm                 # 'direct', for single products
 O.default_batch_algorithm           # 'direct', for batches
 p = O.multiply(a, b, algorithm="quasilinear")
 q = O.multiply(a, b, algorithm="cariow_cariowa")
-p == q                              # True
+r = O.multiply(a, b, algorithm="octonion_rank44")
+p == q == r                         # True
 ```
 
 The defaults come from benchmarks of single products and of batches, which [How
 the results set the defaults](benchmark.md#how-the-results-set-the-defaults)
-reports. `Algebra.multiply` takes the algorithm explicitly: `"auto"`,
-`"direct"`, `"quasilinear"`, or, for real coefficients only and through
-dimension 1024, `"cariow_cariowa"`. Every algorithm computes the same product,
-as the last line shows for these small integer coordinates, but in floating
-point their results can differ in the last bits. A name that is unavailable for
-the field or the dimension raises `ValueError`.
+reports, and below dimension 32 they depend on the processor as well as on the
+dimension: the comments show an x86 machine, and on Apple silicon the default
+for single octonion products is `'quasilinear'`.
+
+`Algebra.multiply` takes the algorithm explicitly: `"auto"`, `"direct"`,
+`"quasilinear"`, or, for real coefficients only and through dimension 1024,
+`"cariow_cariowa"`. At dimension 8, over R and over C, it also takes
+`"octonion_rank44"`, a specialized kernel that multiplies octonions with fewer
+multiplications of coefficients than direct multiplication and that `"auto"`
+never selects. Every algorithm, and the kernel, computes the same product, as
+the last line shows for these small integer coordinates, but in floating point
+their results can differ in the last bits. A name that is unavailable for the
+field or the dimension raises `ValueError`.
 
 ## Other coefficient fields
 
@@ -243,11 +251,8 @@ octonions the two differ, as the last two lines show.
 
 ## Sums of products and covariance
 
-Sums of products and covariances are available for real coefficients only, and
-they are experimental features of fastCD: they may not be fully optimized or
-ready for production use, and the code implementing them may change over time,
-but their API is expected to remain the same. Both return one element computed
-from two samples of elements:
+Sums of products and covariances are available for real coefficients only. Both
+return one element computed from two samples of elements:
 
 ```python
 s = O.asarray(rng.normal(size=(1000, 8)))

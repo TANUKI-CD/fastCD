@@ -1,15 +1,67 @@
-![fastCD](https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/main/assets/fastCD.png)
+![fastCD](https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/main/assets/fastCD-holiday.png)
 
-# fastCD - v1.5.1
+# fastCD - v1.6.0
 
 fastCD is a lean C kernel for Cayley-Dickson multiplication over real and complex numbers and finite fields, with a NumPy-compatible Python extension, written for researchers and engineers in need of faster Cayley-Dickson multiplication. The key advantage of fastCD is that it implements a **new O(N log N) algorithm** which, to the author's knowledge, has never been presented before. See the [accompanying paper](https://arxiv.org/abs/2609.11588) for more information on the mathematical foundations and rigorous derivation of correctness and time complexity. fastCD may not be completely suitable for every application, but it is licensed under the [MIT License](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/LICENSE) so that it may be improved upon and adapted to the user's needs completely, with no questions asked.
 
-Besides the quasilinear algorithm, fastCD includes direct Cayley-Dickson multiplication and the algorithm of [Cariow and Cariowa](https://doi.org/10.15199/48.2015.02.09). All three are available for real coefficients, while complex and finite-field coefficients use direct and quasilinear. Quasilinear has the best asymptotic complexity of the three, but it is not the fastest at every low dimension, so the default algorithm for each dimension was chosen from single-core benchmarks of single and batched products. Over the real numbers, direct is the default for single products at dimension 4, and direct or Cariow-Cariowa is the default at dimensions 8 and 16; see [Benchmark](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/benchmark.md).
+Besides the quasilinear algorithm, fastCD includes direct Cayley-Dickson multiplication and the algorithm of [Cariow and Cariowa](https://doi.org/10.15199/48.2015.02.09). All three are available for real coefficients, while complex and finite-field coefficients use direct and quasilinear. Quasilinear has the best asymptotic complexity of the three, but it is not the fastest at every low dimension, so the default algorithm for each dimension was chosen from single-core benchmarks of single and batched products. Over the real numbers on x86, direct is the default for single products through dimension 16, and direct or Cariow-Cariowa is the default for batches at dimensions 8 and 16, while the defaults below dimension 32 differ on ARM; see [Benchmark](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/benchmark.md).
 
-In an exact-reference accuracy study, the median floating-point error of the quasilinear product on pooled Gaussian and uniform inputs is within a factor of two of direct multiplication at every tested dimension; see [Numerical stability](#numerical-stability).
+In an exact-reference accuracy study, the median floating-point error of the quasilinear product on pooled Gaussian and uniform inputs is within a factor of two of direct multiplication at every tested dimension; see [Numerical stability](#numerical-stability). fastCD is also faster than the leading numerical software for hypercomplex arithmetic from N=16 onward, reaching at N=1024 up to **62x faster** than [Kyosu](https://github.com/jfalcou/kyosu) in a direct comparison and around **790,000x faster** than the Python package [hypercomplex](https://pypi.org/project/hypercomplex) at the same dimension.
 
 The canonical source repository is
 [git.tanuki-cd.com/algebraity/fastCD](https://git.tanuki-cd.com/algebraity/fastCD).
+
+## Benchmarks
+
+fastCD was timed on one core of an Intel Xeon Gold 6148 in a Dell PowerEdge T440, with every timed product verified against an independent implementation, and compared on the same operands with Kyosu and hypercomplex. The [benchmark documentation](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/benchmark.md) describes the method, gives the full results on three processors, and explains how to rerun them.
+
+<div align="center">
+  <table width="100%">
+    <tr>
+      <td align="center" valign="top" width="33%">
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/speed-algorithms.png" alt="Time per single product of the direct, Cariow-Cariowa, and quasilinear algorithms" width="100%"><br>
+        <div style="min-height: 3em;">
+          <em>The three algorithms of fastCD over the real numbers, one product per call.</em>
+        </div>
+      </td>
+      <td align="center" valign="top" width="33%">
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/speed-kyosu.png" alt="Time per product of Kyosu and fastCD" width="100%"><br>
+        <div style="min-height: 3em;">
+          <em>fastCD against Kyosu, one product per call.</em>
+        </div>
+      </td>
+      <td align="center" valign="top" width="33%">
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/speed-hypercomplex.png" alt="Time per product of hypercomplex and pyfastcd on a logarithmic scale" width="100%"><br>
+        <div style="min-height: 3em;">
+          <em>pyfastcd against hypercomplex from Python, on a logarithmic scale.</em>
+        </div>
+      </td>
+    </tr>
+  </table>
+</div>
+
+From dimension 32 on, quasilinear multiplication is the fastest of the three algorithms, in single products and in batches, and at dimension 1024 it is 26 times faster than direct multiplication. The first two charts have a linear time axis, which shows that gap as it is but hides the small dimensions, where the cost of a call decides: Kyosu, whose product is compiled into the calling program, is faster than fastCD through dimension 8, and fastCD is faster from dimension 16 on. The SIMD kernels of fastCD make its products 1.2 to 2.8 times faster than in v1.5.1 on this processor, and they return the same bits as its scalar code.
+
+Over the complex numbers and finite fields, quasilinear multiplication is the fastest from dimension 8 on, apart from ties, with an advantage at dimension 1024 of 8 to 120 times, depending on the field (see [Complex coefficients and finite fields](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/benchmark.md#complex-coefficients-and-finite-fields)). For sums of many products, the fused sum is 1.3 to 2.4 times faster than a batch of products followed by a sum (see [Fused sums](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/benchmark.md#fused-sums)). fastCD implements its own finite-field arithmetic instead of depending on FLINT (Fast Library for Number Theory), an independent exact-arithmetic C library, because in the same workloads its arithmetic was 2 to 7 times faster for a single field multiplication and 2 to 465 times faster within complete products from dimension 16 on (see [Comparison with FLINT](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/benchmark.md#comparison-with-flint)).
+
+## Numerical stability
+
+Every floating-point sum in the quasilinear product whose length grows with the dimension is added in blocks of eight, with the block totals combined by a balanced tree, which keeps its rounding error close to that of direct multiplication. Measured against exact products on 13,584 operand pairs, with the error `eta = ||fl(xy) - xy||_2 / (u ||x||_2 ||y||_2)` and `u = 2^-53`, the median error of the quasilinear product on Gaussian and uniform inputs is within a factor of two of that of direct multiplication at every tested dimension:
+
+<div align="center">
+  <table width="50%">
+    <tr>
+      <td align="center" valign="top" width="100%">
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/error-algorithms.png" alt="Median error of the quasilinear and direct products by dimension" width="100%"><br>
+        <div style="min-height: 3em;">
+          <em>Median error of the quasilinear and direct products over the real numbers.</em>
+        </div>
+      </td>
+    </tr>
+  </table>
+</div>
+
+The largest error in the whole corpus is 3.7 over R and 4.1 over C, against 2.9 and 2.2 for direct multiplication; these figures describe the inputs tested, not a worst case, and [Numerical stability](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/stability.md) gives the method, the full results, and the cost of the balanced sums. On the same scale, the median errors of Kyosu and hypercomplex, which evaluate the direct formula, lie between 0.4 and 1.6, against 0.5 to 2.8 for the default algorithms of fastCD. The error of a fused sum of products was below that of the same products computed as a batch and added in sequence, and every named algorithm returns the same bits as in v1.5.1 and on every processor.
 
 ## Convention
 
@@ -90,8 +142,6 @@ int main(void) {
 }
 ```
 
-Note that covariance and fused sums of products are currently experimental features as of v1.5.x and may not be fully optimized or ready for production use. The code implementing them may change over time, but the API is expected to remain the same for these functions.
-
 For more information on how to get started using fastCD in C and to familiarize yourself with the API, take a look at [C quick start](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/quickstart-c.md) and [C API reference](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/c-api.md).
 
 ## Using Python
@@ -162,64 +212,14 @@ cmake --install build --prefix /desired/prefix
 The default configuration builds the static library, the test suite, and the
 benchmark runner together. `-DBUILD_SHARED_LIBS=ON` builds a shared library, and
 `-DBUILD_TESTING=OFF -DFASTCD_BUILD_BENCHMARK=OFF` builds the library alone.
+Builds with GCC or Clang include SIMD kernels of multiplication, and an x86 build
+selects among its SSE2, AVX2, and AVX-512 kernels when a program runs, so one
+build serves every x86 processor; `-DFASTCD_ENABLE_MUL_SIMD=OFF` leaves the AVX2
+and AVX-512 kernels out. The kernels change the speed of a product and never its
+result.
 The installation provides the `<fastcd/*.h>` headers, `libfastcd`, the license, and
 a CMake package: use `find_package(fastcd CONFIG REQUIRED)` and link
 `fastcd::fastcd`.
-
-## Benchmark
-
-fastCD chooses its multiplication algorithm by dimension from single-core benchmarks of the shipped kernels, measured on an Intel Xeon Gold 6148 in a Dell PowerEdge T440 from commit `93c9bd8`, with every timed product verified against an independent implementation. The [benchmark documentation](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/benchmark.md) describes the method, gives the full results, and explains how to rerun them.
-
-### Real coefficients
-
-Mean nanoseconds per product in batch mode, with one call for all products, and in single mode, with one call per product, where CC is Cariow-Cariowa and QL is quasilinear multiplication:
-
-| N | Batch: direct | Batch: CC | Batch: QL | Single: direct | Single: CC | Single: QL |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 | 1.32 | 1.52 | 1.02 | 15.76 | 16.76 | 15.30 |
-| 4 | 3.84 | 4.65 | 3.68 | 17.75 | 20.22 | 18.08 |
-| 8 | 12.18 | 14.05 | 17.59 | 28.22 | 38.16 | 36.25 |
-| 16 | 54.79 | 49.92 | 52.41 | 76.28 | 110.28 | 108.25 |
-| 32 | 256.56 | 227.38 | 184.50 | 298.82 | 432.14 | 221.13 |
-| 64 | 1133.91 | 973.51 | 465.99 | 1163.54 | 1835.74 | 518.34 |
-| 128 | 4530.78 | 5006.53 | 1242.81 | 4495.22 | 7910.79 | 1333.57 |
-| 256 | 17665.04 | 17695.42 | 3046.46 | 17445.55 | 29214.67 | 3244.06 |
-| 512 | 69956.80 | 68578.92 | 6920.47 | 69310.72 | 108032.81 | 7427.95 |
-| 1024 | 275135.85 | 433524.98 | 16209.21 | 277013.17 | 419988.45 | 16258.80 |
-
-Quasilinear multiplication is the fastest from dimension 32 on in both modes and about 17 times faster than direct multiplication at dimension 1024, and the automatic choice of algorithm is the fastest one at every dimension. For sums of many products, the experimental fused sum was 1.6 to 5.1 times faster than a batch of products followed by a sum with the AVX-512 kernel (see [Fused sums](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/benchmark.md#fused-sums)).
-
-### Complex coefficients and finite fields
-
-Quasilinear nanoseconds per single product, with the ratio of the direct time to the quasilinear time in parentheses:
-
-| Field | N = 16 | N = 64 | N = 256 | N = 1024 |
-| --- | ---: | ---: | ---: | ---: |
-| F_3 | 303.1 (1.5x) | 729.5 (2.4x) | 950.0 (2.8x) | 2202.4 (17.5x) |
-| F_5 | 302.1 (1.5x) | 837.0 (2.2x) | 1222.4 (6.6x) | 3955.0 (33.1x) |
-| F_13 | 303.8 (1.5x) | 844.7 (2.2x) | 1479.5 (7.3x) | 5001.4 (35.0x) |
-| F_(3^5) | 1053.9 (1.1x) | 1715.1 (1.0x) | 5265.2 (2.2x) | 18651.3 (8.6x) |
-| F_(5^2) | 570.0 (1.3x) | 1885.8 (4.2x) | 7405.6 (15.6x) | 35498.8 (50.3x) |
-| F_(13^5) | 3443.6 (1.2x) | 4611.2 (6.2x) | 19779.3 (21.8x) | 96222.8 (70.8x) |
-| F_65521 | 299.1 (1.5x) | 804.6 (2.3x) | 2942.7 (10.1x) | 12742.1 (36.6x) |
-| F_(65521^2) | 1231.4 (1.1x) | 2828.1 (3.9x) | 11629.4 (14.3x) | 56283.8 (45.9x) |
-| F_2147483647 | 298.4 (1.5x) | 849.2 (2.2x) | 2698.7 (10.4x) | 12466.6 (37.7x) |
-| C | 312.9 (1.7x) | 1704.3 (4.9x) | 8701.9 (15.3x) | 48752.4 (43.8x) |
-
-Direct multiplication is faster at the smallest dimensions, and quasilinear multiplication from dimension 8 on, apart from two ties, with an advantage at dimension 1024 of 8.6 to 71 times, depending on the field. fastCD implements its own finite-field arithmetic instead of depending on FLINT (Fast Library for Number Theory), an independent exact-arithmetic C library, because in the same workloads its arithmetic was 2 to 7 times faster for a single field multiplication and 2 to 465 times faster within complete products from dimension 16 on (see [Comparison with FLINT](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/benchmark.md#comparison-with-flint)).
-
-## Numerical stability
-
-Every floating-point sum in the quasilinear product whose length grows with the dimension is added in blocks of eight, with the block totals combined by a balanced tree, which keeps its rounding error close to that of direct multiplication. Measured against exact products on 13,584 operand pairs, with the error `eta = ||fl(xy) - xy||_2 / (u ||x||_2 ||y||_2)` and `u = 2^-53`, the median error of the quasilinear product on Gaussian and uniform inputs is within a factor of two of that of direct multiplication at every tested dimension:
-
-| N | 16 | 64 | 256 | 512 | 1024 | 2048 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| quasilinear over R | 1.46 | 2.05 | 2.41 | 2.58 | 2.73 | 2.91 |
-| direct over R | 1.26 | 1.50 | 1.62 | 1.71 | 1.74 | 1.80 |
-| quasilinear over C | 1.71 | 2.22 | 2.50 | 2.68 | | |
-| direct over C | 1.11 | 1.28 | 1.44 | 1.52 | | |
-
-The largest error in the whole corpus is 3.7 over R and 4.1 over C, against 2.9 and 2.2 for direct multiplication; these figures describe the inputs tested, not a worst case, and [Numerical stability](https://git.tanuki-cd.com/algebraity/fastCD/src/branch/main/docs/stability.md) gives the method, the full results, and the cost of the balanced sums. The error of a fused sum of products was below that of the same products computed as a batch and added in sequence.
 
 ## Documentation
 

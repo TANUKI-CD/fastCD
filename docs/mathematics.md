@@ -17,7 +17,8 @@ The page has four parts:
    product, commutators, associators, operator commutators, and the reciprocal.
 3. **The multiplication algorithms.** Direct, Cariow-Cariowa, and quasilinear
    multiplication, how the quasilinear algorithm works, what each algorithm
-   costs, and how the algorithms run over complex and finite-field coefficients.
+   costs, the specialized kernel for octonions, and how the algorithms run over
+   complex and finite-field coefficients.
 4. **Sums of products.** How a sum of many products is computed without forming
    the products, and the covariance built on that sum.
 
@@ -195,6 +196,11 @@ All three multiply real coefficients, while complex and finite-field
 coefficients use direct and quasilinear multiplication. In floating point the
 algorithms round differently, so their results can differ in the last bits.
 
+Each of the three is defined at every level of the Cayley-Dickson tower. For
+the octonions alone, the library also has a *specialized kernel*, a fixed
+circuit that is not an instance of any of them and that [The octonion kernel of
+rank 44](#the-octonion-kernel-of-rank-44) describes.
+
 ### How quasilinear multiplication works
 
 By (1), multiplication reduces to the alternating product `X cross Y`, since its
@@ -234,8 +240,8 @@ the second half. For a general doubling parameter `mu_n` the first output is
 `iota` is a scalar, not one of the basis elements `e_i`, so it commutes with
 everything and is fixed by conjugation. Write `C_k` for the alternating product
 at level `k` with coefficients of the form `a + iota b`, the *kernel* of the
-algorithm. Bilinearity gives `C_(n-1)(u +/- iota s, v +/- iota t) = D +/- iota H`, so
-two calls suffice:
+algorithm. Bilinearity gives
+`C_(n-1)(u +/- iota s, v +/- iota t) = D +/- iota H`, so two calls suffice:
 
 ```text
 Z_+ = C_(n-1)(u + iota s, v + iota t)
@@ -345,12 +351,12 @@ which `tools/generate_kernels.py` generates.
 The counts on this page follow the conventions of the paper. `M` counts
 multiplications of two input-dependent values, `A` counts additions and
 subtractions, and `E` counts multiplications by fixed scalars other than `0` and
-`+/-1`, and the total `T = M + A + E` includes the preprocessing of both operands.
-Reading coordinates, copying, permuting, and changing signs are free, and so is
-multiplication by `iota`, which swaps the two parts of a coefficient and changes
-one sign, so that halvings are the only fixed-scalar multiplications in the
-kernel. Known-zero terms are skipped, and each sum starts from its first term.
-The counts are for real coefficients; [Other coefficient
+`+/-1`, and the total `T = M + A + E` includes the preprocessing of both
+operands. Reading coordinates, copying, permuting, and changing signs are free,
+and so is multiplication by `iota`, which swaps the two parts of a coefficient
+and changes one sign, so that halvings are the only fixed-scalar multiplications
+in the kernel. Known-zero terms are skipped, and each sum starts from its first
+term. The counts are for real coefficients; [Other coefficient
 fields](#other-coefficient-fields) says what carries over.
 
 **Cost of one level.** Write `M_k`, `P_k`, and `E_k` for the products,
@@ -450,6 +456,44 @@ machine instructions and do not predict running time, which also depends on how
 each schedule maps onto the hardware, as the [benchmark](benchmark.md) shows.
 The tools `tools/check_quasilinear_counts.py` and `tools/check_cariow_counts.py`
 instrument the generated kernels and check the counts through dimension 1024.
+
+### The octonion kernel of rank 44
+
+A *bilinear circuit of rank r* computes a product in three steps: it forms `r`
+linear combinations of the coordinates of `x` and `r` of the coordinates of `y`,
+multiplies them in pairs, and obtains every coordinate of the product as a
+linear combination of the `r` products. Direct multiplication of octonions is
+such a circuit of rank 64, whose linear combinations are the coordinates
+themselves, and the quasilinear product at dimension 8 is one of rank 58. The
+number of multiplications of a circuit is its rank, so a circuit of lower rank
+trades multiplications for the additions that form its linear combinations.
+
+fastCD contains a circuit of rank 44 for the octonions, in which every
+coefficient of every linear combination is `0` or `+/-1`. It forms 6 sums of the
+coordinates of `x` and 10 of the coordinates of `y`, multiplies 44 pairs, each
+of a coordinate or sum of `x` with a coordinate or sum of `y`, and adds the
+products into the eight coordinates of the result. In the counting of
+[Operation counts](#operation-counts) it costs
+
+| | M | A | E | T |
+| --- | ---: | ---: | ---: | ---: |
+| Octonion kernel of rank 44 | 44 | 60 | 0 | 104 |
+| Direct, `N = 8` | 64 | 56 | 0 | 120 |
+| Quasilinear, `N = 8` | 58 | 62 | 0 | 120 |
+
+so it saves 20 multiplications against direct multiplication at the price of 4
+additions. Its existence also shows that the tensor rank of octonion
+multiplication is at most 44.
+
+The circuit uses only additions, subtractions, and multiplications of
+coefficients, so it is valid over every commutative ring, and fastCD provides it
+over R and over C. Because it multiplies sums of coordinates, where direct
+multiplication multiplies the coordinates themselves, its floating-point result
+can differ from that of direct multiplication in the last bits, although both
+are exact whenever no operation rounds. The kernel is selected by name and is
+never chosen automatically (see [Specialized
+kernels](c-api.md#specialized-kernels)), and the [benchmark](benchmark.md)
+reports its speed.
 
 ## Other coefficient fields
 
@@ -600,10 +644,10 @@ rounding error:
 
 Real coefficients, and the real and imaginary parts of complex coefficients, are
 IEEE binary64 values, so a product is computed by a sequence of rounded
-operations and is not correctly rounded as a whole, and different algorithms can
-return different results for the same operands. The [stability
-study](stability.md) measures the accuracy of the algorithms against exact
-products and explains the order in which they add their long sums, and
+operations and is not correctly rounded as a whole, and different algorithms,
+and the octonion kernel, can return different results for the same operands. The
+[stability study](stability.md) measures the accuracy of the algorithms against
+exact products and explains the order in which they add their long sums, and
 finite-field arithmetic is exact.
 
 Intermediate values such as transformed sums, pairings, and half-sums can
