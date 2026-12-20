@@ -1,0 +1,839 @@
+{
+  "schema": "fastcd-stability-study-1",
+  "date": "2026-12-19",
+  "profile": "full",
+  "baseline_commit": "982b9daed40e61e59fd939dae61a0e358a35191a",
+  "commit": "8a80c7421777030718e215d93893d505871fcc7a",
+  "steps": {
+    "build-baseline-simd": {
+      "started": "2026-12-19T20:51:03-05:00",
+      "finished": "2026-12-19T20:51:19-05:00",
+      "seconds": 16.0,
+      "command": [
+        [
+          "cmake",
+          "-S",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/baseline-source",
+          "-B",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-simd",
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DBUILD_SHARED_LIBS=ON",
+          "-DBUILD_TESTING=OFF",
+          "-DFASTCD_BUILD_BENCHMARK=ON",
+          "-DFASTCD_WARNINGS_AS_ERRORS=ON"
+        ],
+        [
+          "cmake",
+          "--build",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-simd",
+          "--parallel",
+          "16"
+        ]
+      ],
+      "inputs": null,
+      "outputs": null
+    },
+    "build-baseline-scalar": {
+      "started": "2026-12-19T20:51:19-05:00",
+      "finished": "2026-12-19T20:51:31-05:00",
+      "seconds": 12.0,
+      "command": [
+        [
+          "cmake",
+          "-S",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/baseline-source",
+          "-B",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-scalar",
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DBUILD_SHARED_LIBS=ON",
+          "-DBUILD_TESTING=OFF",
+          "-DFASTCD_BUILD_BENCHMARK=ON",
+          "-DFASTCD_WARNINGS_AS_ERRORS=ON",
+          "-DFASTCD_TUNING_DEFINITIONS=FASTCD_DISABLE_SIMD=1"
+        ],
+        [
+          "cmake",
+          "--build",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-scalar",
+          "--parallel",
+          "16"
+        ]
+      ],
+      "inputs": null,
+      "outputs": null
+    },
+    "build-balanced-simd": {
+      "started": "2026-12-19T20:51:31-05:00",
+      "finished": "2026-12-19T20:51:48-05:00",
+      "seconds": 17.0,
+      "command": [
+        [
+          "cmake",
+          "-S",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source",
+          "-B",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd",
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DBUILD_SHARED_LIBS=ON",
+          "-DBUILD_TESTING=OFF",
+          "-DFASTCD_BUILD_BENCHMARK=ON",
+          "-DFASTCD_WARNINGS_AS_ERRORS=ON"
+        ],
+        [
+          "cmake",
+          "--build",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd",
+          "--parallel",
+          "16"
+        ]
+      ],
+      "inputs": null,
+      "outputs": null
+    },
+    "build-balanced-scalar": {
+      "started": "2026-12-19T20:51:48-05:00",
+      "finished": "2026-12-19T20:52:02-05:00",
+      "seconds": 13.6,
+      "command": [
+        [
+          "cmake",
+          "-S",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source",
+          "-B",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar",
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DBUILD_SHARED_LIBS=ON",
+          "-DBUILD_TESTING=OFF",
+          "-DFASTCD_BUILD_BENCHMARK=ON",
+          "-DFASTCD_WARNINGS_AS_ERRORS=ON",
+          "-DFASTCD_TUNING_DEFINITIONS=FASTCD_DISABLE_SIMD=1"
+        ],
+        [
+          "cmake",
+          "--build",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar",
+          "--parallel",
+          "16"
+        ]
+      ],
+      "inputs": null,
+      "outputs": null
+    },
+    "build-block-4": {
+      "started": "2026-12-19T20:52:02-05:00",
+      "finished": "2026-12-19T20:52:15-05:00",
+      "seconds": 13.6,
+      "command": [
+        [
+          "cmake",
+          "-S",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source",
+          "-B",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/block-4",
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DBUILD_SHARED_LIBS=ON",
+          "-DBUILD_TESTING=OFF",
+          "-DFASTCD_BUILD_BENCHMARK=ON",
+          "-DFASTCD_WARNINGS_AS_ERRORS=ON",
+          "-DFASTCD_TUNING_DEFINITIONS=FASTCD_SUM_BLOCK=4;FASTCD_DISABLE_SIMD=1"
+        ],
+        [
+          "cmake",
+          "--build",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/block-4",
+          "--parallel",
+          "16"
+        ]
+      ],
+      "inputs": null,
+      "outputs": null
+    },
+    "build-block-16": {
+      "started": "2026-12-19T20:52:15-05:00",
+      "finished": "2026-12-19T20:52:29-05:00",
+      "seconds": 13.4,
+      "command": [
+        [
+          "cmake",
+          "-S",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source",
+          "-B",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/block-16",
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DBUILD_SHARED_LIBS=ON",
+          "-DBUILD_TESTING=OFF",
+          "-DFASTCD_BUILD_BENCHMARK=ON",
+          "-DFASTCD_WARNINGS_AS_ERRORS=ON",
+          "-DFASTCD_TUNING_DEFINITIONS=FASTCD_SUM_BLOCK=16;FASTCD_DISABLE_SIMD=1"
+        ],
+        [
+          "cmake",
+          "--build",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/block-16",
+          "--parallel",
+          "16"
+        ]
+      ],
+      "inputs": null,
+      "outputs": null
+    },
+    "build-release-simd": {
+      "started": "2026-12-19T20:52:29-05:00",
+      "finished": "2026-12-19T20:52:46-05:00",
+      "seconds": 17.5,
+      "command": [
+        [
+          "cmake",
+          "-S",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/release-source",
+          "-B",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/release-simd",
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DBUILD_SHARED_LIBS=ON",
+          "-DBUILD_TESTING=OFF",
+          "-DFASTCD_BUILD_BENCHMARK=ON",
+          "-DFASTCD_WARNINGS_AS_ERRORS=ON"
+        ],
+        [
+          "cmake",
+          "--build",
+          "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/release-simd",
+          "--parallel",
+          "16"
+        ]
+      ],
+      "inputs": null,
+      "outputs": null
+    },
+    "accuracy": {
+      "started": "2026-12-19T20:52:46-05:00",
+      "finished": "2026-12-19T20:57:48-05:00",
+      "seconds": 301.9,
+      "command": [
+        "/usr/bin/python3",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability.py",
+        "--baseline",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-simd/libfastcd.so.1.2.0",
+        "--modified",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0",
+        "--scalar-modified",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar/libfastcd.so.1.6.0",
+        "--baseline-source",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/baseline-source",
+        "--modified-source",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source",
+        "--profile",
+        "full",
+        "--real-max",
+        "2048",
+        "--complex-max",
+        "512",
+        "--precision",
+        "256",
+        "--seed",
+        "20261105",
+        "--output",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/accuracy.json",
+        "--cpu",
+        "10"
+      ],
+      "inputs": {
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-simd/libfastcd.so.1.2.0": "41a41a6a2524b7a6aa6122f87f9bb67da5be84a81afc883e79b0506408a3e934",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0": "3520812441b0e72c5be44fed03b363b735685ba2924567d15241185092efc0e5",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar/libfastcd.so.1.6.0": "102e048a0b2fb049ca8b778e0f2f220e8553e743ea0b3f5de97e44cd33b8e030"
+      },
+      "outputs": {
+        "raw/accuracy.json": "27aa35019029da82169fcc33b2c1fd86d58397b36687033a602dad8acc9f3e21",
+        "raw/accuracy-corpus.npz": "52f798d089e3a1a311858e58edfd319da92eb96442f64b9d9c67de4adb7e14ac"
+      }
+    },
+    "accuracy-tables": {
+      "started": "2026-12-19T20:57:48-05:00",
+      "finished": "2026-12-19T20:57:49-05:00",
+      "seconds": 0.6,
+      "command": [
+        "/usr/bin/python3",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_report.py",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/accuracy.json",
+        "--tables",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/accuracy-tables.md",
+        "--csv",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/accuracy-summary.csv"
+      ],
+      "inputs": {
+        "raw/accuracy.json": "27aa35019029da82169fcc33b2c1fd86d58397b36687033a602dad8acc9f3e21"
+      },
+      "outputs": {
+        "accuracy-tables.md": "68c81605e577c87bdaa8fb96d7d313912489e0423c32ecb07fa75fa74c4738d0",
+        "accuracy-summary.csv": "d04036d8bce93af4f287e1734e3adc257a8a6431a08d6067228844c65d8c8ad2"
+      }
+    },
+    "ties": {
+      "started": "2026-12-19T20:57:49-05:00",
+      "finished": "2026-12-19T20:58:22-05:00",
+      "seconds": 33.7,
+      "command": [
+        "/usr/bin/python3",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_ties.py",
+        "--accuracy",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/accuracy.json",
+        "--sequential",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-simd/libfastcd.so.1.2.0",
+        "--balanced",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0",
+        "--output",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/ties.json"
+      ],
+      "inputs": {
+        "raw/accuracy.json": "27aa35019029da82169fcc33b2c1fd86d58397b36687033a602dad8acc9f3e21",
+        "raw/accuracy-corpus.npz": "52f798d089e3a1a311858e58edfd319da92eb96442f64b9d9c67de4adb7e14ac",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-simd/libfastcd.so.1.2.0": "41a41a6a2524b7a6aa6122f87f9bb67da5be84a81afc883e79b0506408a3e934",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0": "3520812441b0e72c5be44fed03b363b735685ba2924567d15241185092efc0e5"
+      },
+      "outputs": {
+        "ties.json": "06ee68e582ebab7cb1508ebfb88dfc2350432799c2b191fac3ff2f6327e82a31"
+      }
+    },
+    "agreement": {
+      "started": "2026-12-19T20:58:23-05:00",
+      "finished": "2026-12-19T20:58:28-05:00",
+      "seconds": 5.2,
+      "command": [
+        "/usr/bin/python3",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_agreement.py",
+        "--accuracy",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/accuracy.json",
+        "--simd",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0",
+        "--scalar",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar/libfastcd.so.1.6.0",
+        "--output",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/agreement.json"
+      ],
+      "inputs": {
+        "raw/accuracy.json": "27aa35019029da82169fcc33b2c1fd86d58397b36687033a602dad8acc9f3e21",
+        "raw/accuracy-corpus.npz": "52f798d089e3a1a311858e58edfd319da92eb96442f64b9d9c67de4adb7e14ac",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-simd/libfastcd.so.1.2.0": "41a41a6a2524b7a6aa6122f87f9bb67da5be84a81afc883e79b0506408a3e934",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0": "3520812441b0e72c5be44fed03b363b735685ba2924567d15241185092efc0e5",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar/libfastcd.so.1.6.0": "102e048a0b2fb049ca8b778e0f2f220e8553e743ea0b3f5de97e44cd33b8e030"
+      },
+      "outputs": {
+        "agreement.json": "2f1ca77d76cbdbab293a3a8eb3a9b2c98c1eb886aca125ac68af2a32bb58444b"
+      }
+    },
+    "release": {
+      "started": "2026-12-19T20:58:28-05:00",
+      "finished": "2026-12-19T20:58:45-05:00",
+      "seconds": 17.3,
+      "command": [
+        "/usr/bin/python3",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_release.py",
+        "--accuracy",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/accuracy.json",
+        "--measured",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0",
+        "--earlier",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/release-simd/libfastcd.so.1.5.1",
+        "--gaussian",
+        "1000",
+        "--real-max",
+        "2048",
+        "--complex-max",
+        "512",
+        "--output",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/release.json"
+      ],
+      "inputs": {
+        "raw/accuracy.json": "27aa35019029da82169fcc33b2c1fd86d58397b36687033a602dad8acc9f3e21",
+        "raw/accuracy-corpus.npz": "52f798d089e3a1a311858e58edfd319da92eb96442f64b9d9c67de4adb7e14ac",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0": "3520812441b0e72c5be44fed03b363b735685ba2924567d15241185092efc0e5",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/release-simd/libfastcd.so.1.5.1": "2b3fc3981feb95d9ee28c3853e34c3b04de685abb26e3a1124b903b39efdcc1f"
+      },
+      "outputs": {
+        "release.json": "bd68114e4fafe37fb15abfa21e86348b01045eef6cd7771771cd1afce68fa7de"
+      }
+    },
+    "cc-accuracy": {
+      "started": "2026-12-19T20:58:45-05:00",
+      "finished": "2026-12-19T21:00:00-05:00",
+      "seconds": 74.8,
+      "command": [
+        "/usr/bin/python3",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_cc_accuracy.py",
+        "--accuracy",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/accuracy.json",
+        "--baseline",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-simd/libfastcd.so.1.2.0",
+        "--measured",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0",
+        "--output",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/cc-accuracy.json",
+        "--summary",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/cc-accuracy-summary.json"
+      ],
+      "inputs": {
+        "raw/accuracy.json": "27aa35019029da82169fcc33b2c1fd86d58397b36687033a602dad8acc9f3e21",
+        "raw/accuracy-corpus.npz": "52f798d089e3a1a311858e58edfd319da92eb96442f64b9d9c67de4adb7e14ac",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-simd/libfastcd.so.1.2.0": "41a41a6a2524b7a6aa6122f87f9bb67da5be84a81afc883e79b0506408a3e934",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0": "3520812441b0e72c5be44fed03b363b735685ba2924567d15241185092efc0e5"
+      },
+      "outputs": {
+        "raw/cc-accuracy.json": "5a480dc213cc7da9d3062f7ed11fc68dcf05bfd835311902897cf2e6d91387bd",
+        "cc-accuracy-summary.json": "3f9a19086ef7555d94cf432fe69a55dd81aa6ba9a042b20e01aacd0935136f57"
+      }
+    },
+    "speed": {
+      "started": "2026-12-19T21:00:00-05:00",
+      "finished": "2026-12-19T21:00:58-05:00",
+      "seconds": 58.1,
+      "command": [
+        "/usr/bin/python3",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_speed.py",
+        "--sequential",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-scalar",
+        "--balanced",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar",
+        "--output",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/speed.json",
+        "--corpora",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/speed-corpora",
+        "--blocks",
+        "12",
+        "--minimum-ms",
+        "20",
+        "--real-dimensions",
+        "16",
+        "64",
+        "256",
+        "1024",
+        "--complex-dimensions",
+        "16",
+        "64",
+        "256",
+        "--cpu",
+        "2"
+      ],
+      "inputs": {
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-scalar/libfastcd.so.1.2.0": "1a78bc3023bc7202780e1493f14c6115c81d5982609de1e50d1c47a17e3af2bc",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar/libfastcd.so.1.6.0": "102e048a0b2fb049ca8b778e0f2f220e8553e743ea0b3f5de97e44cd33b8e030"
+      },
+      "outputs": {
+        "raw/speed.json": "fbd285254d9381d006e8ad1394960eedf2880e802424f4f99003cfba3f75fb55"
+      }
+    },
+    "speed-tables": {
+      "started": "2026-12-19T21:00:58-05:00",
+      "finished": "2026-12-19T21:00:58-05:00",
+      "seconds": 0.1,
+      "command": [
+        "/usr/bin/python3",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_speed_report.py",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/speed.json",
+        "--tables",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/speed-tables.md",
+        "--csv",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/speed-summary.csv"
+      ],
+      "inputs": {
+        "raw/speed.json": "fbd285254d9381d006e8ad1394960eedf2880e802424f4f99003cfba3f75fb55"
+      },
+      "outputs": {
+        "speed-tables.md": "94df7640be81f5fae91d78813e0327e274d9a5320d76dc921d1407fa9ca6c6cf",
+        "speed-summary.csv": "1202faf9de473773f58a709d279547c3f93d39df8f61f249878668202a8a86ee"
+      }
+    },
+    "cc-speed": {
+      "started": "2026-12-19T21:00:59-05:00",
+      "finished": "2026-12-19T21:02:15-05:00",
+      "seconds": 76.4,
+      "command": [
+        "/usr/bin/python3",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_cc_performance.py",
+        "--baseline",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-scalar",
+        "--measured",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar",
+        "--output",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/cc-speed.json",
+        "--corpora",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/cc-speed-corpora",
+        "--tables",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/cc-speed-tables.md",
+        "--csv",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/cc-speed-summary.csv",
+        "--blocks",
+        "12",
+        "--minimum-ms",
+        "20",
+        "--trials",
+        "32",
+        "--dimensions",
+        "16",
+        "64",
+        "128",
+        "256",
+        "512",
+        "1024",
+        "--cpu",
+        "2"
+      ],
+      "inputs": {
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/baseline-scalar/libfastcd.so.1.2.0": "1a78bc3023bc7202780e1493f14c6115c81d5982609de1e50d1c47a17e3af2bc",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar/libfastcd.so.1.6.0": "102e048a0b2fb049ca8b778e0f2f220e8553e743ea0b3f5de97e44cd33b8e030"
+      },
+      "outputs": {
+        "raw/cc-speed.json": "da27bf23d2735ca547ab556a604a03323b71141666f0f7c10621cb04daf5aa5d",
+        "cc-speed-tables.md": "c4c41342a7825c81dcfd8a4083179ed8f1228a712ea4e21154f0cc1ceda484f6",
+        "cc-speed-summary.csv": "1f9e16df7e7d51ae6e0769dd7c2397501ba56c130592fb2e37aa81cad5efa952"
+      }
+    },
+    "block-size": {
+      "started": "2026-12-19T21:02:15-05:00",
+      "finished": "2026-12-19T21:02:26-05:00",
+      "seconds": 10.6,
+      "command": [
+        "/usr/bin/python3",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_block_size.py",
+        "--build",
+        "4=/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/block-4",
+        "--build",
+        "8=/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar",
+        "--build",
+        "16=/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/block-16",
+        "--output",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/block-size.json",
+        "--corpora",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/block-size-corpora",
+        "--tables",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/block-size-tables.md",
+        "--csv",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/block-size-summary.csv",
+        "--blocks",
+        "4",
+        "--minimum-ms",
+        "10",
+        "--trials",
+        "16",
+        "--real-dimensions",
+        "64",
+        "256",
+        "1024",
+        "--complex-dimensions",
+        "64",
+        "256",
+        "--cpu",
+        "2"
+      ],
+      "inputs": {
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/block-4/libfastcd.so.1.6.0": "2b00b07f6ae340a5417148ba31b0f4861a0275c465481dbd07f66c694cdb1786",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar/libfastcd.so.1.6.0": "102e048a0b2fb049ca8b778e0f2f220e8553e743ea0b3f5de97e44cd33b8e030",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/block-16/libfastcd.so.1.6.0": "49d63facd6172c97f3c9bc7a8ba9d846b0a2aec4f3d0af349459d3cdea677e60"
+      },
+      "outputs": {
+        "raw/block-size.json": "67058ff05892be4ec19d2b5a00428fc6ffec1a9d22b337f5b3912e82ea6140cf",
+        "block-size-tables.md": "50c3e829b81e9af84f74c30a0255e6211a03f468144d205304761f84b8028be6",
+        "block-size-summary.csv": "8e26e262f076d8b9fe5f60c2d1eb514e6a2f13aa44096c0d3697c48a8bfad0ab"
+      }
+    },
+    "plots": {
+      "started": "2026-12-19T21:02:26-05:00",
+      "finished": "2026-12-19T21:04:50-05:00",
+      "seconds": 144.8,
+      "command": [
+        "/usr/bin/python3",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_plots.py",
+        "--accuracy",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/accuracy.json",
+        "--build-dir",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd",
+        "--output",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219",
+        "--raw",
+        "/hdd/math/fastCD/benchmark-results/stability-20261219/raw",
+        "--source",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source",
+        "--measure",
+        "--real-algorithms",
+        "quasilinear",
+        "direct",
+        "cariow_cariowa",
+        "--blocks",
+        "12",
+        "--minimum-ms",
+        "20",
+        "--trials",
+        "32",
+        "--real-max",
+        "1024",
+        "--complex-max",
+        "512",
+        "--cpu",
+        "2"
+      ],
+      "inputs": {
+        "raw/accuracy.json": "27aa35019029da82169fcc33b2c1fd86d58397b36687033a602dad8acc9f3e21",
+        "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0": "3520812441b0e72c5be44fed03b363b735685ba2924567d15241185092efc0e5"
+      },
+      "outputs": {
+        "raw/plot-timings.json": "241d808cb70affeac199bb0aa323fe998657bd531255f3d026b7f823583464ad",
+        "PLOTS.md": "1d81bc5ce6fd8f3bca3877d50ea559825b18c69343b38f4573c408fca30f1700",
+        "plot-data.json": "abf6c2ffdfe5b5ee6067341af878431884a27412bbd92cd3cec9d8dfcd674781",
+        "plot-data.csv": "0a8c3c15957acff2419446863a888004872c74c3df79f2498bfeb4941ee89420",
+        "relative-error-real.svg": "94e26c5cb3dee7c1323942a79d3e79f0e03be9896ca9f409c5263e4215fe4af1",
+        "relative-error-real.pdf": "489e11a2c3317618918c1bd6bef3059956377e14c208557dd304861da27b3aa1",
+        "relative-error-real.png": "d8073bce395c713f7f0f76a43a02658c018e4fa0fd1debe5bdad8e2026dc6137",
+        "relative-error-complex.svg": "054953a683806ab3c077d56df77c71a9f141527ae3cd9bb2abe90e279d42ec72",
+        "relative-error-complex.pdf": "65b2dc35648f14d6ec1a39a16ebef1e4028dcc010a3a50d32825a969578c76cf",
+        "relative-error-complex.png": "f4b1bfb633d0af0b2d7c81b9db4114b8fecba92575ff4c498d3f1a92bda4b100",
+        "speed-real-single.svg": "b86ee862778326effd1061b40b5cda997fb4f3cfbe48211b1a85f13d6f2d9b3c",
+        "speed-real-single.pdf": "91af01075ff603d8df0bb03e865c0265faff6be2be25da9927ec52b337f7bad7",
+        "speed-real-single.png": "352826e2c8e0f41be9e987274dde8738b4738d52ab0673f5c72eacaf8d61c2cc",
+        "speed-real-batch.svg": "40b21a29710833de3fa069b0683287cc185271d274fe776d3d3d7618655c6edc",
+        "speed-real-batch.pdf": "5a081369bebc54dba39dac539c7654f8ed004d4751b2467567e0d261272c69c0",
+        "speed-real-batch.png": "95e55551811558c37c7a337f5d6abd59acfa48533349a8922d35015a65d3d007",
+        "speed-complex-single.svg": "1f1b196a2f41272100981126cc1bb6e8084c833646775f20ec3a7ff6220c0393",
+        "speed-complex-single.pdf": "0c0db49886d4a4849fee230263e624ef554b36e46dce7b594537782a2c053321",
+        "speed-complex-single.png": "419c8df1cb375521ac5f0ae023a388093472fafe795d26d90b4fec3c5168a119",
+        "speed-complex-batch.svg": "99f55b053d6e11724a310fe2762fed09dd2518a0319d26359915b800df1712a9",
+        "speed-complex-batch.pdf": "fb6bc733e40b42ba3252f24eb98f3d78760a533e03387280c03c64d998138186",
+        "speed-complex-batch.png": "a21426da75eb98b27f7a6ea9445c25c768feb54d90be250d3c03dbb516716bde"
+      }
+    }
+  },
+  "command": [
+    "/usr/bin/python3",
+    "benchmarks/stability_study.py",
+    "--baseline-commit",
+    "982b9da",
+    "--commit",
+    "8a80c74",
+    "--release-commit",
+    "v1.5.1",
+    "--output",
+    "/hdd/math/fastCD/benchmark-results/stability-20261219",
+    "--work-dir",
+    "/hdd/math/fastCD/build/campaign-8a80c74/stability-work",
+    "--cpu",
+    "2",
+    "--accuracy-cpu",
+    "10",
+    "--jobs",
+    "16"
+  ],
+  "command_line": "python3 benchmarks/stability_study.py --baseline-commit 982b9da --commit 8a80c74 --release-commit v1.5.1 --output /hdd/math/fastCD/benchmark-results/stability-20261219 --work-dir /hdd/math/fastCD/build/campaign-8a80c74/stability-work --cpu 2 --accuracy-cpu 10 --jobs 16",
+  "tools": "measured commit",
+  "timing_cpu": 2,
+  "accuracy_cpu": 10,
+  "report_format": 2,
+  "environment": {
+    "python": "3.14.8 (main, Oct  2 2026, 10:23:31) [GCC 16.2.1 20260810]",
+    "platform": "Linux-7.2.11-arch1-1-x86_64-with-glibc2.44",
+    "cpu_model": "Intel(R) Xeon(R) Gold 6148 CPU @ 2.40GHz",
+    "compiler": "cc (GCC) 16.2.1 20260810",
+    "numpy": "2.5.4",
+    "numpy_blas": "cblas 3.12.0",
+    "gmpy2": "2.3.2",
+    "mpfr": "MPFR 4.2.2",
+    "matplotlib": "3.11.2"
+  },
+  "source": {
+    "baseline": {
+      "commit": "982b9daed40e61e59fd939dae61a0e358a35191a",
+      "files_sha256": {
+        "include/fastcd/arithmetic.h": "b07b3eafee369a708e2e682d5b4a3642d57d3de89a0192c5fa24f5589c1aa83b",
+        "include/fastcd/complex.h": "9df22a88061e184386c5e79669f485b3c1be8982b9940b3eb937f1f6af2f5187",
+        "include/fastcd/fastcd.h": "b43b960073598a4643c8cefbe9ff1912e53a028dbccefcc936eafcc1063acad6",
+        "include/fastcd/finite.h": "4d4027fd1a6957732e56cc0b12d9bb6ae13b8470797c47c51879cfcf71853e94",
+        "src/arithmetic.c": "cec0360bb88055828f57576f81cb8dba7ec907e06088a5930c2e2589e1271634",
+        "src/cariow_cariowa.c": "c027573fdd0cc9403cefaf831fa443c66646fb682c249661fb9d0f45d26f0c37",
+        "src/cariow_cariowa_impl.h": "6308d59094c5302bc5d2580fd2d1e0659729131d214156e1f054379c666030a7",
+        "src/complex.c": "3563c0c588ef104de004c24e6e72b7b10434a24cfeb1c950cbe1263dae7705cb",
+        "src/direct.c": "933e76f50383179cd964bfcffa12ecff0a4f95a1a360145756cb9be754b05dd5",
+        "src/direct_impl.h": "4995766ec13c5c9900fb516bc8141ccf7c61d197dd51435ae80f51cf482599cc",
+        "src/fastcd.c": "64bad29b9e2c523ca403e2f82fd47e378faca2572e6016c5a9636cb80b59c619",
+        "src/fastcd_internal.h": "64d0d7bbc0862c1a6056ccc8db284a3dbb21d638704559b536c4758bbcfb1217",
+        "src/finite/direct_instance.h": "df727db6ca8824b3cbfbac1cf66f873f99893e045e4ddc444976afdbe5039398",
+        "src/finite/field.c": "e15d613bf2128b08780d002b6309d5641ae1974c275cc13ac8cab4dc30855ae4",
+        "src/finite/field_internal.h": "14028884c266b029a44096e0dd2575e178af15094a17b72cd3574cb410bfbf3b",
+        "src/finite/finite.c": "12261f79cb6fe1a06da53a5a00b3ef6c31652a1e3561d3db9c6145a3320da218",
+        "src/finite/finite_backend.c": "a77501bbb8b5020223aa031156ef18a85b17eb1a7edaefde816f40928d01885c",
+        "src/finite/finite_backend.h": "9e1501320bd8b8b0ca0cbb976eacbb783ef52d2876d39ab3f4a5c590916d3511",
+        "src/finite/finite_instance.h": "f7cd9b1b126ce9194d88e04166f8adc1c5a96d0b93ce05b4765ac68c2aa57782",
+        "src/finite/finite_maps.h": "901f9df584280ecc916d11be35dae27d86325e85790c1ddf863c565c5d432bc0",
+        "src/finite/finite_prime.c": "a843048b47535f70a805c461ecb4e103282a92bb70a002729455602aa13b9b25",
+        "src/finite/finite_value.h": "cd7990ecafc2275e06486333794aa53a27c05ca7fbe18d9e2445951683f18c5c",
+        "src/finite/generated/field_products.h": "964be52cc14bc8ab40687d15fa54f5b6b8ec3dac1793da30cef8f1203ff02bed",
+        "src/finite/generated/finite_byte.c": "c45923dc984994553c247233bcd6455b7325e53f22fd9a0114aaa443aeb65554",
+        "src/finite/generated/finite_maps.c": "195d001719b4ebb63ef026171bbfec3bf971aa961191d50101805545d0b9624e",
+        "src/finite/generated/finite_medium_bar.c": "99f1d51f01613490dacd8f00098b13f3bdabbe838f12aa3727ef58c08b5cc88b",
+        "src/finite/generated/finite_medium_mont.c": "d3ac5fdaf883093ee25fea6b55b069034e294a7e2d71f17acd9f30083535540b",
+        "src/finite/generated/finite_mont_16.c": "08f53e5e3d88cdf95c9be06bd3a011710da19f654ce5e5bfc28fe7346e112daf",
+        "src/finite/generated/finite_mont_4.c": "d50fe4b08d858fd85d7d02485e1a9bcfcb24b8e2c5087361b681ca833c8158b6",
+        "src/finite/generated/finite_mont_8.c": "13cda76b8a6fe59aa542aabc7e9f425fa5eff467b4234c0c3f68a2067829fa1f",
+        "src/finite/generated/finite_short_16.c": "e521539949e26ffcc3308b1d3cdc5ecbb1e63cc3ca52d5929b4b15f82a63459b",
+        "src/finite/generated/finite_short_32.c": "e8354318d31a39df1f24f9941b3481ab9ee4415d5c38145dca95ef4d7702924d",
+        "src/finite/generated/finite_short_8.c": "35cf03964084f5ff28fd0893bff28c50c1eea503343060cd25bc8d025816bddf",
+        "src/finite/generated/finite_shuffle_16.c": "c006f50141b7293903472a718454ecb0f3850c5d4b0b5809dea4f19ff37cad2e",
+        "src/finite/generated/finite_shuffle_32.c": "12c5792659b572f6ea35bda3a3d4b76ab56cb5b6c30c8b860779f235db99844c",
+        "src/finite/generated/finite_shuffle_8.c": "f419e23517227eda1a80391978eb21d73799bdce53260da926172f384912a88f",
+        "src/finite/generated/finite_ternary_16.c": "e058d8c160d39f379f019ab331251d9ca9787cc7b03a7665e71b9b41f8ab195c",
+        "src/finite/generated/finite_ternary_32.c": "5e693c531fd6ce6fac36e45d5f4e97a981dbcd38e46ad4d5ea2106df37c5e691",
+        "src/finite/generated/finite_ternary_64.c": "941667d98bbbf9398bdf10b8809b12eb02edc6b3b880f2d2023900db0b3f62f1",
+        "src/finite/internal.h": "ffbf0e110279e5ffe078711c9f59194e40db225515a586d7467094d06004c8a8",
+        "src/finite/operations.c": "c8282f914495480d97ae6907d7b0c791a6ec92965551f2ef97ee0aa68a9d8b61",
+        "src/finite/plan.c": "9bd3e9fff2ef525271103e41dcf0f64b1154e176842b5d071780fba45274831c",
+        "src/finite/schedule_impl.h": "4490772feb0d8234f87b3a282ba57a087f78f9dc1d8ac8865d1ff812b9807e14",
+        "src/generated/cariow_cariowa_kernels.h": "4e69148c87c88fca5b7bff4513f5781d525710a8aaa73b7abe160023ea10e8ee",
+        "src/generated/cariow_cariowa_masks.h": "e998a4f078aee6bb00391f27f42f7191fbc70a663cc2fa36dc87cf7a02d962d9",
+        "src/generated/direct_kernels.h": "9c705016b8f36f573407eace4f1afb00cab9a7648a2343f2075df4631df3ee53",
+        "src/generated/quasilinear_kernels.h": "6a3dc3e2820a443d7dec07e6af04a7535ffe4340f907a9e2f5a91669b99720dd",
+        "src/pair.h": "1a4983f3c8fbf32a1623fa8745a79d1f20f3872f4ab0e931fd4609a5da96692f",
+        "src/quasilinear.c": "934a130d64c73ab5378f3d36281ce588c7924e71a93d10b0b1ae20eae33a9b08",
+        "src/quasilinear_impl.h": "f182a3e9353f50f2d258a1850d55437adfc7ce965e5a1c083c205fe7ff6e09d5",
+        "src/quasilinear_simd.h": "2bccf3886c6c371fc733679f03446b8b5303452c6aaf767bf0638f9f91ef525b"
+      }
+    },
+    "measured": {
+      "commit": "8a80c7421777030718e215d93893d505871fcc7a",
+      "files_sha256": {
+        "include/fastcd/arithmetic.h": "65096093d7c8b000c3451b8f5844f9b94fe43d9a89b573baf6035213bd15f7f6",
+        "include/fastcd/complex.h": "c2b41cc95eabc82e1d2756b68c1e1ecae924ff8e9ce3e6067c1ee47f9708e7e3",
+        "include/fastcd/fastcd.h": "52feb107fc50bcf63f4da16478e4074b6241c0ca98a024e9dcf5711b73e4f6a6",
+        "include/fastcd/finite.h": "33311c3c04972e26484c17069ee70d262b061473f8800584419b0fe63c927bd0",
+        "src/arithmetic.c": "9b12a13709095c267b402b1609a57e097956de44ccba3f926f482aa378775d43",
+        "src/balanced_sum.h": "b481cc71d437de229c4a9777376f617834fe68152c2ed49e9fb053ceaf8dea38",
+        "src/cariow_cariowa.c": "2a4c58e99d3d6f47fcb0f41ca37114173c8b4ddf06643574bac5b2f111424f8d",
+        "src/cariow_cariowa_impl.h": "a65a27db8a2043b7a2bd885f1846cc68bbae32a3b4312d20d9ac875c10ffdce2",
+        "src/cariow_cariowa_simd.h": "d3d166324cf9f8da25961271c50b29ad1e1d223688a61159b6021f4c288d7cf9",
+        "src/complex.c": "340aa22a049fa8730235ca02a7a66142de66dfba27425858bf37ce91324ba7cb",
+        "src/complex_direct_simd.h": "576f80a8c1aad7366a907aa73d8c316ce52ff91e86f0a54d49555e15064a5498",
+        "src/complex_simd.h": "b2b27d482b0fe26ba8d6f05bb5cde34c5a293929a8b4f8877ba167129beddc99",
+        "src/direct.c": "ddd9191049987539074d03c1a6d4973c0decbf9e4eb37a58c5d913f98470dde6",
+        "src/direct_impl.h": "fd56c8f3caf149050814c6fec759867e06a01ca2f8c16e07bf989afa084d4e3d",
+        "src/direct_simd.h": "a52d5f03f0d34a87357048d1ce7084d5df3e100e8a3060f0ceda9337b982d029",
+        "src/fastcd.c": "bad10c63aac47b89ac881f3cbd86bcc54626882da30a659c85981811a7e4403d",
+        "src/fastcd_internal.h": "9f27e0b08250db1427a34e9d629cc07a39ac0d75c995bc03998fab4e9adfc8f5",
+        "src/finite/direct_instance.h": "07d52e9caaeedd69dc84a6f3d5fd4404c23892121c213398013dc2c8fd5d52f6",
+        "src/finite/direct_value.h": "7744f11db38ac93d7c87b2fadfd41ab005bde121dbe66ced837bbe97fb08a002",
+        "src/finite/field.c": "1e2067f97c0ea2ce1e45ac046e97cf87565e37452e602d960823bdd8c174a3d5",
+        "src/finite/field_internal.h": "bc5f949e790b665ab3aabbb78e6c02a62683a493df03ace46b54aff7e14af9e1",
+        "src/finite/finite.c": "1ceca10c1b2937cf3c3dd7cd295f03b0b1e86dc0db32b718cfb7724b702a2239",
+        "src/finite/finite_backend.c": "d4ab37e4d56cedda344995420faab8dc52a3ff40ab7feee3fb5653fc052928cf",
+        "src/finite/finite_backend.h": "fa0a8960fd9665c367aa12c38758668f141a1c8e75f18ee96c4ad36cba694987",
+        "src/finite/finite_instance.h": "92c5c0d1379ce01e8acf07cc1e6551bc78e3d03e43e6bdf5ee12c4f7ef4149f3",
+        "src/finite/finite_maps.h": "b73a5f2d9b4120ead7736afd5a16dfd63220fc7d762bb3b5cbb1fd6f4eca59cd",
+        "src/finite/finite_prime.c": "16c19a7843c2958b6751c8ad3e42e4eebab08c8637eaa191eb82e06d8225c696",
+        "src/finite/finite_value.h": "edbccb54502ec408cbad6f452b6ec08ea60e846cfb7364ac6d7eef90a31fe94d",
+        "src/finite/generated/field_products.h": "7d57dd5142bd82b7884986a834f2f320783f88d8d3d6422b3d5474788ed22ef0",
+        "src/finite/generated/finite_byte.c": "61a22ea847591d4ff69235d84b34ad3d65c4e5f0def96c0b89f7bee602c091f0",
+        "src/finite/generated/finite_maps.c": "c4784392b67633566bd92a9490977cb2b83f3b3e8965a4abd6425d7ccdaf4be9",
+        "src/finite/generated/finite_medium_bar.c": "8304d48abc532cedfd949419f4d1141bd521c1a3332bf916f87f16a5cd8b1d5e",
+        "src/finite/generated/finite_medium_mont.c": "b9a0b919a64fc616374ab31f168f2a5152c5823121ef50861b1e4a43bd858f59",
+        "src/finite/generated/finite_mont_16.c": "d2c212df3f648e0205468aa4a58aaaf60834640aa1351407bf43e84a45979b95",
+        "src/finite/generated/finite_mont_4.c": "eea1973dc64e3dfba45758ce2866c9f9fbc317d929c946e9dc2249542ec4d1c5",
+        "src/finite/generated/finite_mont_8.c": "57056bb27eedbed5c510be2da33fc6016f24c6ab307d8e24a38e7fb7f735eefd",
+        "src/finite/generated/finite_short_16.c": "183d0883e12f2d181bd50d0938ee43e282356e27ed802430fc1b2264f0d429de",
+        "src/finite/generated/finite_short_32.c": "e1e20aede9328a1acf0555652e2d10d137f1b3f14464d65947e0a1e6cd8ca9b2",
+        "src/finite/generated/finite_short_8.c": "4d668f21d4f4176cc0c7b6b231bd361f079680e460e7b5ff53d7ef31a1262696",
+        "src/finite/generated/finite_shuffle_16.c": "0e55d0e94929b128402c9928b37b57f0bb986bd60c3ce33e666f613bf3a708f7",
+        "src/finite/generated/finite_shuffle_32.c": "48ecb086e3d326f83b4f153b8ff810d9cb4964093fb9e1bdf5107599de339968",
+        "src/finite/generated/finite_shuffle_8.c": "299fab31d789bb6529559ad3f10bfc1d6689dc37fa5498d2b98793e246e48189",
+        "src/finite/generated/finite_ternary_16.c": "b4e0d183ef30537ea2474f4c8961325c0d4b1fb1bab7a30c02bb8128ecafa087",
+        "src/finite/generated/finite_ternary_32.c": "a707ad3be4110dfbd04a7d5d6d960b7f40889c4c62b7a243ce5f6a9384319f2a",
+        "src/finite/generated/finite_ternary_64.c": "5345c685fab933a8e82bba587e4717bbcee247b5f6a0fbcbdcc0e9cf6a691cad",
+        "src/finite/internal.h": "38a90c64954602771886f5e1b7a5c8b1f9164f4bed58bd0bf4ca6f9ae4f4767d",
+        "src/finite/operations.c": "46b2160d36cc92bd29d80539063c37172262d074200880647eb0225a63cccab9",
+        "src/finite/plan.c": "7a6228a9c37336f5eda98f7f503e884dbedbded186cd8756dbf9955b723f24e1",
+        "src/finite/schedule_impl.h": "a63bb7736ac3a3907c1a0fb86d9dbe192131e6af56508265e61a58c523c0c660",
+        "src/fused_sum.c": "2718a9f3c6734019132676f0ab678f89f49ddfa268ccebf7b5ce4da967bfa542",
+        "src/fused_sum.h": "f7c868fc53be09933026b6cc5934e8a4b47a71e63c7bc1eb3c2d4bc73cef5045",
+        "src/fused_sum_avx2.c": "c74bd241a780f0cb38e93d2eff60f870f34e561526bb098d01ac0147bee572ef",
+        "src/fused_sum_avx512.c": "4de9aa3135a89663df1411f8db6331992257eddc1e4d943d7610abfb049fb7a4",
+        "src/fused_sum_impl.h": "306f166c55ad08a80bc2214e9414b3f9af9946d3f9937620c06b6e0236830ae5",
+        "src/generated/cariow_cariowa_kernels.h": "e4167ed97a5934513c856ca55fec022845f7bffb5cc9c48b630bd90952250b8e",
+        "src/generated/cariow_cariowa_masks.h": "8f832012d54c5799dc7bbf8db0e498ef2d4d872f17baf2953d54bf840af3871b",
+        "src/generated/direct_kernels.h": "318290df423f24853bed4586d99e7b2d7370bf381a618901919e7b143e318196",
+        "src/generated/fused_sum_kernels.h": "e4a2b831e395350b944d8cbf2d746ec6cdac9ca1283e6fccd5dcbdabf760b257",
+        "src/generated/octonion_kernels.h": "9dd038c9d63cfa2df97450cb8177dfa72c5a30e66354b75be34c8d49aff6d33f",
+        "src/generated/octonion_simd_kernels.h": "fff08d1c157170933e164ec21ca1fb24dd82d1d39fb4c874c16cefaa1c62672e",
+        "src/generated/quasilinear_kernels.h": "cd18634f36af057d0ab951d6ae6515005f9354a4edf35fcc2990bdba1b90af89",
+        "src/octonion.c": "86443eaafcba1fdea64c755182ff49e1e834eaace54c27f3afe6ecffee4378a3",
+        "src/octonion_simd.h": "109e04cd7f4fd52bdb330155782e16d130a3080c94086193ee3df18e16bcba9b",
+        "src/quasilinear.c": "11373cbd25d54f921cad37773cdd769a8c76fcf6a52687ca0d3b71495742dfb6",
+        "src/quasilinear_impl.h": "0cafe291057628ab34f192e8303b971ed11117cb0e88cfe19643ded5828cc256",
+        "src/quasilinear_simd.h": "0050ffd335495a5ec50ea9c09f3fd25c51dc83d7cf6ff865a15786bde58a1a3d",
+        "src/simd.c": "1cb6b9216652e78501b79b6d25f94ddc8235c8b0faea11b853505e573dbecc3a",
+        "src/simd.h": "0a6797c38bb895938fe556b8c658aef22c065f977fad901be5c649d729db91bd",
+        "src/simd_avx2.c": "05e9caca59bdf4c1f85a0b5722c6f9a05e6bce2a5be0f7f893437049bf60b6e8",
+        "src/simd_avx512.c": "6d1a0e580bb2789ff55d607e59ced1b906f2d5c47ccf08630c9d2dff6c83ba04",
+        "src/simd_base.c": "d346622157a0a4f2e7287c9b1eb2d33e3c7d4f7231d94912c4c5bbfaf347ef01",
+        "src/simd_impl.h": "66c7af0c86726b1ca74310a2f5f78c111622a1cd15d8a6ac52d26fa35ffcffaf"
+      }
+    },
+    "release": {
+      "commit": "b6afd125d934356f05a7137e3935c4ff262a15e4",
+      "files_sha256": {
+        "include/fastcd/arithmetic.h": "d5f8099b7bb71398721248b69ddfed7e94b2f3cbfb902c6730c881b17a9cb305",
+        "include/fastcd/complex.h": "7a84bc8af08e83f5b0262a9f860efcd406deb8a31fd8853e8b313730c5c36473",
+        "include/fastcd/fastcd.h": "0a257db6f90e87bb977db354a8943cc064cb98f7182f3cc327310772b2e83ae9",
+        "include/fastcd/finite.h": "b2f9d3290f962e6b6bfedda3797d0e26c308264d6b49f95a7497f06b0654a71b",
+        "src/arithmetic.c": "9b12a13709095c267b402b1609a57e097956de44ccba3f926f482aa378775d43",
+        "src/balanced_sum.h": "cb2ba14c5ffe0b60294a697c5d886f52b4561bfa2cb88f2a0b1251270d81ee92",
+        "src/cariow_cariowa.c": "a8d1c325b109ac45520f8a326f9db49f514b019a23fc3914b8efc9c713af3f68",
+        "src/cariow_cariowa_impl.h": "ed3ccddd973831d88f6a9437a34b18fd401a52fdf0c67c283b7e6ffc73650c8a",
+        "src/complex.c": "7620697c83b27dcc9a0de488df14329e3d8eaf112e49d97b5afe21903aecd755",
+        "src/direct.c": "b7f1034db556e9b54a34dff689cc3893ec136db934b90e4e9919c22c70e70e01",
+        "src/direct_impl.h": "890b6e31d5f1e954d065f79c1db019a7aa14643d4b30c88a9b08822bd6d3da85",
+        "src/fastcd.c": "5a3192db3da251a12f1049a74f91fb20535919905c8fe9d9a45046cbaa4527bd",
+        "src/fastcd_internal.h": "05a0fa0320867dd01a6a777d6db8bb4ff03916e784d8680030841f14add7e787",
+        "src/finite/direct_instance.h": "4a4bae43775f7f6b672818b4d6ee2f2d6179e88ff9fd49f1614be803feedb12e",
+        "src/finite/direct_value.h": "ab257c1b576f9fcc3da996c4efa548893f8a6cc0c823b8903d9171cd5e86aaf8",
+        "src/finite/field.c": "ba0b1355ade6a5148458ba10cd818b18e465a89606c14048cee819d2b87aadb6",
+        "src/finite/field_internal.h": "27c63c6e0825a61eeaa82e5c7fc06eaf318b0815a37c0624120ffb7d58f1d577",
+        "src/finite/finite.c": "99c4105b75de04c63c95cdff50efdfdf79ac70d5575e4c65bc17b994c4813ca7",
+        "src/finite/finite_backend.c": "9ccd9f5b2ea793b24043c2520565a83009459426f6d89b2587651f69a4ce4390",
+        "src/finite/finite_backend.h": "5602b6ef38d87151b3d6fd3f6a1f9ccc9b5063c9e5e227c8d3940e8e48fc2b42",
+        "src/finite/finite_instance.h": "62b563322f229beb5297a8e876a3cd0c0a9e69ee8a51da1ae9243d2ba8d1d624",
+        "src/finite/finite_maps.h": "09bb8b9959464dfa735b6f7cabcb6c47a9b2b04716046ec532c0b36081c92189",
+        "src/finite/finite_prime.c": "18165ada3d53f1c1623f6fca10a6a56d49a62da0d7f70e3ec1c10e350fcbd218",
+        "src/finite/finite_value.h": "36772e681cdc4e1fe1209dfdc0f2c9e072b3fa427fdca09d9d40b5afc3f0534c",
+        "src/finite/generated/field_products.h": "268fa56c61606fcda5aadeec525f9cd79337c9502b8ab373c29618abb0bbdbec",
+        "src/finite/generated/finite_byte.c": "6981e81b4af1b9d1b05de63237e0088f9e200c445b59fcd7d52d45edcff45523",
+        "src/finite/generated/finite_maps.c": "ef71cf302169fe3c64a1b069d8f84d1ff065ce9d68e826237f641aaa16efe0d2",
+        "src/finite/generated/finite_medium_bar.c": "ab102d4861b9d5d7445dbc05f7234440482f727a0de44f036f6672f51cd22b92",
+        "src/finite/generated/finite_medium_mont.c": "20cd430dc3b947ecb374443afb818df8027e882323c141f950e393d4d593830a",
+        "src/finite/generated/finite_mont_16.c": "fb2344c00234252f7bd01ef31d73f212a43bec9785c0815231b1ab520a800a21",
+        "src/finite/generated/finite_mont_4.c": "0142526abca2811c69355cabf2715868b8af3d70277eb4e90c5738c2de28edc8",
+        "src/finite/generated/finite_mont_8.c": "f1db529fcd6afcaa5c6424191bf39684457820ad34d97c82cb872a7e0768878e",
+        "src/finite/generated/finite_short_16.c": "7724ae1c939f4dee24e8b335268ededb06dc3c058327861794c2c5c0f6964d8e",
+        "src/finite/generated/finite_short_32.c": "2179f0d04d328e2034250dff3f49b7d4a648bedd55cb5badf718d97668308822",
+        "src/finite/generated/finite_short_8.c": "3b92d34e8bd77b13db68b3b8798b6483e74f67a4ef3cf003c8d702ee531f50fd",
+        "src/finite/generated/finite_shuffle_16.c": "4498371556afb2b71b63b9cb68103612465f22e4fa8e3ce0c59e2498687adb91",
+        "src/finite/generated/finite_shuffle_32.c": "8c2f0ac3edba1326835c9cc6aa1f59dbd52067f93b788c223a6947b7605275b8",
+        "src/finite/generated/finite_shuffle_8.c": "c6ba0d5e9e6cdcee543c3f97a76593fe98ed8fbc1c098f59c4565f4a2e4892e0",
+        "src/finite/generated/finite_ternary_16.c": "f31b44d73dbbfd39f83630f6c3df1fd4639635c9db24f4f9be67c60e4f855d3c",
+        "src/finite/generated/finite_ternary_32.c": "8ffde0bd9c82c9c6fb5ba2d1e9f1f6ba501845834b2982be536cf458c8ab12fa",
+        "src/finite/generated/finite_ternary_64.c": "6693e72563a74d7215c1b443e3bbdf23ce86ab70ec9459f37a935ec57a3ada65",
+        "src/finite/internal.h": "a108ce244b3d633699039ff06e1dc84b1d8af3a06e7727b58fe83fcb91258342",
+        "src/finite/operations.c": "231ada9bdaacf9efac76a11e3ec1208634b9a2fb6aa9caa49a183aaf08183126",
+        "src/finite/plan.c": "dbea374479b6279a9eb47707d83753f1cebab4be0e7d7d0c81197ffe4a7c7a39",
+        "src/finite/schedule_impl.h": "a81ae5b58fac7ab01a0932a046e38ef38407b38613096d558bf1f30553a2267a",
+        "src/fused_sum.c": "7632ab04f0e42bde2e4d3cbd2cf7ceeb4f5c7d61a8a9a4a214bd9f7011fa3ec7",
+        "src/fused_sum.h": "5f011ccca3181485553bb85ab35df11a2dd64add5691742b4ed31202f7e28e31",
+        "src/fused_sum_avx2.c": "3d462ab97ba3e71ee46710995caab63bc25a08abb90bc623b61c9294371fc383",
+        "src/fused_sum_avx512.c": "e21cc797015f169205acaf6dd30ce315bad7cd14a41577652b3e2cf8bc87eadc",
+        "src/fused_sum_impl.h": "592bd0363696997138a21687071f5bca84fef5cc6fd572c5d4d7840a5397d26b",
+        "src/generated/cariow_cariowa_kernels.h": "4d28396cc5bfeac852d44005275dd94b251eced9cb032f2731723ce46a47bf79",
+        "src/generated/cariow_cariowa_masks.h": "3a5753551f5d89e05fe7ff9381d76384130b1d5546abb5b74e70b11ffd12046d",
+        "src/generated/direct_kernels.h": "898d944d8df4442e5a5d0590ab18472acc661bf5108a9596276a8eb2c0601408",
+        "src/generated/fused_sum_kernels.h": "6c8699557d60114cc5dd412f64851e279f374579ec84309a838757f93d04d1f5",
+        "src/generated/quasilinear_kernels.h": "c24a621d5e505089efc20da30b0c7eda25329551916ed705643f1b1222f3ffce",
+        "src/pair.h": "152845382e13d4f260c5244208bc077a52b354f8cf71197cbdc02076f4c13f7f",
+        "src/quasilinear.c": "a9886495e27c790d346a9db4af6a26a8f8feac7fb9732d536b3f8767e1e1200a",
+        "src/quasilinear_impl.h": "66c16c94922eb493fba233c9968a03295bd0439bb1126c85fefe04b7b3cf2e5f",
+        "src/quasilinear_simd.h": "4795e1513c2539e2e8879178d9808469ebe70ebeaa0957fe7a0e0b7dcad83432"
+      }
+    }
+  },
+  "finished": "2026-12-19T21:04:52-05:00"
+}

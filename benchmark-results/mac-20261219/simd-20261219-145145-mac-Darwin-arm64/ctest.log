@@ -1,0 +1,45 @@
+Test project /Users/macuser/campaign2/src/build-simd-mac/static
+      Start  1: fastcd.public_api_link
+ 1/20 Test  #1: fastcd.public_api_link ..............   Passed    0.06 sec
+      Start  2: fastcd.tests
+ 2/20 Test  #2: fastcd.tests ........................   Passed    2.14 sec
+      Start  3: fastcd.tests.lanes1
+ 3/20 Test  #3: fastcd.tests.lanes1 .................   Passed    2.11 sec
+      Start  4: fastcd.tests.lanes2
+ 4/20 Test  #4: fastcd.tests.lanes2 .................   Passed    2.08 sec
+      Start  5: fastcd.tests.lanes4
+ 5/20 Test  #5: fastcd.tests.lanes4 .................   Passed    2.08 sec
+      Start  6: fastcd.quasilinear_leaf
+ 6/20 Test  #6: fastcd.quasilinear_leaf .............   Passed    0.04 sec
+      Start  7: fastcd.stability
+ 7/20 Test  #7: fastcd.stability ....................   Passed    0.32 sec
+      Start  8: fastcd.fused_sum
+ 8/20 Test  #8: fastcd.fused_sum ....................   Passed    3.70 sec
+      Start  9: fastcd.simd
+ 9/20 Test  #9: fastcd.simd .........................   Passed    0.38 sec
+      Start 10: fastcd.domains
+10/20 Test #10: fastcd.domains ......................   Passed    1.13 sec
+      Start 11: fastcd.domains.lanes1
+11/20 Test #11: fastcd.domains.lanes1 ...............   Passed    1.08 sec
+      Start 12: fastcd.domains.lanes2
+12/20 Test #12: fastcd.domains.lanes2 ...............   Passed    1.07 sec
+      Start 13: fastcd.domains.lanes4
+13/20 Test #13: fastcd.domains.lanes4 ...............   Passed    1.07 sec
+      Start 14: fastcd.finite_direct_schedule
+14/20 Test #14: fastcd.finite_direct_schedule .......   Passed    0.08 sec
+      Start 15: fastcd.portable_reduce
+15/20 Test #15: fastcd.portable_reduce ..............   Passed    0.06 sec
+      Start 16: fastcd.domains_public_link
+16/20 Test #16: fastcd.domains_public_link ..........   Passed    0.07 sec
+      Start 17: fastcd.benchmark_metadata
+17/20 Test #17: fastcd.benchmark_metadata ...........   Passed    0.06 sec
+      Start 18: fastcd.domains_benchmark_metadata
+18/20 Test #18: fastcd.domains_benchmark_metadata ...   Passed    0.07 sec
+      Start 19: fastcd.sums_benchmark_metadata
+19/20 Test #19: fastcd.sums_benchmark_metadata ......   Passed    0.06 sec
+      Start 20: fastcd.simd_benchmark_metadata
+20/20 Test #20: fastcd.simd_benchmark_metadata ......   Passed    0.06 sec
+
+100% tests passed out of 20
+
+Total Test time (real) =  17.73 sec

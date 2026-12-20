@@ -1,0 +1,15 @@
+== Darwin arm64, compiler: Apple clang version 21.0.0 (clang-2100.5.3.3)
+== building /Users/macuser/campaign2/src/build-simd-mac/static and running the C test suite
+== timing into /Users/macuser/campaign2/src/benchmark-results/simd-20261219-145145-mac-Darwin-arm64/simd.json
+N=16: verifying and timing
+N=32: verifying and timing
+N=64: verifying and timing
+N=128: verifying and timing
+N=256: verifying and timing
+N=512: verifying and timing
+N=1024: verifying and timing
+N=2048: verifying and timing
+N=4096: verifying and timing
+== building the shared libraries with and without the kernels
+== accuracy (pilot) into /Users/macuser/campaign2/src/benchmark-results/simd-20261219-145145-mac-Darwin-arm64/raw/accuracy.json
+== wrote /Users/macuser/campaign2/src/benchmark-results/simd-20261219-145145-mac-Darwin-arm64

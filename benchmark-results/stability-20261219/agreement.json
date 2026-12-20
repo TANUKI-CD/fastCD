@@ -1,0 +1,62 @@
+{
+  "schema": "fastcd-stability-agreement-1",
+  "completed": true,
+  "command": [
+    "/usr/bin/python3",
+    "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/measured-source/benchmarks/stability_agreement.py",
+    "--accuracy",
+    "/hdd/math/fastCD/benchmark-results/stability-20261219/raw/accuracy.json",
+    "--simd",
+    "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-simd/libfastcd.so.1.6.0",
+    "--scalar",
+    "/hdd/math/fastCD/build/campaign-8a80c74/stability-work/builds/balanced-scalar/libfastcd.so.1.6.0",
+    "--output",
+    "/hdd/math/fastCD/benchmark-results/stability-20261219/agreement.json"
+  ],
+  "accuracy_sha256": "27aa35019029da82169fcc33b2c1fd86d58397b36687033a602dad8acc9f3e21",
+  "simd_library_sha256": "3520812441b0e72c5be44fed03b363b735685ba2924567d15241185092efc0e5",
+  "scalar_library_sha256": "102e048a0b2fb049ca8b778e0f2f220e8553e743ea0b3f5de97e44cd33b8e030",
+  "kernels": {
+    "simd": {
+      "name": "avx512",
+      "lanes": 8
+    },
+    "scalar": {
+      "name": "scalar",
+      "lanes": 1
+    }
+  },
+  "counts": {
+    "quasilinear": {
+      "cases": 13584,
+      "comparisons": 40752
+    },
+    "cariow_cariowa": {
+      "cases": 6808,
+      "comparisons": 20424
+    }
+  },
+  "mismatches": [],
+  "batch_sizes": {
+    "complex-2": 1056,
+    "complex-4": 1056,
+    "complex-8": 1056,
+    "complex-16": 1056,
+    "complex-32": 1056,
+    "complex-64": 464,
+    "complex-128": 464,
+    "complex-256": 200,
+    "complex-512": 200,
+    "real-2": 992,
+    "real-4": 992,
+    "real-8": 992,
+    "real-16": 1120,
+    "real-32": 1120,
+    "real-64": 496,
+    "real-128": 496,
+    "real-256": 216,
+    "real-512": 216,
+    "real-1024": 168,
+    "real-2048": 168
+  }
+}
