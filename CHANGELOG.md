@@ -54,6 +54,18 @@ All notable changes to fastCD are recorded in this file. The project follows
 - The documentation says "element" where it said "record" for the stored
   coefficients of one element.
 
+### Fixed
+
+- The alternating product and the commutator over C (`FASTCD_OP_IMAG_CROSS` and
+  `FASTCD_OP_COMMUTATOR`, and `imag_cross` and `commutator` in `pyfastcd` for
+  complex parents) no longer lose accuracy when the scalar parts of the operands
+  are much larger than the imaginary parts. They computed the whole product and
+  removed the terms of the scalar parts afterwards, which cancelled, and they
+  now multiply copies whose scalar parts are zero, so the result does not depend
+  on those parts. Their workspace over C is `4N` doubles longer, as
+  `fastcd_workspace_size_c128` reports for those operations. Real and
+  finite-field results were not affected.
+
 ## [1.5.1] - 2026-11-22
 
 ### Changed

@@ -219,8 +219,26 @@ which were set from the first run on the Mac and measured again afterwards, and
 in the driver of the comparison with other libraries. The code of the library
 on x86 and on other AArch64 targets is the same in both: the compiled library is
 identical byte for byte on x86, and the machine code and data of the selection
-are identical on AArch64 Linux. The results of the T440 and of the Cortex-X925
-therefore describe the released source.
+are identical on AArch64 Linux.
+
+The released source differs from the measured commits in two places, neither of
+which a protocol on this page times. Builds without SIMD kernels received their
+own rule for batches, in code that builds with kernels do not compile (see [How
+the results set the defaults](#how-the-results-set-the-defaults)). And the
+complex code changed: the alternating product and the commutator over C, which
+lost accuracy when the scalar parts of their operands were much larger than the
+imaginary parts, now multiply copies of their operands with those parts set to
+zero. In the released x86 library every object file except that of the complex
+code is identical byte for byte to the measured one, and within the complex code
+the product, its batch function, and the kernels they call are identical
+instruction for instruction, the differences being confined to the function that
+applies the other operations and to the workspace query. A single complex
+product passes through that function, so the complex timings were repeated on
+the T440 with the measured and the released library side by side: the two agreed
+within 1% at every dimension from 16 on and within the noise of the host, about
+5%, below it. The results of the T440 and of the Cortex-X925 therefore describe
+the released source, and the complex results on this page are those of the
+measured commit.
 
 Two parts of the page do not come from these runs. The comparison with FLINT
 was not repeated for this release, since the finite-field arithmetic did not

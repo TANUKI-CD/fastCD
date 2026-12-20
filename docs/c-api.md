@@ -194,7 +194,8 @@ selection (see [Library information](#library-information)).
 
 Every lane performs the operations of the scalar code in the same order, so the
 kernels of every lane count return the bits of the scalar code for the same
-algorithm on finite results, although NaN payloads may differ. The selection
+algorithm on finite results in the default rounding mode, round to nearest,
+although NaN payloads may differ. The selection
 therefore changes the speed of a call and never its value, and a program
 computes the same products on every processor that runs one build.
 
@@ -358,10 +359,12 @@ only, and `AUTO` never selects one, so a program uses a kernel by naming it.
 `FASTCD_ALGORITHM_OCTONION_RANK44` multiplies octonions, the elements of
 dimension 8, over R and over C. It uses 44 multiplications and 60 additions of
 coefficients where direct multiplication uses 64 and 56 (see [The octonion
-kernel of rank 44](mathematics.md#the-octonion-kernel-of-rank-44)), and it needs
-no workspace. Whether it is faster than direct multiplication depends on the
-processor and on whether the call is a batch, which the
-[benchmark](benchmark.md#specialized-kernels) reports.
+kernel of rank 44](mathematics.md#the-octonion-kernel-of-rank-44)). Over R it
+needs no workspace, and over C its calls take the workspace of a complex product
+like every other, which `fastcd_workspace_size_c128` reports. Whether it is
+faster than direct multiplication depends on the processor and on whether the
+call is a batch, which the [benchmark](benchmark.md#specialized-kernels)
+reports.
 
 The kernel multiplies sums of coefficients where direct multiplication
 multiplies the coefficients themselves, so the two round differently and their
@@ -405,7 +408,7 @@ scalar code:
 
 - The length for `AUTO` covers both of its rules, for single products and for
   batches.
-- A specialized kernel needs no workspace.
+- A specialized kernel needs no workspace over R.
 - The associator and the operator commutators need `2N` doubles more than their
   products, for two intermediate elements.
 - A fused sum needs one length for both layouts and both algorithms, which grows
@@ -888,7 +891,7 @@ elements, selected by a `FastCDOperation`:
 | `FASTCD_OP_INNER` | `y` | one coefficient | none |
 | `FASTCD_OP_QUADRATIC_NORM` | none | one coefficient | none |
 | `FASTCD_OP_RECIPROCAL`, `FASTCD_OP_SQUARE` | none | element | none |
-| `FASTCD_OP_IMAG_CROSS`, `FASTCD_OP_COMMUTATOR` | `y` | element | product |
+| `FASTCD_OP_IMAG_CROSS`, `FASTCD_OP_COMMUTATOR` | `y` | element | product, and over C two elements |
 | `FASTCD_OP_ANTICOMMUTATOR` | `y` | element | none |
 | `FASTCD_OP_ASSOCIATOR`, `FASTCD_OP_LEFT_OPERATOR_COMMUTATOR`, `FASTCD_OP_RIGHT_OPERATOR_COMMUTATOR` | `y`, `z` | element | product and two elements |
 | `FASTCD_OP_BASIS_LEFT`, `FASTCD_OP_BASIS_RIGHT` | `basis_index` | element | none |
@@ -971,8 +974,11 @@ FastCDStatus fastcd_mul_batch_c128(FastCDComplexF64* out, size_t out_stride,
 
 - `fastcd_workspace_size_c128` writes the number of doubles that `operation`
   needs, a length that covers both direct and quasilinear evaluation and is zero
-  for operations that do not multiply elements. A batch needs the
-  `FASTCD_OP_MULTIPLY` length.
+  for operations that do not multiply elements. The alternating product and the
+  commutator need `4N` doubles more than a product, for copies of their
+  operands, and the composite operations do as well, so a program queries the
+  length for the operation that it calls. A batch needs the `FASTCD_OP_MULTIPLY`
+  length.
 - `fastcd_apply_c128` applies one element operation.
 - `fastcd_mul_with_algorithm_c128` multiplies two elements with the given
   algorithm, and `fastcd_mul_c128` multiplies them with `AUTO`.

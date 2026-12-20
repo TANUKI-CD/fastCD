@@ -43,7 +43,6 @@ import json
 import math
 import os
 import platform
-import resource
 import subprocess
 import sys
 import time
@@ -147,6 +146,9 @@ def compile_runner(args: argparse.Namespace, n: int, kyosu: bool, wide: bool) ->
                f"-I{args.kyosu}", f"-I{args.eve}", f"-I{args.include}",
                str(Path(__file__).with_name("compare.cpp")), str(args.library),
                "-o", str(binary)]
+    # The module exists on POSIX systems only, where the runners are built
+    import resource
+
     limit = int(args.compile_memory_gb * 2**30)
 
     def bound() -> None:

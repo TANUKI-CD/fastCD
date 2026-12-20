@@ -13,12 +13,12 @@ setting.
 
 The conclusion is that, measured against exact products, the error of the
 quasilinear product is not much larger than that of direct. On inputs with
-random coordinates, its median error is at most 1.6 times that of direct
-multiplication over R and 1.8 times over C at every dimension tested, and it
-grows slowly with the dimension. A comparison with two other libraries for
-Cayley-Dickson multiplication, Kyosu and hypercomplex, agrees: both evaluate
-the direct formula, their errors match those of fastCD's direct product, and
-the error of fastCD's default algorithms is within a factor of two of theirs.
+random coordinates, its median error is about 1.6 times that of direct
+multiplication over R and at most 1.8 times over C at every dimension tested,
+and it grows slowly with the dimension. A comparison with two other libraries
+for Cayley-Dickson multiplication, Kyosu and hypercomplex, agrees: both evaluate
+the direct formula, their errors match those of fastCD's direct product, and the
+error of fastCD's default algorithms is within a factor of two of theirs.
 
 The reason for this accuracy is the order in which fastCD adds long sums, and
 the sections below explain why that order matters and how fastCD chooses it,
@@ -616,11 +616,11 @@ at dimensions 512 and 1024. The full tables are in the archived
 ## What this means for your code
 
 - **Use the default algorithms.** On dense inputs the median error of the
-  quasilinear product is at most 1.6 times that of direct multiplication over R
-  and 1.8 times over C, and its largest error in the whole corpus is 3.7 over R
-  and 4.1 over C, in units of `u ||x||_2 ||y||_2`. Against two other libraries
-  that evaluate the doubling formula, the default is within a factor of two as
-  well.
+  quasilinear product is about 1.6 times that of direct multiplication over R
+  and at most 1.8 times over C, and its largest error in the whole corpus is 3.7
+  over R and 4.1 over C, in units of `u ||x||_2 ||y||_2`. Against two other
+  libraries that evaluate the doubling formula, the default is within a factor
+  of two as well.
 - **Prefer the default to Cariow-Cariowa at high dimensions.** Even with
   balanced correction sums, its median `eta` on dense inputs at dimension 1024
   is 3.80, against 2.73 for the quasilinear product.

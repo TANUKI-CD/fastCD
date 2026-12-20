@@ -1,4 +1,4 @@
-![fastCD](https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/fastCD-holiday.png)
+![fastCD](https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/main/assets/fastCD-holiday.png)
 
 # fastCD - v1.6.0
 
@@ -19,13 +19,13 @@ fastCD was timed on one core of an Intel Xeon Gold 6148 in a Dell PowerEdge T440
   <table width="100%">
     <tr>
       <td align="center" valign="top" width="50%">
-        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/speed-algorithms.png" alt="Time per single product of the direct, Cariow-Cariowa, and quasilinear algorithms" width="100%"><br>
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/main/assets/plots/speed-algorithms.png" alt="Time per single product of the direct, Cariow-Cariowa, and quasilinear algorithms" width="100%"><br>
         <div style="min-height: 3em;">
           <em>The three algorithms of fastCD over the real numbers, one product per call.</em>
         </div>
       </td>
       <td align="center" valign="top" width="50%">
-        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/speed-kyosu.png" alt="Time per product of Kyosu and fastCD" width="100%"><br>
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/main/assets/plots/speed-kyosu.png" alt="Time per product of Kyosu and fastCD" width="100%"><br>
         <div style="min-height: 3em;">
           <em>fastCD against Kyosu, one product per call.</em>
         </div>
@@ -35,7 +35,7 @@ fastCD was timed on one core of an Intel Xeon Gold 6148 in a Dell PowerEdge T440
   <table width="100%">
     <tr>
       <td align="center" valign="top" width="100%">
-        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/speed-hypercomplex.png" alt="Time per product of hypercomplex and pyfastcd on a logarithmic scale" width="50%"><br>
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/main/assets/plots/speed-hypercomplex.png" alt="Time per product of hypercomplex and pyfastcd on a logarithmic scale" width="50%"><br>
         <div style="min-height: 3em;">
           <em>pyfastcd against hypercomplex from Python, on a logarithmic scale.</em>
         </div>
@@ -56,13 +56,13 @@ Every floating-point sum in the quasilinear product whose length grows with the 
   <table width="100%">
     <tr>
       <td align="center" valign="top" width="50%">
-        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/error-algorithms.png" alt="Median error of the quasilinear and direct products by dimension" width="100%"><br>
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/main/assets/plots/error-algorithms.png" alt="Median error of the quasilinear and direct products by dimension" width="100%"><br>
         <div style="min-height: 3em;">
           <em>Median error of the quasilinear and direct products over the real numbers.</em>
         </div>
       </td>
       <td align="center" valign="top" width="50%">
-        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/simd/assets/plots/error-libraries.png" alt="Median error of fastCD, Kyosu, and hypercomplex by dimension" width="100%"><br>
+        <img src="https://git.tanuki-cd.com/algebraity/fastCD/raw/branch/main/assets/plots/error-libraries.png" alt="Median error of fastCD, Kyosu, and hypercomplex by dimension" width="100%"><br>
         <div style="min-height: 3em;">
           <em>Median error of fastCD, Kyosu, and hypercomplex on the same operands.</em>
         </div>

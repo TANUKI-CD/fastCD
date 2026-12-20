@@ -555,3 +555,21 @@ def test_octonion_kernel_is_rejected_over_finite_fields_and_in_sums():
     X = R.array(np.ones((3, 8)))
     with pytest.raises(ValueError):
         R.multiply_sum(X, X, algorithm="octonion_rank44")
+
+
+@pytest.mark.parametrize("n", [2, 4, 8, 16, 64])
+def test_complex_cross_products_ignore_the_scalar_parts(n):
+    """Scalar parts of any size leave imag_cross and commutator unchanged over C."""
+    A = fcd.Algebra(dimension=n, char=0, deg=2)
+    rng = np.random.default_rng(n)
+    x = rng.normal(size=n) + 1j * rng.normal(size=n)
+    y = rng.normal(size=n) + 1j * rng.normal(size=n)
+    x[0] = y[0] = 0
+    cross = A(x).imag_cross(A(y))
+    commutator = A(x).commutator(A(y))
+    for scale in (1.0, 2.0**60, 1e200):
+        x[0], y[0] = scale * (1 - 2j), scale * (-3 + 0.5j)
+        assert A(x).imag_cross(A(y)) == cross
+        assert A(x).commutator(A(y)) == commutator
+        batch = A.array(np.stack([x, x])).imag_cross(A.array(np.stack([y, y])))
+        np.testing.assert_array_equal(batch.coefficients[1], cross.coefficients)

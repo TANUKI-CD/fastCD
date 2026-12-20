@@ -280,18 +280,20 @@ FastCDStatus fastcd_workspace_size_c128(size_t n, FastCDOperation op, size_t* le
      * doubles and less than 4N of recursion scratch and the direct product
      * less than 4N, and 64 more are a margin that neither uses. A build with
      * SIMD kernels may run the single-product kernel instead, which needs at
-     * most 28N + 7. The composites also hold two intermediate elements, 4N
-     * more doubles, so no length exceeds 32N + 71, the bound of the overflow
-     * check above. */
+     * most 28N + 7. The composites also hold two intermediate elements, and
+     * the alternating product and the commutator two copies of their
+     * operands, 4N more doubles in either case, so no length exceeds
+     * 32N + 71, the bound of the overflow check above. */
     int composite = op == FASTCD_OP_ASSOCIATOR ||
             op == FASTCD_OP_LEFT_OPERATOR_COMMUTATOR ||
             op == FASTCD_OP_RIGHT_OPERATOR_COMMUTATOR;
+    int copies = composite || op == FASTCD_OP_IMAG_CROSS ||
+            op == FASTCD_OP_COMMUTATOR;
     size_t product_length = 10 * n + 64;
     size_t simd_length = fastcd_simd_product_workspace(FASTCD_SIMD_C128_MUL, n);
     if (simd_length > product_length) product_length = simd_length;
-    *length = (op == FASTCD_OP_MULTIPLY || op == FASTCD_OP_IMAG_CROSS ||
-                      op == FASTCD_OP_COMMUTATOR || composite)
-            ? product_length + (composite ? 4 * n : 0)
+    *length = (op == FASTCD_OP_MULTIPLY || copies)
+            ? product_length + (copies ? 4 * n : 0)
             : 0;
     return FASTCD_SUCCESS;
 }
@@ -396,13 +398,23 @@ FastCDStatus fastcd_apply_c128(C* out, const C* x, const C* y, const C* z, size_
         }
         out[0] = q;
     } else if (op == FASTCD_OP_IMAG_CROSS || op == FASTCD_OP_COMMUTATOR) {
-        // Keep X cross Y = [x,y]/2 by removing the scalar and alpha Y + beta X
-        product(out, x, y, n, alg, work);
-        C a = {0, 0};
-        out[0] = a;
-        for (size_t i = 1; i < n; i++) {
-            t = sub(out[i], add(mul(x[0], y[i]), mul(y[0], x[i])));
-            out[i] = op == FASTCD_OP_COMMUTATOR ? add(t, t) : t;
+        /* X cross Y = [x,y]/2 is the imaginary part of the product of the
+         * imaginary parts, so the product runs on copies of x and y whose
+         * scalar coordinates are zero. Removing alpha Y + beta X from xy
+         * instead would cancel, and lose X cross Y to rounding when the
+         * scalar parts are large. The copies precede the scratch of the
+         * product. */
+        C zero = {0, 0};
+        C* a = (C*)work;
+        C* b = a + n;
+        memcpy(a, x, n * sizeof(C));
+        memcpy(b, y, n * sizeof(C));
+        a[0] = zero;
+        b[0] = zero;
+        product(out, a, b, n, alg, (double*)(b + n));
+        out[0] = zero;
+        if (op == FASTCD_OP_COMMUTATOR) {
+            for (size_t i = 1; i < n; i++) out[i] = add(out[i], out[i]);
         }
     } else if (op == FASTCD_OP_BASIS_LEFT || op == FASTCD_OP_BASIS_RIGHT) {
         // A basis product is a signed permutation of complete coefficients

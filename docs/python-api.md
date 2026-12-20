@@ -109,9 +109,11 @@ is an element array, and `r` is a coefficient-field scalar.
     field.
   - **Notes:** An `Element` argument is copied and keeps its parent, and
     selectors, if given, must describe that parent, so that other selectors
-    raise `ValueError`. An invalid shape or length raises `ValueError`, and for
-    a real parent, complex, object-valued, or nonnumeric arrays raise
-    `TypeError`.
+    raise `ValueError`. Selectors equal to the defaults, `char=0` and `deg=1`,
+    count as not given, also when they are written as `False` and `True` or as
+    `0.0` and `1.0`, which `Algebra` rejects. An invalid shape or length raises
+    `ValueError`, and for a real parent, complex, object-valued, or nonnumeric
+    arrays raise `TypeError`.
 
 ---
 
@@ -665,7 +667,8 @@ divide. The results are new objects, and arrays broadcast their leading axes.
 
   Compare whole elements exactly, as described under [Equality and
   hashing](#equality-and-hashing). For arrays the result is a Boolean array over
-  the broadcast batch shape.
+  the broadcast batch shape, except that over C and finite fields an array with
+  an empty batch shape compares to a single `bool`.
 
 ### Equality and hashing
 
@@ -880,8 +883,9 @@ improves performance or correctness:
 - `"auto"` may choose a different algorithm.
 
 Within one release, a product with a named algorithm returns the same bits on
-every target, while `"auto"` chooses its algorithm by target as well as by
-dimension, so its results can differ in the last bits between two machines.
+every target in the default rounding mode, round to nearest, while `"auto"`
+chooses its algorithm by target as well as by dimension, so its results can
+differ in the last bits between two machines.
 
 `CHANGELOG.md` records every numerical change of this kind.
 

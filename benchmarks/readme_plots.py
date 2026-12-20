@@ -195,7 +195,7 @@ def error_algorithms(study: Path, output: Path) -> None:
     curve(axes, [m[1] for m in medians], "Quasilinear", ORANGE, "D", front=True)
     axes.set_ylim(0, 3.5)
     worst = max(m[1] / m[2] for m in medians)
-    note(axes, f"within {worst:.1f}×\nof direct", (len(dimensions) - 3.0, 0.62))
+    note(axes, f"up to about {worst:.1f}×\nthat of direct", (len(dimensions) - 3.2, 0.62))
     finish(figure, axes, output / "error-algorithms.png")
 
 

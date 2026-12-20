@@ -92,7 +92,8 @@ def test_native_runner_verifies_and_balances_modes(tmp_path, p, d, n):
     if p:
         # A packed backend serves no dimension below 16
         assert run["backend"] != "unknown"
-        assert n >= 16 or run["backend"] == "generic"
+        # A runner linked to a shared library cannot ask for the backend
+        assert n >= 16 or run["backend"] in ("generic", "not reported")
     else:
         assert run["backend"] == "complex_quasilinear"
     for block in range(4):

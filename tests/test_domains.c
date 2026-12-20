@@ -230,7 +230,8 @@ static int complex_cross_algorithm(void) {
     FastCDComplexF64 x[32] = {{0}}, y[32] = {{0}};
     FastCDComplexF64 products[2][32], out[32];
     size_t length;
-    CHECK(fastcd_workspace_size_c128(n, FASTCD_OP_MULTIPLY, &length) == FASTCD_SUCCESS);
+    // The commutator needs the workspace of a product and of two copies
+    CHECK(fastcd_workspace_size_c128(n, FASTCD_OP_COMMUTATOR, &length) == FASTCD_SUCCESS);
     double* scratch = malloc(length * sizeof(*scratch));
     CHECK(scratch != NULL);
     FastCDWorkspaceF64 workspace = {scratch, length};
@@ -263,6 +264,58 @@ static int complex_cross_algorithm(void) {
     // fails if the DIRECT argument is ignored
     CHECK(memcmp(products[0] + 1, products[1] + 1, (n - 1) * sizeof(out[0])) != 0);
     free(scratch);
+    return 1;
+}
+
+/* X cross Y depends on the imaginary parts of x and y alone, so scalar parts
+ * of any size must leave every bit of it unchanged, with every algorithm.
+ * Scalar parts of 2^60 would absorb the result if the product included them
+ * and the library then removed their contribution. */
+// Check that alternating products and commutators over C ignore scalar parts
+static int complex_cross_scalar_parts(void) {
+    const FastCDAlgorithm algorithms[] = {FASTCD_ALGORITHM_AUTO,
+            FASTCD_ALGORITHM_DIRECT, FASTCD_ALGORITHM_QUASILINEAR,
+            FASTCD_ALGORITHM_OCTONION_RANK44};
+    const FastCDComplexF64 scalars[][2] = {
+            {{1.0, -2.0}, {-3.0, 0.5}},
+            {{0x1p60, 0x1p59}, {-0x1p60, 0x1p58}},
+            {{0x1p900, 0.0}, {0.0, -0x1p-900}}};
+    for (size_t n = 2; n <= 128; n *= 2) {
+        FastCDComplexF64 x[128] = {{0}}, y[128] = {{0}}, expected[128], out[128];
+        size_t length;
+        CHECK(fastcd_workspace_size_c128(n, FASTCD_OP_COMMUTATOR, &length)
+                == FASTCD_SUCCESS);
+        double* scratch = malloc(length * sizeof(*scratch));
+        CHECK(scratch != NULL);
+        FastCDWorkspaceF64 workspace = {scratch, length};
+        for (size_t i = 1; i < n; i++) {
+            double k = (double)i;
+            x[i].real = sin(k * 0.3) * (k + 1);
+            x[i].imag = cos(k * 0.7) / (k + 1);
+            y[i].real = cos(k * 0.5) / (k + 2);
+            y[i].imag = sin(k * 1.1) * (k + 2);
+        }
+        for (size_t a = 0; a < sizeof(algorithms) / sizeof(algorithms[0]); a++) {
+            if (algorithms[a] == FASTCD_ALGORITHM_OCTONION_RANK44 && n != 8) continue;
+            for (int commutator = 0; commutator < 2; commutator++) {
+                FastCDOperation op =
+                        commutator ? FASTCD_OP_COMMUTATOR : FASTCD_OP_IMAG_CROSS;
+                const FastCDComplexF64 zero = {0.0, 0.0};
+                x[0] = zero;
+                y[0] = zero;
+                CHECK(fastcd_apply_c128(expected, x, y, NULL, n, op, 0, algorithms[a],
+                              &workspace) == FASTCD_SUCCESS);
+                for (size_t k = 0; k < sizeof(scalars) / sizeof(scalars[0]); k++) {
+                    x[0] = scalars[k][0];
+                    y[0] = scalars[k][1];
+                    CHECK(fastcd_apply_c128(out, x, y, NULL, n, op, 0, algorithms[a],
+                                  &workspace) == FASTCD_SUCCESS);
+                    CHECK(memcmp(out, expected, n * sizeof(out[0])) == 0);
+                }
+            }
+        }
+        free(scratch);
+    }
     return 1;
 }
 
@@ -377,7 +430,8 @@ int main(int argc, char** argv) {
         if (!finite_case(3, 5, level) || !finite_case(5, 1, level) ||
                 !finite_case(13, 1, level))
             return EXIT_FAILURE;
-    if (!validation() || !complex_cross_algorithm() || !lookup_bounds())
+    if (!validation() || !complex_cross_algorithm() || !complex_cross_scalar_parts()
+            || !lookup_bounds())
         return EXIT_FAILURE;
     puts("Complex and finite-field domain checks passed");
     return EXIT_SUCCESS;
