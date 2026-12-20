@@ -53,6 +53,7 @@ All notable changes to fastCD are recorded in this file. The project follows
   experimental.
 - The documentation says "element" where it said "record" for the stored
   coefficients of one element.
+- Updated the banner to the holiday version :3
 
 ### Fixed
 
