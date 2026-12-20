@@ -6,7 +6,10 @@ import json
 
 import numpy as np
 import pytest
-import stability_release as release
+
+# The release check reuses the study, which needs gmpy2
+pytest.importorskip("gmpy2")
+import stability_release as release  # noqa: E402
 
 
 class Product:

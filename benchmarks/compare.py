@@ -53,10 +53,8 @@ import numpy as np
 
 try:
     from . import benchmark as real_benchmark
-    from . import stability
 except ImportError:  # Support direct execution from this directory
     import benchmark as real_benchmark
-    import stability
 
 layout = real_benchmark.report
 
@@ -204,7 +202,13 @@ def build(args: argparse.Namespace, n: int) -> dict[str, Any]:
 
 def exact_products(x: np.ndarray, y: np.ndarray) -> list[tuple[list[Any], float]]:
     """Return the exact product of each pair and u times its norm product."""
+    # Both need gmpy2, which only the error measurements use
     import gmpy2
+
+    try:
+        from . import stability
+    except ImportError:  # Support direct execution from this directory
+        import stability
 
     n = x.shape[1]
     signs = stability.sign_table(n)
